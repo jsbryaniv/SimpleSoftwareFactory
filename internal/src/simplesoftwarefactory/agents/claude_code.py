@@ -49,7 +49,7 @@ import subprocess
 from pathlib import Path
 
 # Local imports
-from simplesoftwarefactory.settings import REPO_ROOT
+from simplesoftwarefactory.settings import CONFIG_DIR
 from simplesoftwarefactory.agents.base import AgentRunResult
 from simplesoftwarefactory.accounts import BILLING_API, Account, hold_account_slot, read_secret
 
@@ -75,7 +75,7 @@ SECRET_PATHS = [
     "~/.aws",
     "~/.netrc",
     "~/.config/gh",
-    str(REPO_ROOT / ".env"),
+    str(CONFIG_DIR / ".env"),
 ]
 
 # The only hosts a worker's shell may reach: package registries and the downloads they use
@@ -123,8 +123,8 @@ def build_unattended_settings(folder: Path) -> Dict[str, Any]:
         Settings JSON, passed with --settings. Untyped because it is Claude Code's schema.
     """
 
-    # Secret files: the platform's .env and the project's own
-    env_files = [REPO_ROOT / ".env", folder / ".env"]
+    # Secret files: the platform's .env (in its config folder) and the project's own
+    env_files = [CONFIG_DIR / ".env", folder / ".env"]
     deny_rules = []
     for env_file in env_files:
         deny_rules += [f"Read(/{env_file})", f"Edit(/{env_file})"]
