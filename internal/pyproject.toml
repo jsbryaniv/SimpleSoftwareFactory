@@ -1,0 +1,70 @@
+# ------------------------------------
+# --- Project metadata
+# ------------------------------------
+
+[project]
+name = "simplesoftwarefactory"
+version = "0.1.0"
+description = "Agents that work through each project's GitHub board on their own."
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "python-dotenv>=1.0",
+    "requests>=2.32",
+    "discord.py>=2.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pyright>=1.1.380",
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/simplesoftwarefactory"]
+
+
+# ------------------------------------
+# --- Ruff
+# ------------------------------------
+
+[tool.ruff]
+line-length = 100
+cache-dir = ".cache/ruff"  # Resolved from where Ruff runs: the repo root
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    "UP006",  # House style prefers List / Dict from typing over list / dict
+    "UP035",  # Same reason: allow importing List / Dict from typing
+    "I001",   # Imports follow the style guide's grouping, not isort's
+]
+
+
+# ------------------------------------
+# --- Pyright
+# ------------------------------------
+
+[tool.pyright]
+include = ["src", "../scripts"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+venvPath = ".."
+venv = ".venv"
+
+
+# ------------------------------------
+# --- Pytest
+# ------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["src"]
+addopts = ["-p", "no:cacheprovider"]  # No .pytest_cache: the shims don't need it
+python_files = ["*.py"]
+python_functions = ["test_file"]

@@ -1,0 +1,52 @@
+# The platform's settings: who it works for, the board, the schedule and the defaults.
+# Copy this folder (or run scripts/setup.py) to make your own; the code reads `config/` beside it,
+# or the folder named by the SSF_CONFIG environment variable.
+
+owner = "Ada"                        # Your name, as agents use it in their messages
+
+# Optional: one agent above every project's manager, in #overseer. Leave it out for none.
+overseer = { name = "Overseer", model = "haiku" }
+
+# Optional: workers defined once and on every project's team
+# shared_workers = [{ name = "Reviewer", scope = "Reviews code style." }]
+
+[github]
+board_owner = "ada-lovelace"         # The GitHub login that owns the board (yours)
+board = 1                            # The board's number, from its URL: .../projects/1
+
+[dispatcher]
+timezone = "America/New_York"        # Your time zone (IANA name)
+start_hour = 7                       # Cards are worked from 7 am ...
+end_hour = 21                        # ... until 9 pm (messages are answered at any hour)
+run_time_limit_minutes = 180         # Safety net: a run still going is stopped and resumed later
+stall_hours = 6                      # An In Progress card with no run this long is reported
+max_concurrent_runs = 1              # Most workers running at once, across all projects
+# max_concurrent_checks = 2          # Most build-and-test checks at once
+# due_window_hours = 48              # Cards due this soon go first
+# self_update = false              # Update the code from origin's main each cycle: only
+#                                    # for a copy whose origin you control
+
+# Optional
+# [defaults]
+# worker_agent = "claude_code"       # The tool a worker runs when it names none: claude_code,
+#                                    # or qwen_code to use the local model below
+
+# Optional: a local model server on this machine's GPU, for Qwen Code members.
+# scripts/install_services.py runs it as a service. Download the model file first.
+# [model_server]
+# name = "gpu-box"                   # Its account's name, used by members with billing = "local"
+# description = "llama.cpp, Qwen3 30B-A3B Q4_K_M"
+# image = "ghcr.io/ggml-org/llama.cpp:server-cuda"   # Pin a digest (@sha256:...) to keep it stable
+# model_dir = "~/models/qwen3"       # Mounted read-only into the server
+# model_file = "Qwen3-30B-A3B-Q4_K_M.gguf"
+# context = 131072                   # Tokens of context: as much as the GPU holds
+# arguments = "-ngl 99 --parallel 1 -fa on --jinja"
+# port = 8000
+
+# Optional: accounts beyond the built-in ones (claude-subscription, qwen-plus, and the model
+# server above). Secrets stay in .env; the account names the variable that holds them.
+# [accounts.team-claude]
+# billing = "api"                    # "subscription", "api" or "local"
+# tool = "claude_code"
+# key = "TEAM_ANTHROPIC_KEY"         # The .env variable holding the API key
+# max_runs = 2                       # Optional: most runs on this account at once

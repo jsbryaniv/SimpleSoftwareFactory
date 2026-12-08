@@ -1,0 +1,240 @@
+# SimpleSoftwareFactory: Design
+
+How the platform works. The [README](../README.md) says how to set it up; this says what it
+does and why. "You" is the owner: the person the agents work for, named by `owner` in
+`platform.toml`.
+
+## 1. Purpose
+
+Agents carry your projects forward on their own. Each project has a team of agent sessions that
+work through its cards on a GitHub Projects board, while you watch the board and hear from them on
+Discord only when something needs you. There is no agent deciding when to work: a plain script
+(the dispatcher) decides when to work and on what, and the agents do the work.
+
+## 2. How a cycle works
+
+1. **Wake.** The dispatcher runs every 15 minutes during working hours (`[dispatcher]` in
+   `platform.toml`). Each wake can first bring the machine's copy of the platform up to date with
+   its main branch, deploying a new version only if its tests pass, and pulls the config folder
+   if it is a git repo.
+2. **Check.** For each active project, it skips the project if its worker is already running, if
+   it has hit its daily run cap, or if there is nothing to do: no workable card and no message or
+   pull request comment from you. Nothing pauses a whole project: a card in Review or Blocked only
+   holds back cards that are linked as blocked by it.
+3. **Pick.** It takes your waiting messages and pull request comments first, on the card they
+   belong to; otherwise the card already In Progress; otherwise the top To Do card whose blockers
+   are all closed, which it moves to In Progress. Backlog is never picked.
+4. **Launch.** It resets the card's branch to match GitHub (creating it from the default branch
+   for a new card), but never throws away work GitHub doesn't have: unpushed commits or changes are
+   first pushed to the branch they are on (or, if that is the default branch, to a new `rescue/`
+   branch, with a ping). If they can't be pushed, nothing is reset and the run is skipped with an
+   alert. Then it resumes the worker's session there and hands it the card.
+5. **Work.** The worker works the card and ends the run with one outcome: done, progress (more to
+   do), blocked with a reason, or needs_owner with a question. It may also suggest follow-ups:
+   out-of-scope work worth doing later.
+6. **Record.** The dispatcher commits any leftover changes as the bot and pushes the card's
+   branch, including commits the agent made itself (agents cannot push from their sandbox). It
+   does this after every run, whatever the outcome. On done it opens a pull request that closes the
+   card's issue, and moves the card to Review; needs_owner also goes to Review, blocked or a failed
+   run to Blocked, and progress stays In Progress. It logs the run and posts to Discord.
+7. **Review.** Merging the pull request moves the card to Done. Your comments on it wake the
+   worker on the same card and branch, and its revision updates the pull request. Approving it
+   moves the card to Merge, the manager's queue, and requesting changes moves it back to In
+   Progress. Closing it unmerged moves the card to Blocked and pings you. A pull request that
+   conflicts with its base is queued for its worker to merge the base in and resolve, one at a
+   time, top of the board first.
+
+Workers never touch the board. All board changes go through the dispatcher or the manager, so the
+board stays accurate even if a run crashes.
+
+## 3. The board
+
+- **One GitHub Projects board for every project,** owned by your account (`[github]` in
+  `platform.toml`). Its Kanban view has a column per status and a swimlane per project (grouped
+  by repository); a project's cards are the board's issues in its repo. The board's README links
+  each project's charter, roadmap, repo and Discord channel.
+- **A bot moves the cards.** The platform acts as a separate GitHub machine account with Write
+  access to the board and each project repo, so agents never use your credentials and you can cut
+  them off by revoking one token.
+- **Cards are issues** in the project's repo, so they can be linked ("blocked by") and closed by a
+  pull request.
+- **Statuses:** Backlog, To Do, In Progress, Review, Merge, Blocked, Done. Review means it is your
+  turn: a pull request to review or a question to answer. Merge is the manager's queue: you
+  approved the pull request, and the manager merges it once it is clean and its tests pass.
+  Blocked means the card can't move until something else happens: a failed run, a closed pull
+  request, or a reason the agent gave.
+- **Work lands as a pull request,** so every change has a record. Almost any work, whether code, a
+  post, a plan or research, can be a pull request. What can't be (publishing, spending, contacting
+  anyone) is yours to do.
+- **You approve by merging, unless a card says otherwise.** A card labeled `auto-merge` has its
+  pull request merged as soon as it is done. The agent can still ask for your review, and a merge
+  GitHub refuses comes to you.
+- **Software cards can name a base branch** (an optional board field) to branch from and merge
+  into instead of the repo's default branch.
+- **Cards can change other repos.** A card's optional **Repos** field lists other repos it works in
+  (`owner/name`). The bot needs Write on each, checked when the card is added or edited, at project
+  setup and before each run. Missing access on one of your repos goes to the Overseer, who grants
+  it with your `gh` login (`scripts/grant_access.py`); anyone else's repo pings you. The platform
+  clones each repo inside the worker's folder (`.repos/owner/name`), on a branch prefixed by the
+  project, pushes it after every run, and on done opens a pull request there. Those are never
+  merged automatically. The card follows all its pull requests.
+- **Backlog is deferred on purpose.** Nothing is pulled from it automatically: only you or a
+  manager move a card out of it.
+- **The top To Do card is always the next one worked.**
+- **Cards can wait and repeat.** **Start** (ISO 8601 with an offset) holds a To Do card until then;
+  **Repeat** (`1h`, `1d`, `1w`, ...) and **Repeat until** make it a series. A repeating card's next
+  copy is made as soon as the card is picked up, so only one future copy exists at a time. Clear
+  Repeat on the latest card to stop it.
+- **Cards can have a deadline.** **Due** marks a real deadline: within `due_window_hours` of it,
+  the card goes ahead of routine work for run slots, and you are pinged once a day if it isn't In
+  Progress.
+- **Each card is a milestone.** The worker splits it into sub-tasks on its own, so one card can
+  take several runs. Every card has a **Done when** field, so the worker knows when it has
+  finished.
+
+## 4. The agents
+
+Each project has a team: one manager and one or more workers, each with its own name and
+persistent session, set in `projects.toml`. Each member has an agent tool, an optional scope
+(what it is for) and an optional instructions file (its skills and rules); a worker can be defined
+once in a worker file and reused. The board's **Worker** field names who works each card; the
+first worker takes cards nobody is assigned to.
+
+- **Workers** are dispatched to work the cards assigned to them, one at a time each. Each works in
+  its own copy of the repo, so workers never touch each other's files or your checkout. A
+  worker's context stays devoted to its card: the card, the charter and the plans.
+- **The manager** is who you talk to, in the project's Discord channel, at any hour. It plans with
+  you, runs the board so every worker always has the right next card, gives each card to the
+  worker whose scope fits, and answers the workers' questions so you don't have to. Cards can be
+  assigned to the manager too (planning, reviews, standups). It has the permissions of a regular
+  Claude Code session, with Claude Code's auto-mode safety check as its gate. It works in its own
+  checkout on the default branch and pushes there directly (keeping `project/roadmap.md`
+  current), except a charter change, which comes to you as a pull request.
+- **Workers stay contained.** A Claude Code worker runs in Claude Code's sandbox, whose network
+  reaches only package registries; a Qwen Code worker runs in a Docker container with the
+  internet but no credentials, so it cannot push, post or log in anywhere.
+- **Real builds and tests run as checks the platform starts.** A worker's sandbox can't run
+  Docker, so a project declares named checks in `project/checks.toml` (an image and a command
+  each), always read from its default branch. The worker asks for one by name; the platform runs
+  it in a locked-down container (no capabilities, resource limits, only the worker's folder, and
+  no network or only package registries through an allowlisting proxy) and hands back the exit
+  code and output. Anyone can run the same checks with `scripts/run_check.py`.
+- **Workers suggest follow-ups; the manager decides** which become cards.
+
+Every member:
+
+- **Keeps one persistent session,** resumed by its ID. By default a worker keeps one long session
+  across cards (`session = "long"`), compacted early (`compact_at`) to stay healthy; `session =
+  "per_card"` starts fresh on every new card instead. Managers and the Overseer compact at a
+  quarter of the window, since they run often.
+- **Keeps written notes as its real memory.** Each card has a short progress note: sub-tasks done
+  and left, and decisions made. Resuming a session is only a speed-up, so a fresh session can pick
+  up from the charter and the note.
+- **Is not tied to one agent.** Each agent tool sits in one module behind a single "run this card"
+  function, and the outcome is reported in a file any agent can write. A member's `agent` picks
+  its tool (`claude_code` or `qwen_code`), its `billing` how it is paid for (a `subscription`
+  login, `api` keys, or a `local` model server), and its `model`. Accounts (`accounts.py`) are the
+  named ways to pay: built in are the Claude subscription, Qwen Plus, and the local model server
+  if `platform.toml` has one; `[accounts.NAME]` tables add API keys (named, kept in `.env`) or
+  other machines' servers. An account may cap its runs at once (`max_runs`).
+- **Runs the cheapest model that works.** Left out, Claude workers run on Haiku and managers on
+  Opus. Promote a role only once it has been shown not to be good enough. Each run's model is in
+  the run log and the digests, so a promotion can be judged.
+- **Gets only what it needs:** the card, a pointer to the charter, and the plans. Not the whole
+  board or history.
+- **Follows the charter's boundaries** and asks before spending money, publishing, contacting
+  anyone, creating accounts, deleting permanently, or changing a charter.
+
+### Above the projects
+
+- **The Overseer** is one optional agent above every project's manager, in her own Discord channel
+  (`#overseer`). She keeps track of every project's status from a digest the platform writes, so
+  you can ask her how things are going without asking each manager. She posts a daily update,
+  relays your instructions to the managers (`tell-manager`), asks them questions (`ask-manager`,
+  with limits so the two can't loop), keeps her own reminders, and sets up new projects. She does
+  no project work herself.
+- **New projects are one command:** `scripts/new_project.py` creates a private repo (or adopts
+  one), sets it up (the bot invited, labels, merged branches deleted, the review workflow, the
+  charter, a README), makes your checkout, and adds the project to `projects.toml`.
+- **Shared workers** (`shared_workers` in `platform.toml`) are defined once and are on every
+  project's team.
+
+## 5. Discord
+
+| Message | Where | Ping? |
+|---|---|---|
+| Morning summary: done yesterday, next up, stuck | Each project's channel | No |
+| Card moved | Project channel | No |
+| Review ready, question, blocked, stalled or failed run | `#needs-you` | Yes |
+
+- **The morning summary is built by the dispatcher** from the board and the run log, not written
+  by an agent, so it costs nothing.
+- **Your messages in a project channel go to its manager** right away, at any hour. Its reply is
+  posted back in the same channel.
+- **Every post shows its speaker:** the manager, a worker, or "Platform", through webhooks on the
+  one bot.
+- **A worker's questions** are posted in the project channel under its name, and the manager
+  answers them right below. The manager escalates only what is yours (money, publishing,
+  accounts, the charter, direction or taste it can't infer): it moves the card to Review and
+  pings you.
+- **To talk to a worker,** reply to one of its messages.
+- **One bot** posts for every project, in one private server. Channels are matched by name and
+  the bot creates missing ones, so there are no channel IDs to configure.
+- **Pings are short:** a headline, one line on what you must do, and a link.
+- **#general is a broadcast.** A message from the server's owner in #general goes to every active
+  project's manager.
+
+## 6. Guardrails
+
+- **Fail loudly, per run.** A failed run moves its card to Blocked and is reported in `#needs-you`.
+  Its work is still pushed. It also wakes the project's manager, which fixes and unblocks it,
+  re-plans or splits it, or escalates it; a card wakes its manager at most three times a day.
+- **A real success check.** A clean exit is not enough: a run with no outcome, a refusal or a
+  broken session counts as a failure.
+- **A usage limit is a wait, not a failure.** The card stays where it is, messages stay queued,
+  and no run starts on that account until the reset time it reports. You hear about it once.
+- **A broken model server is reported** once it has been down half an hour, and again when it is
+  back.
+- **Pausing is a switch, not a stopped timer.** `board_cli.py pause [--project NAME]` stops new
+  card work and survives reboots; the Overseer, Discord replies, code updates and the health
+  check keep running.
+- **One run per project at a time, and a limit across projects** (`max_concurrent_runs`). A card
+  due soon goes first; then the project that has waited longest.
+- **Runs finish their work.** The run time limit is only a safety net: a stopped run's work is
+  pushed and the next run resumes it.
+- **Stall check.** A card In Progress with no run going is reported.
+- **Daily run cap per worker,** and no runs for a project with nothing to do.
+- **Usage logged** for every run: its own cost, its tokens and what started it.
+  `scripts/usage_report.py` breaks it down.
+
+## 7. Components
+
+| Component | What it does |
+|---|---|
+| Config | `settings.py`, `registry.py`: the config folder's `platform.toml`, `projects.toml` and `.env`. |
+| Board helper | `board.py`: the only code that talks to the GitHub board. |
+| Launcher | `launcher.py` and `agents/`: starts or resumes a member's session with a task, and returns its outcome. |
+| Dispatcher | `dispatcher.py`: the cycle in section 2, plus the stall check and morning summary. |
+| Manager | `manager.py`: each project's planning agent. |
+| Overseer | `overseer.py`: the agent above the managers. |
+| Discord bridge | `discord_bridge.py`: the only code that talks to Discord. |
+| Checks runner | `checks.py`: a project's declared builds and tests, in locked-down containers. |
+| State store | `state.py`: local SQLite for sessions, the run log, the message queue and usage. |
+
+## 8. Repository layout
+
+```
+SimpleSoftwareFactory/
+├── README.md
+├── config.example/         # a sample config folder: platform.toml, projects.toml, .env.example
+├── docs/
+│   ├── design.md           # this file
+│   ├── setup.md            # setting it up from scratch
+│   └── soupcoder/          # the code style guide
+├── scripts/                # entry points: setup, doctor, dispatcher, board CLI, Discord bridge
+└── internal/               # the Python package
+    ├── pyproject.toml
+    └── src/simplesoftwarefactory/
+```
+
+Every managed project gets a `project/` folder with its charter, roadmap and progress notes.

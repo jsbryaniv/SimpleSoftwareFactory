@@ -1,0 +1,20 @@
+# The projects the platform runs. Only active ones are worked. scripts/new_project.py adds new
+# ones here (it creates the repo, sets it up and makes your checkout); you can also add one by hand
+# for a repo that is already set up.
+
+[[projects]]
+name = "Garden Planner"
+folder = "~/Code/GardenPlanner"      # Your checkout of its GitHub repo
+active = true
+daily_cap = 10                       # Most runs per worker per day
+
+# Optional: the team. Left out, a manager named "Manager" and one worker named "Worker", both on
+# Claude Code (managers on Opus, workers on Haiku, unless they set `model`).
+manager = { name = "Gardener" }
+workers = [
+  { name = "Sprout", scope = "Builds features and fixes bugs." },
+  # { name = "Scribe", scope = "Writes the docs.", model = "sonnet" },
+  # { name = "Seedling", agent = "qwen_code", billing = "local" },   # On the local model server
+  # { file = "workers/reviewer.toml" },                              # Defined in its own file
+]
+# account = "team-claude"            # Optional: bill every member that can use it to this account

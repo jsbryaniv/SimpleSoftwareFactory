@@ -1,0 +1,213 @@
+# Documentation
+"""
+GitHub API
+
+The single low-level door to GitHub. Sends one GraphQL or REST request and returns its data.
+
+GitHub's GraphQL API can answer HTTP 200 and still report errors inside the response body,
+so every response is checked for an "errors" field as well as for HTTP failures. Either
+case raises GitHubApiError with GitHub's own message. Nothing is retried or swallowed.
+
+Higher-level modules (board.py, pull_requests.py) build the requests; this module only
+carries them. REST is used only where GraphQL has no equivalent that fits, such as opening
+pull requests.
+"""
+
+# Annotation imports
+from __future__ import annotations
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from typing import Any, Dict
+
+# Regular imports
+import requests
+
+
+# ------------------------------------
+# --- Constants
+# ------------------------------------
+
+# GitHub endpoints
+GRAPHQL_URL = "https://api.github.com/graphql"
+REST_URL    = "https://api.github.com"
+
+# Seconds to wait for GitHub before failing
+REQUEST_TIMEOUT_SECONDS = 30
+
+
+# ------------------------------------
+# --- Errors
+# ------------------------------------
+
+# Signal that GitHub rejected or failed a request
+class GitHubApiError(RuntimeError):
+    """Raised when a GitHub request fails at the HTTP or GraphQL level."""
+
+
+# ------------------------------------
+# --- Functions
+# ------------------------------------
+
+# Pull the data out of a GraphQL response, raising on reported errors
+def extract_graphql_data(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Return the "data" part of a GraphQL response, or raise if GitHub reported errors.
+
+    Parameters
+    ----------
+    payload : Dict[str, Any]
+        Decoded JSON body of a GraphQL response. Untyped because it is raw API output.
+
+    Returns
+    -------
+    Dict[str, Any]
+        The response's "data" object.
+
+    Raises
+    ------
+    GitHubApiError
+        If the response contains an "errors" field or has no data.
+    """
+
+    # Raise on reported errors
+    if "errors" in payload:
+        messages = [error["message"] for error in payload["errors"]]
+        raise GitHubApiError("GitHub GraphQL error: " + "; ".join(messages))
+
+    # Raise on missing data
+    if "data" not in payload or payload["data"] is None:
+        raise GitHubApiError(f"GitHub GraphQL response has no data: {payload}")
+
+    # Return data
+    data = payload["data"]
+    return data
+
+
+# Send one GraphQL request to GitHub
+def run_graphql(query: str, variables: Dict[str, Any], token: str) -> Dict[str, Any]:
+    """
+    Send a GraphQL query or mutation to GitHub and return its data.
+
+    Parameters
+    ----------
+    query : str
+        GraphQL query or mutation text.
+    variables : Dict[str, Any]
+        Values for the query's variables. Untyped because GraphQL variables vary per query.
+    token : str
+        GitHub token used to authenticate.
+
+    Returns
+    -------
+    Dict[str, Any]
+        The response's "data" object.
+
+    Raises
+    ------
+    GitHubApiError
+        If the HTTP request fails or GitHub reports errors.
+    """
+
+    # Send request
+    response = requests.post(
+        url=GRAPHQL_URL,
+        json={"query": query, "variables": variables},
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+
+    # Raise on HTTP failure
+    if response.status_code != 200:
+        raise GitHubApiError(f"GitHub returned HTTP {response.status_code}: {response.text}")
+
+    # Extract data
+    data = extract_graphql_data(payload=response.json())
+
+    # Return output
+    return data
+
+
+# Send one REST request to GitHub
+def run_rest(
+    method: str,
+    path: str,
+    token: str,
+    *,
+    body: Dict[str, Any] | None = None,
+) -> Any:
+    """
+    Send a REST request to GitHub and return its decoded JSON.
+
+    Parameters
+    ----------
+    method : str
+        HTTP method, such as "GET" or "POST".
+    path : str
+        Path after the API root, such as "/repos/owner/name/pulls".
+    token : str
+        GitHub token used to authenticate.
+    body : Dict[str, Any] | None
+        JSON body to send, if any. Untyped because request bodies vary per endpoint.
+
+    Returns
+    -------
+    Any
+        The decoded JSON response, or None for an empty one. Untyped because it is raw API output.
+
+    Raises
+    ------
+    GitHubApiError
+        If GitHub answers with an HTTP error.
+    """
+
+    # Send request
+    response = requests.request(
+        method=method,
+        url=REST_URL + path,
+        json=body,
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+
+    # Raise on HTTP failure
+    if response.status_code >= 400:
+        raise GitHubApiError(
+            f"GitHub returned HTTP {response.status_code} for {method} {path}: {response.text}"
+        )
+
+    # Return output
+    data = response.json() if response.text.strip() != "" else None
+    return data
+
+
+# ------------------------------------
+# --- Test
+# ------------------------------------
+
+# Define test
+def test_file() -> None:
+    """Module-level smoke test. Runs offline on sample responses."""
+
+    # A successful response returns its data
+    payload_ok = {"data": {"viewer": {"login": "factory-bot"}}}
+    data = extract_graphql_data(payload=payload_ok)
+    assert data["viewer"]["login"] == "factory-bot"
+
+    # A response with errors fails loudly with GitHub's message
+    payload_error = {
+        "data": None,
+        "errors": [{"message": "Could not resolve to a ProjectV2 with the number 99."}],
+    }
+    try:
+        extract_graphql_data(payload=payload_error)
+        raise AssertionError("Expected an error response to raise")
+    except GitHubApiError as error:
+        assert "number 99" in str(error)
+
+    # Done
+    print(f"All tests passed for {__file__}")
+    return
+
+# Run test when executed directly
+if __name__ == "__main__":
+    test_file()
