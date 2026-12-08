@@ -36,12 +36,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import sqlite3
-    from typing import Dict, List
+    from typing import Any, Dict, List
     from simplesoftwarefactory.board import Card
     from pathlib import Path
     from simplesoftwarefactory.projects import Member, Project
     from simplesoftwarefactory.agents.base import AgentRunner, AgentRunResult
     from simplesoftwarefactory.git_sync import OtherRepo
+    from simplesoftwarefactory.checks import CheckResult
 
 # Regular imports
 from dataclasses import dataclass
@@ -294,7 +295,7 @@ def run_card(
     # Run agent
     runner = AGENT_RUNNERS[member.agent]
     if len(specs) > 0:
-        def check_runner(**options: object) -> object:
+        def check_runner(**options: Any) -> CheckResult:
             return CHECK_RUNNER(**options, slots=max_checks)
         with CheckWatcher(folder=folder, specs=specs, runner=check_runner):
             agent_result = runner(folder, prompt, session_ref_requested, timeout_seconds,
@@ -664,7 +665,7 @@ def test_file() -> None:
                 return CheckResult(id=request_id, check=spec.name, exit_code=0,
                                    timed_out=False, seconds=1.0, tail="3 passed", log=None)
             globals()["CHECK_RUNNER"] = fake_check
-            seen: dict[str, object] = {}
+            seen: dict[str, Any] = {}
             def checking_agent(folder: Path, prompt: str, session_requested: str | None,
                                timeout: float, /, *,
                                compact_at: float | None = None,

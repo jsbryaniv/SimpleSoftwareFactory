@@ -143,8 +143,10 @@ After=docker.service network-online.target
 [Service]
 Type=simple
 ExecStartPre=-/usr/bin/docker rm -f {container}
-ExecStartPre=/bin/sh -c '/usr/bin/docker network inspect {network} >/dev/null 2>&1 || /usr/bin/docker network create {network}'
-ExecStart=/usr/bin/docker run --rm --name {container} --gpus all -p 127.0.0.1:{port}:{port} -v {model_dir}:/models:ro {image} {arguments}
+ExecStartPre=/bin/sh -c '/usr/bin/docker network inspect {network} >/dev/null 2>&1 \\
+    || /usr/bin/docker network create {network}'
+ExecStart=/usr/bin/docker run --rm --name {container} --gpus all -p 127.0.0.1:{port}:{port} \\
+    -v {model_dir}:/models:ro {image} {arguments}
 ExecStartPost=/bin/sh -c 'sleep 5; /usr/bin/docker network connect {network} {container}'
 ExecStop=/usr/bin/docker stop {container}
 Restart=always
@@ -164,8 +166,10 @@ After=docker.service network-online.target
 [Service]
 Type=simple
 ExecStartPre=-/usr/bin/docker rm -f {container}
-ExecStartPre=/bin/sh -c '/usr/bin/docker network inspect {network} >/dev/null 2>&1 || /usr/bin/docker network create {network}'
-ExecStart=/usr/bin/docker run --rm --name {container} --network {network} -v {settings}:/etc/searxng/settings.yml:ro {image}
+ExecStartPre=/bin/sh -c '/usr/bin/docker network inspect {network} >/dev/null 2>&1 \\
+    || /usr/bin/docker network create {network}'
+ExecStart=/usr/bin/docker run --rm --name {container} --network {network} \\
+    -v {settings}:/etc/searxng/settings.yml:ro {image}
 ExecStop=/usr/bin/docker stop {container}
 Restart=always
 RestartSec=30

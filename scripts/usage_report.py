@@ -50,7 +50,8 @@ OVERSEER_TITLE = "Overseer"
 
 # Where Claude Code keeps transcripts, and the folder-name prefix for this platform's state
 TRANSCRIPTS_ROOT = Path.home() / ".claude" / "projects"
-PLATFORM_FOLDER = re.sub(r"[/.]", "-", str(Path.home() / ".local" / "state" / "simplesoftwarefactory"))
+PLATFORM_STATE = Path.home() / ".local" / "state" / "simplesoftwarefactory"
+PLATFORM_FOLDER = re.sub(r"[/.]", "-", str(PLATFORM_STATE))
 
 
 # ------------------------------------

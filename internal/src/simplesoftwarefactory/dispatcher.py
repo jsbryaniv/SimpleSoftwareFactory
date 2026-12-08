@@ -882,6 +882,8 @@ def build_pull_body(outcome: Outcome | None) -> str:
 def format_run_comment(report: RunReport) -> str:
     """Return a pull request comment with a run's full summary, and its question if it has one."""
     outcome = report.outcome
+    if outcome is None:
+        raise ValueError(f"Run #{report.run_id} has no outcome to comment with")
     text = f"**Run #{report.run_id} ({outcome.outcome}):** {outcome.summary}"
     if outcome.question is not None:
         text += f"\n\n**Question:** {outcome.question}"
@@ -2788,7 +2790,7 @@ def test_file() -> None:
             urls = {site: str(root / "site.git"), "grace/missing": str(root / "missing.git")}
             others, problem = prepare_other_repos(settings=settings_cross, folder=worker,
                                                   card=card_16, project_repo="grace/Chess",
-                                                  author=author_cross, clone_url=urls.get)
+                                                  author=author_cross, clone_url=urls.__getitem__)
             assert problem is None and len(others) == 1
             other = others[0]
             assert other.folder == worker / ".repos" / "ada-lovelace" / "site"
@@ -2817,7 +2819,7 @@ def test_file() -> None:
             card_missing = replace(card_16, repos=("grace/missing",))
             _, problem = prepare_other_repos(settings=settings_cross, folder=worker,
                                              card=card_missing, project_repo="grace/Chess",
-                                             author=author_cross, clone_url=urls.get)
+                                             author=author_cross, clone_url=urls.__getitem__)
             assert problem is not None and problem.startswith("grace/missing:")
             connection.close()
     finally:

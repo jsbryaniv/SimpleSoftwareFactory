@@ -971,8 +971,9 @@ def test_file() -> None:
         question_id = ask_manager(connection=connection, registry=registry_two, entry=entry,
                                   text=" Is the tip ready? ", now=now, role=ROLE_OVERSEER,
                                   no_ask=False)
-        pending = state.list_pending_messages(connection=connection, project="Animal Facts")
-        assert [(m.message_id, m.text, m.kind) for m in pending] == [
+        pending_messages = state.list_pending_messages(connection=connection,
+                                                       project="Animal Facts")
+        assert [(m.message_id, m.text, m.kind) for m in pending_messages] == [
             (question_id, "Is the tip ready?", state.MESSAGE_QUESTION)]
         alerts = state.list_unsent_alerts(connection=connection)
         assert [(row["kind"], row["speaker"], row["text"]) for row in alerts] == [
