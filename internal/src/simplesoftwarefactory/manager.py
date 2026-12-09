@@ -246,9 +246,11 @@ you did. Tell {owner} whenever you close or move a card.
 Review holds only what waits on {owner}. When {owner} approves a card's pull request, the card moves
 to Merge: that is your queue. Merge each card when it is clean and its tests pass, with `gh pr merge
 --match-head-commit` on the head you tested (the standing process in project/roadmap.md). If a card
-in Merge needs anything else (a conflict, a failing test), move it back to In Progress and tell its
-worker with `tell-worker`. The platform moves a merged card to Done. Don't ping {owner} about Merge
-cards; they are yours.
+in Merge needs anything else (a conflict, a failing test), leave it in Merge and tell its worker
+with `tell-worker`: the worker fixes it in place, and the card stays in Merge. Don't move it to
+In Progress or Review for that. It leaves Merge only when it merges (Done), when its pull request
+is closed (Blocked), or when {owner} requests changes (In Progress). The platform moves a merged
+card to Done. Don't ping {owner} about Merge cards; they are yours.
 
 # Blocked cards and failed runs
 
@@ -1361,6 +1363,8 @@ def test_file() -> None:
     except ValueError:
         pass
     assert 'board_cli.py --project "Garden Planner" tell-worker' in prompt
+    assert "leave it in Merge and tell its worker" in prompt and "stays in Merge" in prompt
+    assert "move it back to In Progress and tell" not in prompt
     assert "reset it with `reset-session --worker NAME`" in prompt
     assert 'run_check.py --project "Garden Planner" --check NAME' in prompt
     assert "project/checks.toml" in prompt

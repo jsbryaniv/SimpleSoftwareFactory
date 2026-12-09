@@ -35,14 +35,18 @@ Discord only when something needs you. There is no agent deciding when to work: 
 6. **Record.** The dispatcher commits any leftover changes as the bot and pushes the card's
    branch, including commits the agent made itself (agents cannot push from their sandbox). It
    does this after every run, whatever the outcome. On done it opens a pull request that closes the
-   card's issue, and moves the card to Review; needs_owner also goes to Review, blocked or a failed
-   run to Blocked, and progress stays In Progress. It logs the run and posts to Discord.
+   card's issue, and moves the card to Review, or straight to Merge if the pull request is already
+   approved; needs_owner also goes to Review, blocked or a failed run to Blocked, and progress
+   stays In Progress (or stays in Merge, for an approved card). It logs the run and posts to Discord.
 7. **Review.** Merging the pull request moves the card to Done. Your comments on it wake the
    worker on the same card and branch, and its revision updates the pull request. Approving it
    moves the card to Merge, the manager's queue, and requesting changes moves it back to In
    Progress. Closing it unmerged moves the card to Blocked and pings you. A pull request that
    conflicts with its base is queued for its worker to merge the base in and resolve, one at a
-   time, top of the board first.
+   time, top of the board first. A card in Merge stays there while its worker fixes a conflict or
+   a failing test, and leaves only when merged (Done), when its pull request is closed (Blocked),
+   or when you request changes (In Progress). Whether an approval survives a new push is decided by
+   GitHub's review decision: if it is gone, the card goes back to Review for you.
 
 Workers never touch the board. All board changes go through the dispatcher or the manager, so the
 board stays accurate even if a run crashes.
