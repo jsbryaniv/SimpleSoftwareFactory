@@ -69,13 +69,14 @@ MODEL_ID_PATTERN = re.compile(r"^claude-[a-z0-9][a-z0-9.-]*$")
 
 # The model a Claude Code member runs on when projects.toml sets none, by role: the cheapest
 # that works. The owner's rule: promote a role only once it has been shown not to be good enough.
-# Managers stay on Opus. The overseer has no default of her own: platform.toml sets hers.
+# Managers and the overseer run on Opus: the overseer has to be smart, and it is one agent.
 ROLE_WORKER   = "worker"
 ROLE_MANAGER  = "manager"
 ROLE_OVERSEER = "overseer"
 ROLE_SECRETARY = "secretary"
-DEFAULT_CLAUDE_MODELS = {ROLE_WORKER: MODEL_HAIKU, ROLE_MANAGER: MODEL_OPUS, ROLE_OVERSEER: None,
-                         ROLE_SECRETARY: MODEL_HAIKU}
+DEFAULT_CLAUDE_MODELS = {
+    ROLE_WORKER: MODEL_HAIKU, ROLE_MANAGER: MODEL_OPUS, ROLE_OVERSEER: MODEL_OPUS,
+    ROLE_SECRETARY: MODEL_HAIKU}
 
 # Managers and the overseer compact their sessions at this fraction of the window, unless their
 # team member sets compact_at. They run often and re-read their whole session each time, so a
@@ -290,7 +291,7 @@ def test_file() -> None:
             assert "R:" in str(error)
     assert get_default_model(agent=AGENT_CLAUDE_CODE, role=ROLE_WORKER) == MODEL_HAIKU
     assert get_default_model(agent=AGENT_CLAUDE_CODE, role=ROLE_MANAGER) == MODEL_OPUS
-    assert get_default_model(agent=AGENT_CLAUDE_CODE, role=ROLE_OVERSEER) is None
+    assert get_default_model(agent=AGENT_CLAUDE_CODE, role=ROLE_OVERSEER) == MODEL_OPUS
     assert get_default_model(agent=AGENT_CLAUDE_CODE, role=ROLE_SECRETARY) == MODEL_HAIKU
     assert get_default_model(agent=AGENT_QWEN_CODE, role=ROLE_WORKER) is None
 

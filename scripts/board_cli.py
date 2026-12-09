@@ -263,7 +263,7 @@ def check_repo_access(
     now: datetime,
     *,
     permission_of: Callable[..., str] = get_bot_permission,
-    start_overseer: Callable[[], None] | None = None,
+    start_overseer: Callable[[str], None] | None = None,
 ) -> List[str]:
     """
     Check the bot has Write on each of a card's other repos, and for any it lacks, get it fixed
