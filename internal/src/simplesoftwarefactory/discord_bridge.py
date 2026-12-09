@@ -83,7 +83,7 @@ PIN_FILES = [("Charter", "project/charter.md"), ("Roadmap", "project/roadmap.md"
 GENERAL_CHANNEL = "general"
 
 # The owner's messages to an agent wake it once this long has passed since the last part of them
-QUIET_SECONDS = 60
+QUIET_SECONDS = 10
 
 # Attachments that are text (by extension or type) are read into the message, up to this size.
 # Other files are listed by name and link
