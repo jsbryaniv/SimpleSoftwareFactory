@@ -197,6 +197,7 @@ TRIGGER_CARD     = "card"      # A worker working a card
 TRIGGER_MESSAGE  = "message"   # An agent answering the owner's or a manager's message
 TRIGGER_REMINDER = "reminder"  # An overseer reminder that came due
 TRIGGER_DAILY    = "daily"     # The overseer's daily update
+TRIGGER_MONTHLY  = "monthly"   # The overseer's monthly review, on the first workday of the month
 TRIGGER_OWN_CARD = "own card"  # A manager working its own card
 
 # Columns added after a table was first created: (table, column, type)
