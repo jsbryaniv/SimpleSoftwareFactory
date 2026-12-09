@@ -258,7 +258,7 @@ def request_access(
     bot_login: str,
     *,
     card_item_id: str | None = None,
-    start_overseer: Callable[[], None] | None = None,
+    start_overseer: Callable[[str], None] | None = None,
 ) -> str:
     """
     Get the bot Write on a repo a card needs. If the repo is the owner's and there is an overseer,
@@ -289,8 +289,9 @@ def request_access(
         The bot's login, named in the owner's ping.
     card_item_id : str | None
         The card's board item, so the ping is tied to it.
-    start_overseer : Callable[[], None] | None
-        Wakes the overseer; None starts her process (dispatcher.start_overseer_process).
+    start_overseer : Callable[[str], None] | None
+        Wakes the agent that gets the notice, by name; None starts its process
+        (dispatcher.start_overseer_process).
 
     Returns
     -------
@@ -303,8 +304,8 @@ def request_access(
     number = f"#{card_number} " if card_number is not None else ""
     day = now.astimezone(ZoneInfo(registry.dispatcher.timezone)).date()
 
-    # The owner's repo: the overseer grants it
-    overseer = registry.overseer
+    # The owner's repo: the secretary (or the overseer, if there is none) asks the owner's grant
+    overseer = registry.daily_agent()
     if overseer is not None and is_owners_repo(settings=settings, repo=repo):
         move = ""
         if card_number is not None:
@@ -322,7 +323,7 @@ def request_access(
         if start_overseer is None:
             from simplesoftwarefactory.dispatcher import start_overseer_process
             start_overseer = start_overseer_process
-        start_overseer()
+        start_overseer(overseer.name)
         return f"asked {overseer.name} to grant Write on {repo}"
 
     # Anyone else's: the owner is pinged
@@ -432,15 +433,15 @@ def test_file() -> None:
     now = Datetime.now(UTC)
     with tempfile.TemporaryDirectory() as folder:
         connection = state.open_state(db_path=Path(folder) / "state.db")
-        woken: List[int] = []
+        woken: List[str] = []
         def ask(repo: str, registry_now: Registry = registry) -> str:
             return request_access(connection=connection, registry=registry_now,
                                   settings=settings, project_name="Chess", card_number=16,
                                   card_title="Site PR", repo=repo, permission=PERMISSION_READ,
                                   now=now, bot_login="bot", card_item_id="I_16",
-                                  start_overseer=lambda: woken.append(1))
+                                  start_overseer=lambda name: woken.append(name))
         assert ask("ada-lovelace/site") == "asked Overseer to grant Write on ada-lovelace/site"
-        assert ask("ada-lovelace/site").startswith("already asked") and woken == [1]
+        assert ask("ada-lovelace/site").startswith("already asked") and woken == ["Overseer"]
         message = state.list_pending_messages(connection=connection, project="Overseer")[0]
         assert "grant_access.py --repo ada-lovelace/site" in message.text
         assert 'move 16 --status "To Do"' in message.text

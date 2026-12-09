@@ -183,10 +183,11 @@ def build_delivery_note(managers: List[str]) -> str:
 
 # List the channel names the server should have
 def get_wanted_channels(registry: Registry) -> List[str]:
-    """Return needs-you, the overseer's channel (if the platform has one), and one per project."""
+    """Return needs-you, one channel per top agent (the overseer's, and the secretary's, those
+    the platform has), and one per project."""
     names = [NEEDS_YOU_CHANNEL]
-    if registry.overseer is not None:
-        names.append(get_channel_name(project_name=registry.overseer.name))
+    for agent in registry.top_agents():
+        names.append(get_channel_name(project_name=agent.name))
     for entry in registry.entries:
         names.append(get_channel_name(project_name=entry.project.name))
     return names
@@ -209,8 +210,9 @@ class Bridge(discord.Client):
         Starts a project's worker, normally as a separate process.
     start_manager : Callable[[str], None]
         Starts a project's manager, normally as a separate process.
-    start_overseer : Callable[[], None]
-        Starts the platform's overseer, normally as a separate process.
+    start_overseer : Callable[[str], None]
+        Starts a top agent (the overseer, or the secretary, by name), normally as a separate
+        process.
     board_owner : str
         GitHub login that owns the boards, for board links.
     """
@@ -222,7 +224,7 @@ class Bridge(discord.Client):
         start_worker: Callable[[str], None],
         start_manager: Callable[[str], None],
         board_owner: str,
-        start_overseer: Callable[[], None] | None = None,
+        start_overseer: Callable[[str], None] | None = None,
     ):
         intents = discord.Intents.default()
         intents.message_content = True
@@ -315,10 +317,10 @@ class Bridge(discord.Client):
 
     # Start a project's worker or manager and remember when
     def wake(self, role: str, project_name: str) -> None:
-        overseer = load_registry().overseer
-        if overseer is not None and project_name == overseer.name:
+        top = load_registry().top_agent_named(project_name)
+        if top is not None:
             if self.start_overseer is not None:
-                self.start_overseer()
+                self.start_overseer(top.name)
         else:
             self.starters[role](project_name)
         self.last_wake[(role, project_name)] = datetime.now(UTC)
@@ -413,14 +415,15 @@ class Bridge(discord.Client):
                 print(f"Broadcast queued for {len(targets)} manager(s)", flush=True)
             return
 
-        # A message in the overseer's channel goes to the overseer
-        overseer = registry.overseer
-        if overseer is not None and channel_name == get_channel_name(project_name=overseer.name):
-            state.add_message(connection=self.connection, project=overseer.name,
+        # A message in a top agent's channel (the overseer's, or the secretary's) goes to that agent
+        top = next((agent for agent in registry.top_agents()
+                    if channel_name == get_channel_name(project_name=agent.name)), None)
+        if top is not None:
+            state.add_message(connection=self.connection, project=top.name,
                               text=f"{registry.owner}: {message.content}")
             await message.add_reaction(RECEIVED_REACTION)
-            self.wake(role="manager", project_name=overseer.name)
-            print(f"Message queued for {overseer.name}", flush=True)
+            self.wake(role="manager", project_name=top.name)
+            print(f"Message queued for {top.name}", flush=True)
             return
 
         # Otherwise to a project
@@ -490,6 +493,11 @@ def test_file() -> None:
     registry_overseen = Registry(dispatcher=dispatcher, entries=registry.entries,
                                  overseer=Member(name="Overseer", agent=AGENT_CLAUDE_CODE))
     assert get_wanted_channels(registry=registry_overseen)[:2] == ["needs-you", "overseer"]
+    registry_secretary = Registry(dispatcher=dispatcher, entries=registry.entries,
+                                  overseer=Member(name="Overseer", agent=AGENT_CLAUDE_CODE),
+                                  secretary=Member(name="Secretary", agent=AGENT_CLAUDE_CODE))
+    assert get_wanted_channels(registry=registry_secretary)[:3] == [
+        "needs-you", "overseer", "secretary"]
 
     # Messages are matched to any project, but not to needs-you
     entry = find_project_for_channel(registry=registry, channel_name="animal-facts")
