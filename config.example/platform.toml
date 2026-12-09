@@ -8,6 +8,11 @@ owner = "Ada"                        # Your name, as agents use it in their mess
 # Opus, which is what it needs; set `model` to change it.
 overseer = { name = "Overseer" }
 
+# Optional: a cheaper copy of the overseer, for day-to-day admin, in #secretary. It gets the daily
+# update and the platform's notices, and passes anything bigger to the overseer. Runs on Haiku
+# unless it sets model. Needs an overseer.
+# secretary = { name = "Secretary" }
+
 # Optional: workers defined once and on every project's team
 # shared_workers = [{ name = "Reviewer", scope = "Reviews code style." }]
 

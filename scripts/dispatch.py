@@ -106,18 +106,20 @@ def run_cycle_command(*, any_time: bool) -> None:
     lines += check_local_servers(connection=connection, accounts=servers, now=now,
                                  own_server=server.name if server is not None else None)
 
-    # The overseer: her daily update each working morning, her due reminders (any hour), and
-    # any messages left waiting
-    overseer = registry.overseer
-    if overseer is not None:
+    # The top agents (the overseer, and the secretary if there is one): the daily update each
+    # working morning (to the secretary when there is one), late notices, their due reminders
+    # (any hour), and any messages left waiting for each
+    if registry.overseer is not None:
         working = any_time or is_working_hours(now=now, dispatcher=registry.dispatcher)
+        daily = registry.daily_agent()
         if working and request_daily_update(connection=connection, registry=registry, now=now):
-            lines.append(f"{overseer.name}: daily update requested")
+            lines.append(f"{daily.name}: daily update requested")
         lines += queue_late_notices(connection=connection, registry=registry, now=now)
         lines += fire_reminders(connection=connection, registry=registry, now=now)
-        if len(state.list_pending_messages(connection=connection, project=overseer.name)) > 0:
-            start_overseer_process()
-            lines.append(f"{overseer.name}: started for waiting messages")
+        for agent in registry.top_agents():
+            if len(state.list_pending_messages(connection=connection, project=agent.name)) > 0:
+                start_overseer_process(agent=agent.name)
+                lines.append(f"{agent.name}: started for waiting messages")
     connection.close()
 
     # Print what happened
@@ -193,15 +195,21 @@ def run_manage_command(project_name: str) -> None:
     return
 
 
-# Run the overseer in the foreground
-def run_oversee_command() -> None:
-    """Answer the overseer's waiting messages now, and print the result."""
+# Run a top agent (the overseer, or the secretary) in the foreground
+def run_oversee_command(agent: str | None = None) -> None:
+    """Answer a top agent's waiting messages now (the overseer's, or the named one's), and print
+    the result."""
     settings = load_settings()
     registry = load_registry()
+    member = registry.top_agent_named(agent) if agent is not None else registry.overseer
+    if member is None:
+        raise SystemExit(f"No top agent named {agent!r}." if agent is not None
+                         else "The platform has no overseer.")
     connection = state.open_state()
     now = datetime.now(UTC)
-    print(f"{now.isoformat(timespec='seconds')} overseer starting", flush=True)
-    line = run_overseer(settings=settings, connection=connection, registry=registry)
+    print(f"{now.isoformat(timespec='seconds')} {member.name} starting", flush=True)
+    line = run_overseer(settings=settings, connection=connection, registry=registry,
+                        agent=member)
     connection.close()
     print(f"{datetime.now(UTC).isoformat(timespec='seconds')} {line}", flush=True)
     return
@@ -284,7 +292,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser_manage.add_argument("--project", required=True, help="Project name from projects.toml.")
 
     # oversee
-    commands.add_parser("oversee", help="Answer the overseer's waiting messages now.")
+    parser_oversee = commands.add_parser("oversee", help="Answer the overseer's (or the "
+                                         "secretary's) waiting messages now.")
+    parser_oversee.add_argument("--agent", default=None,
+                                help="The top agent to run: the secretary, else the overseer.")
 
     # status
     commands.add_parser("status", help="Show each project's next action and recent alerts.")
@@ -308,7 +319,7 @@ def main() -> None:
     if arguments.command == "manage":
         run_manage_command(project_name=arguments.project)
     if arguments.command == "oversee":
-        run_oversee_command()
+        run_oversee_command(agent=arguments.agent)
     if arguments.command == "status":
         run_status_command()
 

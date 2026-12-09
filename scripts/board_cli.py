@@ -71,7 +71,8 @@ from simplesoftwarefactory.posts import KIND_RELAYED
 from simplesoftwarefactory.board import STATUSES, find_card_by_number, get_open_pull, load_board
 from simplesoftwarefactory.manager import _format_digest_card, apply_actions, get_team_roles
 from simplesoftwarefactory.manager import ROLE_MANAGER, ROLE_VARIABLE, validate_action
-from simplesoftwarefactory.overseer import NO_ASK_VARIABLE, ask_manager, format_reminder
+from simplesoftwarefactory.overseer import NO_ASK_VARIABLE, TOP_AGENT_VARIABLE
+from simplesoftwarefactory.overseer import ask_manager, format_reminder
 from simplesoftwarefactory.overseer import set_reminder
 from simplesoftwarefactory.dispatcher import fetch_commit_author
 from simplesoftwarefactory.repo_access import PERMISSION_WRITE, find_bad_repos, get_bot_permission
@@ -178,7 +179,8 @@ def run_reminder_command(arguments: argparse.Namespace, registry: Registry, *,
                 number = set_reminder(connection=connection, text=arguments.text,
                                       at_text=arguments.at, every_text=arguments.every,
                                       until_text=arguments.until, now=now or datetime.now(UTC),
-                                      timezone=timezone, role=os.environ.get(ROLE_VARIABLE))
+                                      timezone=timezone, role=os.environ.get(ROLE_VARIABLE),
+                                      agent=os.environ.get(TOP_AGENT_VARIABLE))
             except ValueError as error:
                 raise SystemExit(str(error)) from error
             reminder = state.get_reminder(connection=connection, reminder_id=number)
@@ -261,7 +263,7 @@ def check_repo_access(
     now: datetime,
     *,
     permission_of: Callable[..., str] = get_bot_permission,
-    start_overseer: Callable[[], None] | None = None,
+    start_overseer: Callable[[str], None] | None = None,
 ) -> List[str]:
     """
     Check the bot has Write on each of a card's other repos, and for any it lacks, get it fixed
@@ -520,7 +522,8 @@ def main() -> None:
     if arguments.command in ("tell-manager", "ask-manager") and role == ROLE_MANAGER:
         raise SystemExit(f"Managers can't use {arguments.command}; it is the overseer's.")
     if arguments.command == "tell-manager":
-        sender = registry.overseer.name if registry.overseer is not None else "the overseer"
+        sender = os.environ.get(TOP_AGENT_VARIABLE) or (
+            registry.overseer.name if registry.overseer is not None else "the overseer")
         connection = state.open_state()
         state.add_alert(connection=connection, project=project.name, kind=KIND_RELAYED,
                         speaker=sender, text=f"For {entry.manager.name}: {arguments.text}")
@@ -538,7 +541,8 @@ def main() -> None:
         try:
             question_id = ask_manager(connection=connection, registry=registry, entry=entry,
                                       text=arguments.text, now=datetime.now(UTC), role=role,
-                                      no_ask=os.environ.get(NO_ASK_VARIABLE) == "1")
+                                      no_ask=os.environ.get(NO_ASK_VARIABLE) == "1",
+                                      asker=os.environ.get(TOP_AGENT_VARIABLE))
         except ValueError as error:
             raise SystemExit(str(error)) from error
         finally:
@@ -690,19 +694,19 @@ def test_file() -> None:
     permissions = {"ada-lovelace/site": "read", "grace/tools": "write", "other/repo": "none"}
     with tempfile.TemporaryDirectory() as folder:
         connection = state.open_state(db_path=Path(folder) / "state.db")
-        woken: List[int] = []
+        woken: List[str] = []
         lines = check_repo_access(
             settings=settings_check, connection=connection, registry=registry_check,
             project_name="Chess", card_number=16, card_title="Site PR",
             repos=list(permissions), bot_login="bot", now=datetime.now(UTC),
             permission_of=lambda settings, repo: permissions[repo],
-            start_overseer=lambda: woken.append(1))
+            start_overseer=lambda name: woken.append(name))
         assert lines == ["Access: ada-lovelace/site read",
                          "  asked Overseer to grant Write on ada-lovelace/site",
                          "Access: grace/tools write",
                          "Access: other/repo none",
                          "  pinged Ada: the bot needs Write on other/repo"], lines
-        assert woken == [1]
+        assert woken == ["Overseer"]
         connection.close()
 
     # reset-session needs a worker, and has a default reason

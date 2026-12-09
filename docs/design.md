@@ -73,8 +73,8 @@ board stays accurate even if a run crashes.
   into instead of the repo's default branch.
 - **Cards can change other repos.** A card's optional **Repos** field lists other repos it works in
   (`owner/name`). The bot needs Write on each, checked when the card is added or edited, at project
-  setup and before each run. Missing access on one of your repos goes to the Overseer, who grants
-  it with your `gh` login (`scripts/grant_access.py`); anyone else's repo pings you. The platform
+  setup and before each run. Missing access on one of your repos goes to the Overseer (or the
+  Secretary, when there is one), who grants it with your `gh` login (`scripts/grant_access.py`); anyone else's repo pings you. The platform
   clones each repo inside the worker's folder (`.repos/owner/name`), on a branch prefixed by the
   project, pushes it after every run, and on done opens a pull request there. Those are never
   merged automatically. The card follows all its pull requests.
@@ -155,6 +155,13 @@ Every member:
   relays your instructions to the managers (`tell-manager`), asks them questions (`ask-manager`,
   with limits so the two can't loop), keeps her own reminders, and sets up new projects. She does
   no project work herself.
+- **The Secretary** is an optional copy of the Overseer, with another name, in its own channel
+  (`#secretary`), on its own session, notes and model (Haiku by default, `secretary = { name =
+  "Secretary" }` in `platform.toml`). It is for day-to-day admin: it gets the daily update and the
+  platform's notices (missing repo access, late answers) in place of the Overseer, and it passes
+  anything bigger to her with a hand-over, which is queued for her once and never sent back.
+  Reminders fire to the agent that set them, and a manager's answer goes back to whoever asked.
+  Without a secretary, nothing changes.
 - **New projects are one command:** `scripts/new_project.py` creates a private repo (or adopts
   one), sets it up (the bot invited, labels, merged branches deleted, the review workflow, the
   charter, a README), makes your checkout, and adds the project to `projects.toml`.

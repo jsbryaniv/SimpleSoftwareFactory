@@ -2153,12 +2153,15 @@ def start_worker_process(project_name: str) -> None:
 
 
 # Start the platform's overseer as a background process
-def start_overseer_process() -> None:
-    """Start `dispatch.py oversee` in its own process, logging to the overseer's log file."""
+def start_overseer_process(agent: str | None = None) -> None:
+    """Start `dispatch.py oversee` for a top agent (the overseer, or the secretary by name; None
+    means the overseer) in its own process, logging to the overseer's log file."""
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     log_file = open(LOG_DIR / "overseer.log", "a")
-    subprocess.Popen([sys.executable, str(DISPATCH_SCRIPT), "oversee"], stdout=log_file,
-                     stderr=subprocess.STDOUT, start_new_session=True)
+    command = [sys.executable, str(DISPATCH_SCRIPT), "oversee"]
+    if agent is not None:
+        command += ["--agent", agent]
+    subprocess.Popen(command, stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True)
     log_file.close()
     return
 
@@ -2237,7 +2240,8 @@ def run_cycle(
                 "repo": get_github_repo(folder=entry.project.folder) or "",
                 "channel": get_channel_name(project_name=entry.project.name),
             } for entry in registry.entries],
-                overseer=registry.overseer.name if registry.overseer is not None else None)
+                overseer=registry.overseer.name if registry.overseer is not None else None,
+                secretary=registry.secretary.name if registry.secretary is not None else None)
             if update_board_readme(settings=settings, board=board_shared, readme=readme):
                 lines.append("board: README updated")
         except GitHubApiError as error:

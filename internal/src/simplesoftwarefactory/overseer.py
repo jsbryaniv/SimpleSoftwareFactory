@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     import sqlite3
     from typing import List
     from simplesoftwarefactory.settings import Settings
+    from simplesoftwarefactory.projects import Member
     from simplesoftwarefactory.registry import ProjectEntry, Registry
 
 # Regular imports
@@ -64,7 +65,7 @@ from simplesoftwarefactory.posts import KIND_ASKED, get_channel_name
 from simplesoftwarefactory.dispatcher import fetch_commit_author, get_card_member, try_lock_project
 from simplesoftwarefactory.manager import MANAGER_RUNNERS, OUTCOME_REPLIED, tell_limited
 from simplesoftwarefactory.manager import QUESTION_QUOTE_CHARS, ROLE_MANAGER, ROLE_VARIABLE
-from simplesoftwarefactory.manager import parse_manager_outcome
+from simplesoftwarefactory.manager import ManagerOutcome, parse_manager_outcome
 from simplesoftwarefactory.schedule import format_time, get_next_start, parse_interval, parse_time
 
 
@@ -80,6 +81,10 @@ OUTCOME_RELATIVE = Path(".cache/agent/overseer.json")
 
 # The session key her session is stored under
 SESSION_SUFFIX = ":overseer"
+
+# The environment variable that names the top agent a run is for (the overseer, or the secretary),
+# so the board command knows who is asking or telling
+TOP_AGENT_VARIABLE = "SSF_TOP_AGENT"
 
 # The platform's commands she runs
 BOARD_CLI   = REPO_ROOT / "scripts" / "board_cli.py"
@@ -116,6 +121,17 @@ DAILY_UPDATE_TEXT = (
     "stuck. Keep it short: a line or two per project, active projects first."
 )
 DAILY_UPDATE_REF = "overseer-daily-{date}"
+
+# Added for the secretary: what to hand over to the overseer, and what never to
+HANDOFF_SECTION = """
+# Handing over
+
+{overseer}, the overseer, is the bigger agent: it takes what is beyond routine admin. When a
+message is beyond what you can decide, don't guess and don't pile on: say in your reply what you
+are doing about it, and put one paragraph in "handoff" in your outcome file saying what
+{overseer} should do and why. {overseer} gets it in its own queue, once; it is not sent to
+{owner}. Leave "handoff" null when the matter is routine.
+"""
 
 # The message that starts an overseer run
 OVERSEER_TEMPLATE = """\
@@ -359,8 +375,12 @@ def format_project(entry: ProjectEntry, board: Board | None, runs: List[state.Ru
 
 # Build the message that starts an overseer run
 def build_overseer_prompt(name: str, owner: str, messages: List[str], python: str = "python", *,
-                          answers: List[str] | None = None) -> str:
-    """Return the overseer's task message for its waiting messages and the managers' answers."""
+                          answers: List[str] | None = None, handoff_to: str | None = None) -> str:
+    """
+    Return a top agent's task message for its waiting messages and the managers' answers. An agent
+    that hands over to another (the secretary, to the overseer) gets the section on handing over,
+    naming who it hands to (handoff_to).
+    """
     parts = []
     if len(answers or []) > 0:
         parts.append(ANSWERS_SECTION.format(
@@ -368,7 +388,7 @@ def build_overseer_prompt(name: str, owner: str, messages: List[str], python: st
     if len(messages) > 0:
         parts.append(MESSAGES_SECTION.format(
             messages="\n\n".join(message.strip() for message in messages)))
-    return OVERSEER_TEMPLATE.format(
+    prompt = OVERSEER_TEMPLATE.format(
         name=name,
         owner=owner,
         channel=get_channel_name(project_name=name),
@@ -382,6 +402,9 @@ def build_overseer_prompt(name: str, owner: str, messages: List[str], python: st
         grant_access=GRANT_ACCESS,
         outcome=OUTCOME_RELATIVE,
     )
+    if handoff_to is not None:
+        prompt += HANDOFF_SECTION.format(overseer=handoff_to, owner=owner)
+    return prompt
 
 
 # ------------------------------------
@@ -444,11 +467,49 @@ def overseer_trigger(messages: List[state.PendingMessage]) -> str:
 
 
 # Run the overseer on its waiting messages
-def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: Registry) -> str:
+# The session key a top agent's session is stored under: the overseer's is the one she always had;
+# the secretary's has its own, so the two never share a session
+def session_key_for(registry: Registry, member: Member) -> str:
+    """Return the session key for a top agent (the overseer's, when it is the overseer)."""
+    if registry.overseer is None or member.name == registry.overseer.name:
+        return member.agent + SESSION_SUFFIX
+    return f"{member.agent}{SESSION_SUFFIX}:{member.name.lower()}"
+
+
+# The folder a top agent works in: the overseer's is OVERSEER_DIR, the secretary's sits beside it
+def top_agent_folder(registry: Registry, member: Member) -> Path:
+    """Return the top agent's folder (its notes, digest and outcome file)."""
+    if registry.overseer is None or member.name == registry.overseer.name:
+        return OVERSEER_DIR
+    return OVERSEER_DIR.parent / member.name.lower()
+
+
+# Queue a top agent's hand-over to the overseer: only the secretary's, once per run
+def hand_over(connection: sqlite3.Connection, registry: Registry, member: Member,
+              outcome: ManagerOutcome, run_id: int) -> bool:
     """
-    One overseer run: answer the waiting messages (the owner's, and the daily update request), and
-    post the reply and any escalation. Writes to her folder, the state store and (through her)
-    GitHub.
+    Queue what the secretary hands over for the overseer to act on. Only a secretary's hand-over
+    is passed on, and the overseer's own is ignored, so the two never pass work back and forth.
+    Writes to the state store. Return True if it was queued.
+    """
+    if outcome.handoff is None or registry.overseer is None:
+        return False
+    if member.name == registry.overseer.name:
+        return False
+    message_id = state.add_message(connection=connection, project=registry.overseer.name,
+                                   text=f"From {member.name}, handing over: {outcome.handoff}",
+                                   kind=state.MESSAGE_RELAYED,
+                                   source_ref=f"handoff:{member.name}:{run_id}")
+    return message_id is not None
+
+
+# One run of a top agent (the overseer, or the secretary)
+def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: Registry,
+                 agent: Member | None = None) -> str:
+    """
+    One run of a top agent (the overseer, or the secretary): answer its waiting messages (the
+    owner's, and the daily update request), and post the reply and any escalation. The agent is
+    the overseer unless given. Writes to its folder, the state store and (through it) GitHub.
 
     Returns
     -------
@@ -456,40 +517,40 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
         One line saying what happened, for logs.
     """
 
-    # Take her lock, if the platform has an overseer
-    overseer = registry.overseer
-    if overseer is None:
+    # Take its lock, if the platform has an overseer
+    member = agent if agent is not None else registry.overseer
+    if member is None:
         return "the platform has no overseer"
-    lock_file = try_lock_project(project_name="platform overseer")
+    lock_file = try_lock_project(project_name=f"platform {member.name.lower()}")
     if lock_file is None:
-        return f"{overseer.name}: already running"
+        return f"{member.name}: already running"
 
     try:
         # Anything to answer?
-        messages = state.list_pending_messages(connection=connection, project=overseer.name)
+        messages = state.list_pending_messages(connection=connection, project=member.name)
         if len(messages) == 0:
-            return f"{overseer.name}: no messages"
+            return f"{member.name}: no messages"
 
         # Her account on a usage limit (shared with others on it): wait for the reset
         timezone = registry.dispatcher.timezone
-        account = overseer.get_account()
+        account = member.get_account()
         until = usage_limits.check_limit(connection=connection, account=account,
                                          now=datetime.now(UTC))
         if until is not None:
-            tell_limited(connection=connection, project_name=overseer.name, until=until,
-                         timezone=timezone, speaker=overseer.name, messages=messages,
+            tell_limited(connection=connection, project_name=member.name, until=until,
+                         timezone=timezone, speaker=member.name, messages=messages,
                          since=usage_limits.get_limit_since(connection=connection,
                                                             account=account))
             when = usage_limits.format_reset(until=until, now=datetime.now(UTC),
                                              timezone=timezone)
-            return f"{overseer.name}: waits for her usage limit, until {when}"
+            return f"{member.name}: waits for her usage limit, until {when}"
 
         # Her folder, the digest and the message
-        folder = OVERSEER_DIR
+        folder = top_agent_folder(registry=registry, member=member)
         (folder / OUTCOME_RELATIVE).parent.mkdir(parents=True, exist_ok=True)
         notes = folder / NOTES_RELATIVE
         if not notes.exists():
-            notes.write_text(f"# {overseer.name}'s notes\n")
+            notes.write_text(f"# {member.name}'s notes\n")
         now = datetime.now(UTC)
         write_digest(settings=settings, connection=connection, registry=registry,
                      folder=folder, now=now)
@@ -498,10 +559,13 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
         answers = [message.text for message in messages
                    if message.kind == state.MESSAGE_ANSWER]
         others = [message.text for message in messages if message.kind != state.MESSAGE_ANSWER]
-        prompt = build_overseer_prompt(name=overseer.name, owner=registry.owner,
-                                       python=sys.executable, messages=others, answers=answers)
-        if overseer.instructions != "":
-            prompt += f"\n# Your own instructions\n\n{overseer.instructions}\n"
+        is_overseer = member.name == (registry.overseer.name if registry.overseer else "")
+        prompt = build_overseer_prompt(name=member.name, owner=registry.owner,
+                                       python=sys.executable, messages=others, answers=answers,
+                                       handoff_to=None if is_overseer or registry.overseer is None
+                                       else registry.overseer.name)
+        if member.instructions != "":
+            prompt += f"\n# Your own instructions\n\n{member.instructions}\n"
 
         # Her commits (from the setup script) are the bot's; the board command knows she runs
         # it, and a run with only answers to pass on can't ask a manager anything
@@ -512,6 +576,7 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
             "GIT_COMMITTER_NAME":  author.name,
             "GIT_COMMITTER_EMAIL": author.email,
             ROLE_VARIABLE:         ROLE_OVERSEER,
+            TOP_AGENT_VARIABLE:    member.name,
         })
         if len(others) == 0:
             os.environ[NO_ASK_VARIABLE] = "1"
@@ -519,27 +584,27 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
             os.environ.pop(NO_ASK_VARIABLE, None)
 
         # Run her in her own session
-        if overseer.agent not in MANAGER_RUNNERS:
-            raise ValueError(f"The overseer can't run on {overseer.agent!r} yet; "
+        if member.agent not in MANAGER_RUNNERS:
+            raise ValueError(f"The overseer can't run on {member.agent!r} yet; "
                              f"use one of {list(MANAGER_RUNNERS)}.")
-        session_key = overseer.agent + SESSION_SUFFIX
-        session = state.get_live_session(connection=connection, project=overseer.name,
+        session_key = session_key_for(registry=registry, member=member)
+        session = state.get_live_session(connection=connection, project=member.name,
                                          agent=session_key)
         session_ref = session.session_ref if session is not None else None
-        run_id = state.start_run(connection=connection, project=overseer.name, agent=session_key,
+        run_id = state.start_run(connection=connection, project=member.name, agent=session_key,
                                  card_item_id=state.MANAGER_RUN_CARD, card_title="Overseer",
-                                 worker=overseer.name, trigger_kind=overseer_trigger(messages))
-        result = MANAGER_RUNNERS[overseer.agent](folder, prompt, session_ref,
+                                 worker=member.name, trigger_kind=overseer_trigger(messages))
+        result = MANAGER_RUNNERS[member.agent](folder, prompt, session_ref,
                                                  registry.dispatcher.run_time_limit_minutes * 60.0,
                                                  unrestricted=True,
                                                  github_token=settings.github_token,
-                                                 compact_at=overseer.get_compact_at(),
-                                                 model=overseer.model, account=account)
+                                                 compact_at=member.get_compact_at(),
+                                                 model=member.model, account=account)
         if result.session_lost and session is not None:
             state.retire_session(connection=connection, session_id=session.session_id,
                                  reason="could not resume")
         elif result.session_ref is not None and result.session_ref != session_ref:
-            state.save_session(connection=connection, project=overseer.name, agent=session_key,
+            state.save_session(connection=connection, project=member.name, agent=session_key,
                                session_ref=result.session_ref)
 
         # A usage limit: keep the messages queued and say so now and then
@@ -556,11 +621,11 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
             until = usage_limits.record_limit(connection=connection, account=account,
                                               error=result.error, now=datetime.now(UTC),
                                               timezone=timezone)
-            tell_limited(connection=connection, project_name=overseer.name, until=until,
-                         timezone=timezone, speaker=overseer.name, messages=messages,
+            tell_limited(connection=connection, project_name=member.name, until=until,
+                         timezone=timezone, speaker=member.name, messages=messages,
                          since=usage_limits.get_limit_since(connection=connection,
                                                             account=account))
-            return f"{overseer.name}: run #{run_id} hit the usage limit; messages kept"
+            return f"{member.name}: run #{run_id} hit the usage limit; messages kept"
         usage_limits.clear_limit(connection=connection, account=account)
 
         # Read the outcome
@@ -587,16 +652,19 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
 
         # Post the reply, and ping the owner for an escalation
         if outcome is None:
-            state.add_alert(connection=connection, project=overseer.name,
-                            kind=KIND_OVERSEER_REPLY, speaker=overseer.name,
+            state.add_alert(connection=connection, project=member.name,
+                            kind=KIND_OVERSEER_REPLY, speaker=member.name,
                             text=f"Sorry, I couldn't finish that: {error}")
-            return f"{overseer.name}: run #{run_id} failed: {error}"
-        state.add_alert(connection=connection, project=overseer.name, kind=KIND_OVERSEER_REPLY,
-                        speaker=overseer.name, text=outcome.reply)
+            return f"{member.name}: run #{run_id} failed: {error}"
+        state.add_alert(connection=connection, project=member.name, kind=KIND_OVERSEER_REPLY,
+                        speaker=member.name, text=outcome.reply)
+        # The secretary's hand-over goes to the overseer (never the other way: no back-and-forth)
+        hand_over(connection=connection, registry=registry, member=member, outcome=outcome,
+                  run_id=run_id)
         if outcome.escalate is not None:
-            state.add_alert(connection=connection, project=overseer.name, kind=KIND_NEEDS_OWNER,
-                            text=f"{overseer.name} asks: {outcome.escalate}")
-        return f"{overseer.name}: run #{run_id} replied"
+            state.add_alert(connection=connection, project=member.name, kind=KIND_NEEDS_OWNER,
+                            text=f"{member.name} asks: {outcome.escalate}")
+        return f"{member.name}: run #{run_id} replied"
 
     finally:
         lock_file.close()
@@ -605,11 +673,13 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
 # Queue the daily update, once a day
 def request_daily_update(connection: sqlite3.Connection, registry: Registry,
                          now: datetime) -> bool:
-    """Queue today's daily update for the overseer. Return True if it was queued just now."""
-    if registry.overseer is None:
+    """Queue today's daily update, for the secretary when there is one (else the overseer). Return
+    True if it was queued just now."""
+    target = registry.daily_agent()
+    if target is None:
         return False
     local = now.astimezone(ZoneInfo(registry.dispatcher.timezone))
-    message_id = state.add_message(connection=connection, project=registry.overseer.name,
+    message_id = state.add_message(connection=connection, project=target.name,
                                    text=DAILY_UPDATE_TEXT,
                                    source_ref=DAILY_UPDATE_REF.format(date=local.date()))
     return message_id is not None
@@ -635,7 +705,7 @@ def format_reminder(reminder: state.Reminder, timezone: str) -> str:
 # Set a reminder for the overseer
 def set_reminder(connection: sqlite3.Connection, text: str, at_text: str,
                  every_text: str | None, until_text: str | None, now: datetime,
-                 timezone: str, *, role: str | None) -> int:
+                 timezone: str, *, role: str | None, agent: str | None = None) -> int:
     """
     Check and store a reminder for the overseer. Writes to the state store.
 
@@ -657,6 +727,8 @@ def set_reminder(connection: sqlite3.Connection, text: str, at_text: str,
         The dispatcher's time zone.
     role : str | None
         Who runs the command ($SSF_ROLE): a manager may not.
+    agent : str | None
+        The top agent setting it, which the reminder fires to. None means the overseer.
 
     Returns
     -------
@@ -702,16 +774,16 @@ def set_reminder(connection: sqlite3.Connection, text: str, at_text: str,
     # Store it
     return state.add_reminder(connection=connection, text=text.strip(), at=at,
                               every=every_text.strip() if interval is not None and every_text
-                              else None, until=until)
+                              else None, until=until, agent=agent)
 
 
 # Fire the overseer's due reminders
 def fire_reminders(connection: sqlite3.Connection, registry: Registry,
                    now: datetime) -> List[str]:
     """
-    Queue each due reminder for the overseer as a message, once per due time, and set when it
-    is next due: one interval on, past any times a missed cycle skipped, or done. Writes to the
-    state store; the caller wakes her.
+    Queue each due reminder as a message for the top agent that set it (the overseer, if that one
+    is gone), once per due time, and set when it is next due: one interval on, past any times a
+    missed cycle skipped, or done. Writes to the state store; the caller wakes the agents.
 
     Returns
     -------
@@ -720,8 +792,7 @@ def fire_reminders(connection: sqlite3.Connection, registry: Registry,
     """
 
     # Without an overseer, nobody to remind
-    overseer = registry.overseer
-    if overseer is None:
+    if registry.overseer is None:
         return []
 
     # Each due reminder, once
@@ -730,6 +801,7 @@ def fire_reminders(connection: sqlite3.Connection, registry: Registry,
     for reminder in state.list_due_reminders(connection=connection, now=now):
         if reminder.next_at is None:
             continue
+        overseer = registry.top_agent_named(reminder.agent) or registry.overseer
         due = format_time(moment=reminder.next_at, timezone=timezone)
         how_often = f", every {reminder.every}" if reminder.every is not None else ""
         state.add_message(connection=connection, project=overseer.name,
@@ -752,7 +824,8 @@ def fire_reminders(connection: sqlite3.Connection, registry: Registry,
 
 # Ask a project's manager a question for the overseer
 def ask_manager(connection: sqlite3.Connection, registry: Registry, entry: ProjectEntry,
-                text: str, now: datetime, *, role: str | None, no_ask: bool) -> int:
+                text: str, now: datetime, *, role: str | None, no_ask: bool,
+                asker: str | None = None) -> int:
     """
     Store the overseer's question for a project's manager, and say so in its channel. The caller
     wakes the manager. Writes to the state store.
@@ -773,6 +846,9 @@ def ask_manager(connection: sqlite3.Connection, registry: Registry, entry: Proje
         Who runs the command ($SSF_ROLE): a manager may not ask.
     no_ask : bool
         True in an overseer run that only passes on answers, which may not ask.
+    asker : str | None
+        The top agent asking (the overseer, or the secretary), who gets the answer. None means
+        the overseer.
 
     Returns
     -------
@@ -812,12 +888,12 @@ def ask_manager(connection: sqlite3.Connection, registry: Registry, entry: Proje
                          f"#{get_channel_name(project_name=project)}.")
 
     # Store the question and say so in the project's channel
+    who = asker if asker is not None else registry.overseer.name
     question_id = state.add_message(connection=connection, project=project, text=text.strip(),
-                                    kind=state.MESSAGE_QUESTION)
+                                    kind=state.MESSAGE_QUESTION, asker=who)
     if question_id is None:
         raise ValueError("The question could not be stored.")
-    state.add_alert(connection=connection, project=project, kind=KIND_ASKED,
-                    speaker=registry.overseer.name,
+    state.add_alert(connection=connection, project=project, kind=KIND_ASKED, speaker=who,
                     text=f"Question for {manager} (#{question_id}): {text.strip()}")
 
     # Return output
@@ -828,9 +904,10 @@ def ask_manager(connection: sqlite3.Connection, registry: Registry, entry: Proje
 def queue_late_notices(connection: sqlite3.Connection, registry: Registry,
                        now: datetime) -> List[str]:
     """
-    Queue the overseer one message per question still unanswered after QUESTION_LATE_AFTER,
-    once per question, saying when the manager's last run hit its usage limit. Writes to the
-    state store; the caller wakes her.
+    Queue the notice agent (the secretary when there is one, else the overseer) one message per
+    question still unanswered after QUESTION_LATE_AFTER, once per question, saying who asked and
+    when the manager's last run hit its usage limit. Writes to the state store; the caller wakes
+    the agent.
 
     Returns
     -------
@@ -838,8 +915,8 @@ def queue_late_notices(connection: sqlite3.Connection, registry: Registry,
         One line per notice queued, for logs.
     """
 
-    # Without an overseer, nobody asked
-    overseer = registry.overseer
+    # Without an overseer, nobody asked; the notice goes to the secretary when there is one
+    overseer = registry.daily_agent()
     if overseer is None:
         return []
 
@@ -858,10 +935,11 @@ def queue_late_notices(connection: sqlite3.Connection, registry: Registry,
         reason = ""
         if len(runs) > 0 and runs[0].outcome == state.OUTCOME_LIMITED:
             reason = " (its last run hit the usage limit)"
-        text = (f"{manager} ({question.project}) hasn't answered your question "
+        asker = question.asker or registry.overseer.name
+        text = (f"{manager} ({question.project}) hasn't answered {asker}'s question "
                 f"#{question.message_id} (\"{question.text.strip()[:QUESTION_QUOTE_CHARS]}\") "
                 f"yet, asked {format_age(then=question.received_at, now=now)} ago{reason}. "
-                f"Its answer will still come to you.")
+                f"Its answer will still come to {asker}.")
         message_id = state.add_message(connection=connection, project=overseer.name, text=text,
                                        kind=state.MESSAGE_ANSWER, reply_to=question.message_id,
                                        source_ref=f"late:{question.message_id}")
@@ -1037,7 +1115,8 @@ def test_file() -> None:
         assert queue_late_notices(connection=connection, registry=registry_two, now=later) == []
         notices = state.list_pending_messages(connection=connection, project="Overseer")
         assert len(notices) == 1 and notices[0].kind == state.MESSAGE_ANSWER
-        assert notices[0].text.startswith("Librarian (Kids Books) hasn't answered your question")
+        assert notices[0].text.startswith(
+            "Librarian (Kids Books) hasn't answered Overseer's question")
         assert "(its last run hit the usage limit)" in notices[0].text
         connection.close()
 
@@ -1145,6 +1224,82 @@ def test_file() -> None:
     assert overseer_trigger([pending("Hi", state.MESSAGE_ANSWER)]) == state.TRIGGER_MESSAGE
     assert overseer_trigger([pending("Due", state.MESSAGE_REMINDER)]) == state.TRIGGER_REMINDER
     assert overseer_trigger([pending(DAILY_UPDATE_TEXT, None)]) == state.TRIGGER_DAILY
+
+    # The secretary is a second top agent: her own session, folder, daily update, reminders and
+    # questions; the overseer's stay as they were; a hand-over goes from the secretary to her only
+    import tempfile as tempfile_secretary
+    overseer_member = Member(name="Overseer", agent=AGENT_CLAUDE_CODE)
+    secretary_member = Member(name="Secretary", agent=AGENT_CLAUDE_CODE, model="haiku")
+    registry_pair = Registry(dispatcher=registry_two.dispatcher, entries=registry_two.entries,
+                             overseer=overseer_member, secretary=secretary_member)
+    assert session_key_for(registry=registry_pair, member=overseer_member) == (
+        AGENT_CLAUDE_CODE + SESSION_SUFFIX)
+    assert session_key_for(registry=registry_pair, member=secretary_member) == (
+        AGENT_CLAUDE_CODE + SESSION_SUFFIX + ":secretary")
+    assert top_agent_folder(registry=registry_pair, member=overseer_member) == OVERSEER_DIR
+    assert top_agent_folder(registry=registry_pair, member=secretary_member) == (
+        OVERSEER_DIR.parent / "secretary")
+    with tempfile_secretary.TemporaryDirectory() as folder_secretary:
+        connection = state.open_state(db_path=Path(folder_secretary) / "state.db")
+        now_secretary = datetime.now(UTC)
+
+        # The daily update goes to the secretary, once a day, and not to the overseer
+        assert request_daily_update(connection=connection, registry=registry_pair,
+                                    now=now_secretary)
+        assert not request_daily_update(connection=connection, registry=registry_pair,
+                                        now=now_secretary)
+        secretary_queue = state.list_pending_messages(connection=connection, project="Secretary")
+        assert [m.text for m in secretary_queue] == [DAILY_UPDATE_TEXT]
+        assert state.list_pending_messages(connection=connection, project="Overseer") == []
+
+        # A reminder fires to the top agent that set it; one with no agent goes to the overseer
+        state.add_reminder(connection=connection, text="Pay the rent",
+                           at=now_secretary - timedelta(minutes=1), agent="Secretary")
+        state.add_reminder(connection=connection, text="Check the mail",
+                           at=now_secretary - timedelta(minutes=1))
+        fired = fire_reminders(connection=connection, registry=registry_pair, now=now_secretary)
+        assert len(fired) == 2
+        reminded = [m.text.split(": ", 1)[1] for m in state.list_pending_messages(
+            connection=connection, project="Secretary") if m.kind == state.MESSAGE_REMINDER]
+        assert reminded == ["Pay the rent"]
+        assert [m.text.split(": ", 1)[1] for m in state.list_pending_messages(
+            connection=connection, project="Overseer") if m.kind == state.MESSAGE_REMINDER] == [
+            "Check the mail"]
+
+        # A question the secretary asks is hers to be answered, and the overseer's count is hers too
+        question = ask_manager(connection=connection, registry=registry_pair, entry=entry,
+                               text="Is the seed order in?", now=now_secretary, role=None,
+                               no_ask=False, asker="Secretary")
+        assert state.list_open_questions(connection=connection)[0].asker == "Secretary"
+        assert state.get_question_asker(connection=connection, message_id=question) == "Secretary"
+        connection.close()
+
+    # A hand-over is the secretary's to make: it reaches the overseer, once; the overseer's own is
+    # ignored; no hand-over, nothing
+    with tempfile_secretary.TemporaryDirectory() as folder_handoff:
+        connection = state.open_state(db_path=Path(folder_handoff) / "state.db")
+        handed = ManagerOutcome(reply="Passing it on.", escalate=None,
+                                handoff="The Acme invoice needs a decision.")
+        assert hand_over(connection=connection, registry=registry_pair, member=secretary_member,
+                         outcome=handed, run_id=5)
+        assert not hand_over(connection=connection, registry=registry_pair,
+                             member=secretary_member, outcome=handed, run_id=5)
+        overseer_queue = state.list_pending_messages(connection=connection, project="Overseer")
+        assert [m.text for m in overseer_queue] == [
+            "From Secretary, handing over: The Acme invoice needs a decision."]
+        assert not hand_over(connection=connection, registry=registry_pair, member=overseer_member,
+                             outcome=handed, run_id=6)
+        assert not hand_over(connection=connection, registry=registry_pair,
+                             member=secretary_member, outcome=ManagerOutcome(
+                                 reply="Fine.", escalate=None), run_id=7)
+        connection.close()
+
+    # The handing-over section is in the secretary's prompt, and not the overseer's
+    prompt_secretary = build_overseer_prompt(name="Secretary", owner="Ada", messages=["Hi"],
+                                             handoff_to="Overseer")
+    assert "# Handing over" in prompt_secretary and "Overseer, the overseer" in prompt_secretary
+    assert "# Handing over" not in build_overseer_prompt(name="Overseer", owner="Ada",
+                                                         messages=["Hi"])
 
     # Done
     print(f"All tests passed for {__file__}")

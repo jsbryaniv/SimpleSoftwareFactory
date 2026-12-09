@@ -1228,7 +1228,8 @@ def wait_for_card(settings: Settings, board_number: int, item_id: str,
 
 
 # Write the board's README from the projects
-def build_board_readme(projects: List[Dict[str, str]], overseer: str | None) -> str:
+def build_board_readme(projects: List[Dict[str, str]], overseer: str | None,
+                       secretary: str | None = None) -> str:
     """
     Return the board's README: a table of every project (status, team, charter, repo, Discord
     channel) and how the board works.
@@ -1239,6 +1240,8 @@ def build_board_readme(projects: List[Dict[str, str]], overseer: str | None) -> 
         One row per project: name, status, team, repo ("owner/name", or "" if none), channel.
     overseer : str | None
         The overseer's name, or None.
+    secretary : str | None
+        The secretary's name, or None.
 
     Returns
     -------
@@ -1262,6 +1265,10 @@ def build_board_readme(projects: List[Dict[str, str]], overseer: str | None) -> 
     if overseer is not None:
         lines.append(f"- **{overseer}** (#{overseer.lower()}) keeps track of every project: ask "
                      f"her how things are going, or to pass something on to the managers.")
+    if secretary is not None:
+        lines.append(f"- **{secretary}** (#{secretary.lower()}) is the overseer's copy for "
+                     f"day-to-day admin: it gets the daily update and the platform's notices, and "
+                     f"passes anything bigger on to {overseer or 'the overseer'}.")
     lines += [
         "- **Each project's manager** is who you talk to in its Discord channel: it plans, keeps "
         "the roadmap, runs the board, and gives each card to the right worker.",
@@ -1720,6 +1727,9 @@ def test_file() -> None:
             "[Charter](https://github.com/s/AnimalFacts/blob/HEAD/project/charter.md)") in readme
     assert "| Notes | paused | Manager, Worker | - | - | #notes |" in readme
     assert "**Overseer** (#overseer)" in readme
+    with_secretary = build_board_readme(projects=[], overseer="Overseer", secretary="Secretary")
+    assert "**Secretary** (#secretary) is the overseer's copy" in with_secretary
+    assert "**Secretary**" not in readme
 
     # A board with nothing in To Do has no next card
     board_empty = parse_board(project_pages=[{

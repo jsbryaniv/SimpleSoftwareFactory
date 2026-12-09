@@ -11,6 +11,7 @@ platform.toml:
 
     owner = "Ada"                        # How agents name you in their messages and prompts
     overseer = { name = "Overseer" }     # Optional: above every project's manager; Opus unless set
+    secretary = { name = "Secretary" }   # Optional: a copy of the overseer for day-to-day admin
     shared_workers = [{ name = "Reviewer", scope = "Style reviews." }]   # Optional: on every team
 
     [github]
@@ -103,7 +104,7 @@ from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, A
 from simplesoftwarefactory.projects import Project
 from simplesoftwarefactory.projects import SESSION_LONG, SESSION_PER_CARD
 from simplesoftwarefactory.projects import MODEL_HAIKU, MODEL_OPUS, MODEL_SONNET
-from simplesoftwarefactory.projects import ROLE_MANAGER, ROLE_OVERSEER, ROLE_WORKER
+from simplesoftwarefactory.projects import ROLE_MANAGER, ROLE_OVERSEER, ROLE_SECRETARY, ROLE_WORKER
 from simplesoftwarefactory.projects import get_default_model
 from simplesoftwarefactory.projects import DEFAULT_ROLE_COMPACT_AT
 from simplesoftwarefactory.accounts import Account, parse_accounts, resolve_account
@@ -114,14 +115,16 @@ from simplesoftwarefactory.accounts import Account, parse_accounts, resolve_acco
 # ------------------------------------
 
 # What each config file may hold
-PLATFORM_KEYS = ("owner", "overseer", "shared_workers", "github", "dispatcher", "defaults",
-                 "model_server", "accounts")
+PLATFORM_KEYS = ("owner", "overseer", "secretary", "shared_workers", "github", "dispatcher",
+                 "defaults", "model_server", "accounts")
 PROJECTS_KEYS = ("projects",)
 
 # A team's defaults: Claude manages; workers run on [defaults] worker_agent, else Claude Code
 DEFAULT_MANAGER  = {"name": "Manager", "agent": AGENT_CLAUDE_CODE, "role": ROLE_MANAGER}
 DEFAULT_WORKER   = {"name": "Worker", "agent": AGENT_CLAUDE_CODE, "role": ROLE_WORKER}
 DEFAULT_OVERSEER = {"name": "Overseer", "agent": AGENT_CLAUDE_CODE, "role": ROLE_OVERSEER}
+# The secretary: a copy of the overseer for day-to-day admin, on a cheaper model by default
+DEFAULT_SECRETARY = {"name": "Secretary", "agent": AGENT_CLAUDE_CODE, "role": ROLE_SECRETARY}
 
 # Keys a team member may set
 MEMBER_KEYS = ("name", "agent", "scope", "instructions", "file", "session", "compact_at",
@@ -219,6 +222,9 @@ class Registry:
         Every listed project, active or not.
     overseer : Member | None
         The platform's overseer, or None if there is none.
+    secretary : Member | None
+        The optional secretary: a second top-level agent that runs exactly like the overseer, on
+        its own channel, session and model. Hands anything beyond routine admin to the overseer.
     accounts : Dict[str, Account]
         Every account by name: the built-in ones, the model server's and platform.toml's
         (accounts.py).
@@ -235,6 +241,7 @@ class Registry:
     dispatcher   : DispatcherSettings
     entries      : List[ProjectEntry]
     overseer     : Member | None = None
+    secretary    : Member | None = None
     accounts     : Dict[str, Account] = field(default_factory=dict)
     owner        : str = "the owner"
     model_server : ModelServer | None = None
@@ -243,15 +250,30 @@ class Registry:
 
     def list_members(self) -> List[Member]:
         """Return every team member: each project's manager and workers, the shared workers
-        once, and the overseer."""
+        once, and the top agents (the overseer, and the secretary if there is one)."""
         members: List[Member] = []
         for entry in self.entries:
             members += [entry.manager, *entry.workers]
         if len(self.entries) > 0:
             members += self.entries[0].shared
-        if self.overseer is not None:
-            members.append(self.overseer)
+        members += self.top_agents()
         return members
+
+    def top_agents(self) -> List[Member]:
+        """Return the platform's top-level agents: the overseer, then the secretary, those set."""
+        return [agent for agent in (self.overseer, self.secretary) if agent is not None]
+
+    def top_agent_named(self, name: str | None) -> Member | None:
+        """Return the top-level agent with this name (case-insensitive), or None."""
+        for agent in self.top_agents():
+            if name is not None and agent.name.lower() == name.lower():
+                return agent
+        return None
+
+    def daily_agent(self) -> Member | None:
+        """Return the agent that gets the daily update and the platform's notices: the
+        secretary when there is one (it handles day-to-day admin), else the overseer."""
+        return self.secretary if self.secretary is not None else self.overseer
 
 
 # ------------------------------------
@@ -444,6 +466,13 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
     if "overseer" in document:
         overseer = parse_member(item=document["overseer"], defaults=DEFAULT_OVERSEER, base=base,
                                 accounts=accounts)
+    secretary = None
+    if "secretary" in document:
+        if overseer is None:
+            raise ValueError("platform.toml sets a secretary but no overseer: the secretary hands "
+                             "anything beyond routine admin to the overseer.")
+        secretary = parse_member(item=document["secretary"], defaults=DEFAULT_SECRETARY,
+                                 base=base, accounts=accounts)
     shared = [parse_member(item=worker, defaults=default_worker, base=base, accounts=accounts)
               for worker in document.get("shared_workers", [])]
 
@@ -478,16 +507,17 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
             shared=shared,
         ))
 
-    # Check names are unique (the overseer's name keys its messages, so no project may share it)
+    # Check names are unique (a top agent's name keys its messages, so no project may share it)
     names = [entry.project.name for entry in entries]
-    if overseer is not None:
-        names.append(overseer.name)
+    names += [agent.name for agent in (overseer, secretary) if agent is not None]
     if len(set(names)) != len(names):
-        raise ValueError(f"Project names (and the overseer's) must be unique, got {names}")
+        raise ValueError(f"Project names (and the overseer's and secretary's) must be unique, "
+                         f"got {names}")
 
     # Assemble registry
     registry = Registry(dispatcher=dispatcher, entries=entries, overseer=overseer,
-                        accounts=accounts, owner=owner, model_server=model_server,
+                        secretary=secretary, accounts=accounts, owner=owner,
+                        model_server=model_server,
                         worker_agent=worker_agent, board_number=int(github["board"]))
 
     # Return output
@@ -703,8 +733,7 @@ def test_file() -> None:
     assert parse_registry(document=document).overseer is None
 
     # Left out, a Claude worker runs on Haiku and a manager or the overseer on Opus; a model key
-    # overrides it;
-    # a Qwen worker has none; a bad model is a registry error naming the member
+    # overrides it; a Qwen worker has none; a bad model is a registry error naming the member
     document_models = {**document_local, "projects": [{
         **document["projects"][0],
         "workers": [{"name": "Claude", "agent": "claude_code"},
@@ -744,6 +773,28 @@ def test_file() -> None:
     overseer_model = parse_registry(document=document_model).overseer
     assert overseer_model is not None and overseer_model.model == "sonnet"
     assert registry_platform.overseer.model == MODEL_OPUS
+
+    # The secretary is optional: a copy of the overseer, on Haiku by default. It needs an overseer
+    # (she takes what is beyond routine), and its name must be its own
+    document_secretary = {**document_platform, "secretary": {}}
+    registry_secretary = parse_registry(document=document_secretary)
+    assert registry_secretary.secretary is not None
+    assert registry_secretary.secretary.name == "Secretary"
+    assert registry_secretary.secretary.model == MODEL_HAIKU
+    assert [agent.name for agent in registry_secretary.top_agents()] == ["Overseer", "Secretary"]
+    assert registry_secretary.daily_agent().name == "Secretary"
+    assert registry_secretary.top_agent_named("SECRETARY").name == "Secretary"
+    assert registry_secretary.top_agent_named("Nobody") is None
+    assert any(member.name == "Secretary" for member in registry_secretary.list_members())
+    assert parse_registry(document=document_platform).secretary is None
+    assert parse_registry(document=document_platform).daily_agent().name == "Overseer"
+    for bad in ({**document, "secretary": {}},
+                {**document_platform, "secretary": {"name": "Overseer"}}):
+        try:
+            parse_registry(document=bad)
+            raise AssertionError("Expected a bad secretary to be refused")
+        except ValueError:
+            pass
 
     # Accounts: a member's billing or account, a project's account, and the tools' defaults
     document_accounts = {**document_local, "accounts": {

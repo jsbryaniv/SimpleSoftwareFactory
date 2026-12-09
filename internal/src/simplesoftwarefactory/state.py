@@ -211,6 +211,8 @@ ADDED_COLUMNS = [
     ("sessions", "card_item_id", "TEXT"),  # The card a worker's session belongs to (else none)
     ("messages", "kind", "TEXT"),     # None for the owner's own, else one of the MESSAGE_* kinds
     ("messages", "reply_to", "INTEGER"),  # For an answer: the question's message ID
+    ("messages", "asker", "TEXT"),        # For a question: the top agent that asked it (else none)
+    ("reminders", "agent", "TEXT"),       # The top agent that set the reminder (else the overseer)
     ("runs", "trigger_kind", "TEXT"),     # What started it: one of the TRIGGER_* kinds
     ("runs", "own_cost_usd", "REAL"),     # cost_usd less the session's previous run's cost_usd
     ("runs", "fresh_input_tokens", "INTEGER"),   # Input tokens that were not cache reads or writes
@@ -341,12 +343,16 @@ class OpenQuestion:
         The question.
     received_at : str
         When it was asked.
+    asker : str | None
+        The top agent that asked it, who gets the answer. None for questions asked before there
+        was a secretary; those go to the overseer.
     """
 
     message_id  : int
     project     : str
     text        : str
     received_at : str
+    asker       : str | None = None
 
 
 # One reminder for the overseer
@@ -375,6 +381,8 @@ class Reminder:
         When it fired for the last time, or None.
     cancelled_at : str | None
         When it was cancelled, or None.
+    agent : str | None
+        The top agent that set it, which is the one it fires to. None means the overseer.
     """
 
     reminder_id  : int
@@ -386,6 +394,7 @@ class Reminder:
     last_fired   : str | None
     done_at      : str | None
     cancelled_at : str | None
+    agent        : str | None = None
 
 
 # One backend's usage limit
@@ -1304,6 +1313,7 @@ def add_message(
     source_ref: str | None = None,
     kind: str | None = None,
     reply_to: int | None = None,
+    asker: str | None = None,
 ) -> int | None:
     """
     Store a message from the owner until a run hands it to the project's agent. Writes to the
@@ -1336,8 +1346,8 @@ def add_message(
     # Insert row unless this source was stored before
     cursor = connection.execute(
         "INSERT OR IGNORE INTO messages (project, text, received_at, card_item_id, source_ref, "
-        "kind, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (project, text, _now(), card_item_id, source_ref, kind, reply_to),
+        "kind, reply_to, asker) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (project, text, _now(), card_item_id, source_ref, kind, reply_to, asker),
     )
     connection.commit()
 
@@ -1411,8 +1421,18 @@ def list_open_questions(
 
     # Return output
     questions = [OpenQuestion(message_id=row["id"], project=row["project"], text=row["text"],
-                              received_at=row["received_at"]) for row in rows]
+                              received_at=row["received_at"], asker=row["asker"])
+                 for row in rows]
     return questions
+
+
+# Who asked a question: the top agent that gets its answer
+def get_question_asker(connection: sqlite3.Connection, message_id: int) -> str | None:
+    """Return the top agent that asked the question with this number, or None (asked before
+    there was a secretary, or not a question)."""
+    row = connection.execute("SELECT asker FROM messages WHERE id = ? AND kind = ?",
+                             (message_id, MESSAGE_QUESTION)).fetchone()
+    return row["asker"] if row is not None else None
 
 
 # Count the questions asked of a project's manager since a time
@@ -1690,19 +1710,21 @@ def _reminder_from_row(row: sqlite3.Row) -> Reminder:
     return Reminder(reminder_id=row["id"], text=row["text"], next_at=read(row["next_at"]),
                     every=row["every"], until=read(row["until"]), created_at=row["created_at"],
                     last_fired=row["last_fired"], done_at=row["done_at"],
-                    cancelled_at=row["cancelled_at"])
+                    cancelled_at=row["cancelled_at"], agent=row["agent"])
 
 
 # Store a reminder for the overseer
 def add_reminder(connection: sqlite3.Connection, text: str, at: datetime, *,
-                 every: str | None = None, until: datetime | None = None) -> int:
-    """Store a reminder due at a time, repeating every interval until a time if given. Return
-    its number. Writes to the database."""
+                 every: str | None = None, until: datetime | None = None,
+                 agent: str | None = None) -> int:
+    """Store a reminder due at a time, repeating every interval until a time if given, for the
+    top agent that set it (None for the overseer). Return its number. Writes to the database."""
     def write(moment: datetime | None) -> str | None:
         return moment.astimezone(UTC).isoformat(timespec="seconds") if moment else None
     cursor = connection.execute(
-        "INSERT INTO reminders (text, next_at, every, until, created_at) VALUES (?, ?, ?, ?, ?)",
-        (text, write(at), every, write(until), _now()),
+        "INSERT INTO reminders (text, next_at, every, until, created_at, agent) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (text, write(at), every, write(until), _now(), agent),
     )
     connection.commit()
     return int(cursor.lastrowid or 0)
@@ -2431,6 +2453,19 @@ def test_file() -> None:
         runs = list_runs(connection=connection, project="P")
         assert [run.own_cost_usd for run in reversed(runs)] == [1.0, 3.0, 2.0, 0.5]
         assert runs[0].trigger_kind is None
+        connection.close()
+
+    # A question remembers which top agent asked it; a reminder which one set it
+    with tempfile.TemporaryDirectory() as folder_asker:
+        connection = open_state(db_path=Path(folder_asker) / "state.db")
+        add_message(connection=connection, project="P", text="Is it done?",
+                    kind=MESSAGE_QUESTION, asker="Secretary")
+        assert [question.asker for question in list_open_questions(connection=connection,
+                                                                   project="P")] == ["Secretary"]
+        add_reminder(connection=connection, text="Call the bank",
+                     at=datetime(2026, 12, 1, tzinfo=UTC), agent="Secretary")
+        reminder_agents = [reminder.agent for reminder in list_reminders(connection=connection)]
+        assert reminder_agents == ["Secretary"]
         connection.close()
 
     # Done
