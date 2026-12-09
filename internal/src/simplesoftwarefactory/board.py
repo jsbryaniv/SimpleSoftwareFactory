@@ -1167,6 +1167,30 @@ def edit_card(settings: Settings, card: Card, *, title: str | None, body: str | 
                  token=settings.github_token, body=fields)
 
 
+# The line at the top of a card's description that links its pull requests
+PULL_LINK_PATTERN = re.compile(r"^\*\*Pull requests?: .*\*\*$")
+
+
+# Put a link to a card's pull requests at the top of its description
+def set_pull_links(body: str, urls: List[str]) -> str:
+    """
+    Return the description with one line at its top linking the pull requests, replacing a line
+    already there (the platform's or a hand-written one in the same format), so repeating the
+    call doesn't stack lines. With no URLs the description is returned unchanged.
+    """
+    if len(urls) == 0:
+        return body
+    label = "Pull request" if len(urls) == 1 else "Pull requests"
+    line = f"**{label}: {' · '.join(urls)}**"
+    lines = body.split("\n")
+    if PULL_LINK_PATTERN.match(lines[0].strip()):
+        lines = lines[1:]
+    while len(lines) > 0 and lines[0].strip() == "":
+        lines = lines[1:]
+    rest = "\n".join(lines).rstrip()
+    return line if rest == "" else f"{line}\n\n{rest}"
+
+
 # Set a card's Done when
 def set_done_when(settings: Settings, board: Board, card: Card, text: str) -> None:
     """Set the card's Done when field. Writes to GitHub."""
@@ -1803,6 +1827,20 @@ def test_file() -> None:
         "I_7", "I_8"]
     assert filter_board(board=board_issues, repo="grace/other").cards == []
     assert filter_board(board=board, repo="grace/facts").cards == []
+
+    # A card's pull requests are linked on the first line of its description, once: a repeat
+    # call replaces the line, and a hand-written line in the same format is replaced too
+    own_url = "https://github.com/grace/facts/pull/3"
+    site_url = "https://github.com/grace/site/pull/9"
+    linked = set_pull_links(body="Write the post.", urls=[own_url])
+    assert linked == f"**Pull request: {own_url}**\n\nWrite the post."
+    assert set_pull_links(body=linked, urls=[own_url]) == linked
+    assert set_pull_links(body=linked, urls=[own_url, site_url]) == (
+        f"**Pull requests: {own_url} · {site_url}**\n\nWrite the post.")
+    hand = "**Pull request: https://github.com/grace/facts/pull/1**\n\nWrite the post."
+    assert set_pull_links(body=hand, urls=[own_url]) == linked
+    assert set_pull_links(body="Write the post.", urls=[]) == "Write the post."
+    assert set_pull_links(body="", urls=[own_url]) == f"**Pull request: {own_url}**"
 
     # Done
     print(f"All tests passed for {__file__}")

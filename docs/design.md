@@ -36,7 +36,10 @@ Discord only when something needs you. There is no agent deciding when to work: 
    branch, including commits the agent made itself (agents cannot push from their sandbox). It
    does this after every run, whatever the outcome. On done it opens a pull request that closes the
    card's issue, and moves the card to Review; needs_owner also goes to Review, blocked or a failed
-   run to Blocked, and progress stays In Progress. It logs the run and posts to Discord.
+   run to Blocked, and progress stays In Progress. Whenever it opens a pull request, the card's
+   description gets a first line linking its pull requests (`**Pull request: <url>**`, or
+   `**Pull requests: <url> · <url>**` for several), so the card shows where to review. It logs the
+   run and posts to Discord.
 7. **Review.** Merging the pull request moves the card to Done. Your comments on it wake the
    worker on the same card and branch, and its revision updates the pull request. Approving it
    moves the card to Merge, the manager's queue, and requesting changes moves it back to In
@@ -77,7 +80,8 @@ board stays accurate even if a run crashes.
   Secretary, when there is one), who grants it with your `gh` login (`scripts/grant_access.py`); anyone else's repo pings you. The platform
   clones each repo inside the worker's folder (`.repos/owner/name`), on a branch prefixed by the
   project, pushes it after every run, and on done opens a pull request there. Those are never
-  merged automatically. The card follows all its pull requests.
+  merged automatically. The card follows all its pull requests, and its description links them
+  on the first line (see step 6).
 - **Backlog is deferred on purpose.** Nothing is pulled from it automatically: only you or a
   manager move a card out of it.
 - **The top To Do card is always the next one worked.**
