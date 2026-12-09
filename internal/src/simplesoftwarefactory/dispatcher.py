@@ -311,12 +311,13 @@ def decide_work(
         The card to work, or the reason to skip.
     """
 
-    # Feedback on a card's pull request resumes that card
+    # Feedback on a card's pull request resumes that card. A card in Merge (approved) stays there
+    # while its worker fixes it, so it is not moved back to In Progress when it starts.
     messages = messages or []
     for card in board.cards:
         card_messages = [message for message in messages if message.card_item_id == card.item_id]
         if len(card_messages) > 0:
-            start = card.status != STATUS_IN_PROGRESS
+            start = card.status not in (STATUS_IN_PROGRESS, STATUS_MERGE)
             return Decision(card=card, start_card=start, skip_reason=None, messages=card_messages)
 
     # Wait while a question is with the manager
@@ -899,13 +900,15 @@ def build_outcome_ping(
     merged: bool = False,
     merge_error: str | None = None,
     cross_pulls: List[PullRef] | None = None,
+    approved: bool = False,
 ) -> tuple[str, str] | None:
     """
     Return the (kind, text) of the ping for a run on a board card, or None for no ping.
 
     A ping is a headline, one line on what the owner does, and a link (the pull request, or the
     card). The full summary is on the pull request, or in the run log; it is never in a ping.
-    A pull request merged without review needs no ping; the card's pull requests in other repos
+    A pull request merged without review needs no ping, and neither does an approved one that
+    went to Merge (the owner already reviewed it); the card's pull requests in other repos
     (never merged automatically) are listed too.
     """
     outcome = report.outcome
@@ -930,6 +933,8 @@ def build_outcome_ping(
              for other in cross_pulls or []]
     if outcome.outcome == OUTCOME_DONE and (pull is None or merged) and len(links) > 0:
         return KIND_REVIEW, "\n".join([f"{links[0]} {outcome.headline}", *links[1:]])
+    if outcome.outcome == OUTCOME_DONE and approved and len(links) == 0:
+        return None
     if outcome.outcome == OUTCOME_DONE and pull is not None and not merged:
         link = f"**[{card.title} · PR #{pull.number}]({pull.url})**"
         if merge_error is not None:
@@ -1512,6 +1517,40 @@ def get_done_status(has_own_pull: bool, own_merged: bool, cross_count: int) -> s
     return STATUS_DONE
 
 
+# Where an approved card goes after its run: Merge, the manager's queue, not Review. A done run
+# that would wait in Review goes there instead, and so does a progress run on a card already in
+# Merge, so fixes after approval stay in Merge until it merges. approved is only asked when needed.
+def get_approved_status(card_status: str, outcome_name: str, status_new: str,
+                        approved: Callable[[], bool]) -> str:
+    """Return Merge when the run would leave the card in Review (or keep it in Merge through a
+    progress run) and its pull requests are approved; otherwise the status the run gave."""
+    waits = status_new == STATUS_REVIEW or (
+        card_status == STATUS_MERGE and outcome_name == OUTCOME_PROGRESS)
+    if waits and approved():
+        return STATUS_MERGE
+    return status_new
+
+
+# Whether every open pull request of a card (its own and those in other repos) is approved, and
+# there is at least one. Reads GitHub's current review decision, not the last push.
+def is_card_approved(settings: Settings, connection: sqlite3.Connection, project_name: str,
+                     card: Card, own_repo: str, own: PullRef, bot_login: str) -> bool:
+    """Return True if the card's open pull requests are approved (combine_reviews). Reads GitHub."""
+    targets = [(own_repo, own.number)]
+    for cross in state.list_cross_pulls(connection=connection, project=project_name,
+                                        card_item_id=card.item_id):
+        targets.append((cross.repo, cross.number))
+    decisions: List[str | None] = []
+    for repo_now, number in targets:
+        pull_now = fetch_pull_state(settings=settings, repo=repo_now, number=number)
+        if pull_now.state != "OPEN":
+            continue
+        status_now = fetch_pull_status(settings=settings, repo=repo_now, number=number,
+                                       ignore_login=bot_login)
+        decisions.append(status_now.decision)
+    return combine_reviews(decisions=decisions) == "approved"
+
+
 # Wake the project's manager about a failed run or a Blocked card
 def wake_manager_for_card(
     connection: sqlite3.Connection,
@@ -2091,6 +2130,20 @@ def work_project(
             status_new = get_done_status(has_own_pull=pull is not None, own_merged=merged,
                                          cross_count=len(cross_pulls))
 
+        # An approved pull request goes to Merge, not Review, and a card in Merge stays there
+        # through its fixes until it merges (the review decision now, not the push)
+        status_new = get_approved_status(
+            card_status=card.status, outcome_name=outcome_name, status_new=status_new,
+            approved=lambda: pull is not None and repo is not None and is_card_approved(
+                settings=settings, connection=connection, project_name=project.name, card=card,
+                own_repo=repo, own=pull, bot_login=author.name))
+        if status_new == STATUS_MERGE and card.status != STATUS_MERGE:
+            state.add_message(
+                connection=connection, project=project.name,
+                text=(f"{entry.project.owner} approved {pull.url} for {card.title!r}. It is in "
+                      f"Merge: merge it when it is clean and its tests pass."),
+                source_ref=f"merge-ready-{card.item_id}-{pull.number}-{pull.head_oid}")
+
         # Reply where the owner wrote: on the pull request, else (an answer passed on by the
         # manager) in the project's channel
         if message_text is not None and pull is not None and repo is not None:
@@ -2114,8 +2167,11 @@ def work_project(
             comment_on_pull(settings=settings, repo=repo, number=pull.number,
                             body=format_run_comment(report=report))
 
-        # Move the card and ping the owner when needed
-        if status_new != STATUS_IN_PROGRESS:
+        # Move the card and ping the owner when needed: out of In Progress as before, or out of
+        # Merge unless it stays there (a card that was In Progress is already there when it runs)
+        leaves = status_new != STATUS_MERGE if card.status == STATUS_MERGE \
+            else status_new != STATUS_IN_PROGRESS
+        if leaves:
             card_now = Card(item_id=card.item_id, title=card.title, body=card.body,
                             status=STATUS_IN_PROGRESS, done_when=card.done_when,
                             issue=card.issue)
@@ -2123,7 +2179,8 @@ def work_project(
                                project_name=project.name, board=board, card=card_now,
                                status=status_new, pull=pull, speaker=member.name)
         ping = build_outcome_ping(card=card, report=report, pull=pull, merged=merged,
-                                  merge_error=merge_error, cross_pulls=cross_pulls)
+                                  merge_error=merge_error, cross_pulls=cross_pulls,
+                                  approved=status_new == STATUS_MERGE)
         if ping is not None:
             state.add_alert(connection=connection, project=project.name, kind=ping[0],
                             text=ping[1], card_item_id=card.item_id)
@@ -2432,6 +2489,14 @@ def test_file() -> None:
     decision = decide_work(board=board, runs_today=10, daily_cap=10, messages=[discord, feedback])
     assert decision.card is not None and decision.card.title == "Dec 2" and decision.start_card
     assert decision.messages == [feedback]
+
+    # A card in Merge (approved) is worked where it is when a message wakes its worker: it is
+    # not moved back to In Progress
+    board_merge = make_board([("Dec 5", STATUS_MERGE)])
+    conflict = PendingMessage(message_id=3, text="Your PR conflicts.", card_item_id="I_0")
+    decision_merge = decide_work(board=board_merge, runs_today=0, daily_cap=10, messages=[conflict])
+    assert decision_merge.card is not None and decision_merge.card.status == STATUS_MERGE
+    assert not decision_merge.start_card and decision_merge.messages == [conflict]
 
     # A question waiting for the manager makes the project wait; an answer resumes the card
     board = make_board([("Dec 3", STATUS_IN_PROGRESS), ("Dec 4", STATUS_TODO)])
@@ -2773,6 +2838,12 @@ def test_file() -> None:
     ping = build_outcome_ping(card=card_16, report=done_16, pull=pr(30, "OPEN"),
                               cross_pulls=[pr(8, "OPEN", site)])
     assert ping is not None and "PR #30" in ping[1] and f"{site}#8" in ping[1]
+    # An approved card that went to Merge needs no ping: the owner already reviewed it
+    assert build_outcome_ping(card=card_16, report=done_16, pull=pr(30, "OPEN"),
+                              approved=True) is None
+    ping = build_outcome_ping(card=card_16, report=done_16, pull=pr(30, "OPEN"),
+                              cross_pulls=[pr(8, "OPEN", site)], approved=True)
+    assert ping is not None and f"{site}#8" in ping[1]
 
     # A ping is a headline, an action and a link; the full summary stays off it, and goes on the
     # pull request (the description, or a comment on a later run)
@@ -2971,6 +3042,25 @@ def test_file() -> None:
     assert combine_reviews(decisions=["approved", None]) is None
     assert combine_reviews(decisions=["changes", "approved"]) == "changes"
     assert combine_reviews(decisions=[]) is None
+
+    # After a run, an approved card goes to Merge rather than Review, and a card in Merge stays
+    # there through a progress run; without approval, or for other outcomes, the run's status
+    # stands (and approval is only asked when the status could go to Merge)
+    assert get_approved_status(card_status=STATUS_IN_PROGRESS, outcome_name=OUTCOME_DONE,
+                               status_new=STATUS_REVIEW, approved=lambda: True) == STATUS_MERGE
+    assert get_approved_status(card_status=STATUS_IN_PROGRESS, outcome_name=OUTCOME_DONE,
+                               status_new=STATUS_REVIEW, approved=lambda: False) == STATUS_REVIEW
+    assert get_approved_status(card_status=STATUS_MERGE, outcome_name=OUTCOME_PROGRESS,
+                               status_new=STATUS_IN_PROGRESS, approved=lambda: True) == STATUS_MERGE
+    assert get_approved_status(card_status=STATUS_IN_PROGRESS, outcome_name=OUTCOME_PROGRESS,
+                               status_new=STATUS_IN_PROGRESS, approved=lambda: True) == \
+        STATUS_IN_PROGRESS
+    assert get_approved_status(card_status=STATUS_MERGE, outcome_name=OUTCOME_BLOCKED,
+                               status_new=STATUS_BLOCKED, approved=lambda: True) == STATUS_BLOCKED
+    def never_asked() -> bool:
+        raise AssertionError("approval should not be read when the run does not wait")
+    assert get_approved_status(card_status=STATUS_MERGE, outcome_name=OUTCOME_DONE,
+                               status_new=STATUS_DONE, approved=never_asked) == STATUS_DONE
 
     # check_reviews moves a card with its review: approved -> Merge; a change request the worker
     # hasn't seen -> In Progress, once; an approval that is gone -> Review; a card in Merge stays
