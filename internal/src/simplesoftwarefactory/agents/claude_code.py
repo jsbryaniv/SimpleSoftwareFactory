@@ -141,7 +141,10 @@ def build_unattended_settings(folder: Path) -> Dict[str, Any]:
         },
         "permissions": {
             "allow": [
-                "Edit(./**)",
+                # The agent's own folder, by absolute path ("//..."): "./**" follows the shell's
+                # working directory, so after a `cd` into a cross-repo copy (.repos/...) the
+                # outcome file in the folder was refused
+                f"Edit(/{folder.resolve()}/**)",
                 "Bash",
                 "WebSearch",
                 "WebFetch",
@@ -527,6 +530,10 @@ def test_file() -> None:
     assert "--model" not in build_command(session_ref="abc", folder=folder)
     command_new = build_command(session_ref=None, folder=folder, new_session_ref="s-new")
     assert command_new[-2:] == ["--session-id", "s-new"]
+
+    # Edits are allowed in the agent's folder by absolute path, whatever the shell's directory
+    assert "Edit(//home/ada/Code/Facts/**)" in settings["permissions"]["allow"]
+    assert "Edit(./**)" not in settings["permissions"]["allow"]
 
     # The project's own .env is hidden from the shell and from the file tools
     assert "/home/ada/Code/Facts/.env" in settings["sandbox"]["filesystem"]["denyRead"]
