@@ -38,6 +38,7 @@ from simplesoftwarefactory.dispatcher import run_cycle
 from simplesoftwarefactory.dispatcher import start_manager_process, start_worker_process
 from simplesoftwarefactory.dispatcher import is_working_hours, start_overseer_process
 from simplesoftwarefactory.overseer import queue_late_notices, request_daily_update
+from simplesoftwarefactory.overseer import request_monthly_review
 from simplesoftwarefactory.overseer import fire_reminders, run_overseer
 from simplesoftwarefactory.dispatcher import work_project
 from simplesoftwarefactory.manager import run_manager
@@ -107,13 +108,16 @@ def run_cycle_command(*, any_time: bool) -> None:
                                  own_server=server.name if server is not None else None)
 
     # The top agents (the overseer, and the secretary if there is one): the daily update each
-    # working morning (to the secretary when there is one), late notices, their due reminders
+    # working morning (to the secretary when there is one), the overseer's monthly review on the
+    # first workday of each month, late notices, their due reminders
     # (any hour), and any messages left waiting for each
     if registry.overseer is not None:
         working = any_time or is_working_hours(now=now, dispatcher=registry.dispatcher)
         daily = registry.daily_agent()
         if working and request_daily_update(connection=connection, registry=registry, now=now):
             lines.append(f"{daily.name}: daily update requested")
+        if working and request_monthly_review(connection=connection, registry=registry, now=now):
+            lines.append(f"{registry.overseer.name}: monthly review requested")
         lines += queue_late_notices(connection=connection, registry=registry, now=now)
         lines += fire_reminders(connection=connection, registry=registry, now=now)
         for agent in registry.top_agents():

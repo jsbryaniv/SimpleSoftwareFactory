@@ -49,7 +49,7 @@ import sys
 import json
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from datetime import datetime, timedelta, UTC
+from datetime import date, datetime, timedelta, UTC
 
 # Local imports
 from simplesoftwarefactory import state
@@ -121,6 +121,18 @@ DAILY_UPDATE_TEXT = (
     "stuck. Keep it short: a line or two per project, active projects first."
 )
 DAILY_UPDATE_REF = "overseer-daily-{date}"
+
+# The message that asks for her monthly review, on the first workday of each month (once per
+# month, keyed by the month it is queued in). It reviews the month that just ended.
+MONTHLY_REVIEW_TEXT = (
+    "Monthly review: step back from the day-to-day and look at the month that just ended. For "
+    "each project: what shipped, what stalled, and why (its board, recent runs and roadmap). Then "
+    "usage by role for the month (run scripts/usage_report.py) and anything unusual in it. Then "
+    "proposals for Shep: pivots, projects to pause or prune, model promotions or demotions. End "
+    "with anything waiting on Shep. Keep your post in #overseer short, and write the full review "
+    "to reviews/YYYY-MM.md in your folder, where YYYY-MM is the month reviewed."
+)
+MONTHLY_REVIEW_REF = "overseer-monthly-{month}"
 
 # Added for the secretary: what to hand over to the overseer, and what never to
 HANDOFF_SECTION = """
@@ -461,6 +473,8 @@ def overseer_trigger(messages: List[state.PendingMessage]) -> str:
     reminder, or else a message (the owner's or a manager's answer)."""
     if any(message.text == DAILY_UPDATE_TEXT for message in messages):
         return state.TRIGGER_DAILY
+    if any(message.text == MONTHLY_REVIEW_TEXT for message in messages):
+        return state.TRIGGER_MONTHLY
     if any(message.kind == state.MESSAGE_REMINDER for message in messages):
         return state.TRIGGER_REMINDER
     return state.TRIGGER_MESSAGE
@@ -682,6 +696,33 @@ def request_daily_update(connection: sqlite3.Connection, registry: Registry,
     message_id = state.add_message(connection=connection, project=target.name,
                                    text=DAILY_UPDATE_TEXT,
                                    source_ref=DAILY_UPDATE_REF.format(date=local.date()))
+    return message_id is not None
+
+
+# The first workday of a month: its first Monday to Friday (no holiday calendar)
+def first_workday(year: int, month: int) -> date:
+    """Return the first weekday (Monday to Friday) of the month."""
+    day = date(year, month, 1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return day
+
+
+# Queue the overseer's monthly review on the first workday of each month, once
+def request_monthly_review(connection: sqlite3.Connection, registry: Registry,
+                           now: datetime) -> bool:
+    """Queue the monthly review for the overseer if today is the first workday of the month
+    (in the dispatcher's time zone). The review is always hers, whichever agents exist. Return
+    True if it was queued just now."""
+    if registry.overseer is None:
+        return False
+    local = now.astimezone(ZoneInfo(registry.dispatcher.timezone))
+    if local.date() != first_workday(year=local.year, month=local.month):
+        return False
+    month = f"{local.year:04d}-{local.month:02d}"
+    message_id = state.add_message(connection=connection, project=registry.overseer.name,
+                                   text=MONTHLY_REVIEW_TEXT,
+                                   source_ref=MONTHLY_REVIEW_REF.format(month=month))
     return message_id is not None
 
 
@@ -1030,6 +1071,25 @@ def test_file() -> None:
                                         now=now + timedelta(hours=2))
         assert request_daily_update(connection=connection, registry=registry,
                                     now=now + timedelta(days=1))
+
+        # The monthly review goes to the overseer once, on the first workday of the month (07:00
+        # in Hermosillo). 2027-01-01 is a Friday; 2027-05-01 a Saturday, so 05-03 is the first
+        # workday; 2027-08-01 a Sunday, so 08-02.
+        assert first_workday(year=2027, month=1) == date(2027, 1, 1)
+        assert first_workday(year=2027, month=5) == date(2027, 5, 3)
+        assert first_workday(year=2027, month=8) == date(2027, 8, 2)
+
+        def monthly_queued(year: int, month: int, day: int) -> bool:
+            return request_monthly_review(connection=connection, registry=registry,
+                                          now=datetime(year, month, day, 14, 0, tzinfo=UTC))
+        assert monthly_queued(2027, 1, 1) and not monthly_queued(2027, 1, 1)
+        assert not monthly_queued(2027, 1, 2)
+        assert not monthly_queued(2027, 5, 1) and not monthly_queued(2027, 5, 2)
+        assert monthly_queued(2027, 5, 3) and not monthly_queued(2027, 5, 3)
+        assert not monthly_queued(2027, 8, 1) and monthly_queued(2027, 8, 2)
+        monthly_texts = [message.text for message in state.list_pending_messages(
+            connection=connection, project="Overseer") if message.text == MONTHLY_REVIEW_TEXT]
+        assert len(monthly_texts) == 3
         connection.close()
 
     # Asking a manager: stored as a question, said in its channel as her, within the limits
@@ -1224,6 +1284,7 @@ def test_file() -> None:
     assert overseer_trigger([pending("Hi", state.MESSAGE_ANSWER)]) == state.TRIGGER_MESSAGE
     assert overseer_trigger([pending("Due", state.MESSAGE_REMINDER)]) == state.TRIGGER_REMINDER
     assert overseer_trigger([pending(DAILY_UPDATE_TEXT, None)]) == state.TRIGGER_DAILY
+    assert overseer_trigger([pending(MONTHLY_REVIEW_TEXT, None)]) == state.TRIGGER_MONTHLY
 
     # The secretary is a second top agent: her own session, folder, daily update, reminders and
     # questions; the overseer's stay as they were; a hand-over goes from the secretary to her only

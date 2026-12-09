@@ -156,7 +156,12 @@ Every member:
 - **The Overseer** is one optional agent above every project's manager, in her own Discord channel
   (`#overseer`). She keeps track of every project's status from a digest the platform writes, so
   you can ask her how things are going without asking each manager. She posts a daily update,
-  relays your instructions to the managers (`tell-manager`), asks them questions (`ask-manager`,
+  and on the first weekday of each month (Monday to Friday, no holiday calendar) a monthly review
+  of the month that just ended: what shipped and stalled in each project, usage by role, and
+  proposals for you (pivots, projects to pause or prune, model changes). It is queued to her
+  once a month, whichever other agents exist; the full review goes to `reviews/YYYY-MM.md` in her
+  folder, and her post in `#overseer` stays short. She relays your instructions to the managers
+  (`tell-manager`), asks them questions (`ask-manager`,
   with limits so the two can't loop), keeps her own reminders, and sets up new projects. She does
   no project work herself.
 - **The Secretary** is an optional copy of the Overseer, with another name, in its own channel
