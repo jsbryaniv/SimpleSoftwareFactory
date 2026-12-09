@@ -37,7 +37,10 @@ Discord only when something needs you. There is no agent deciding when to work: 
    does this after every run, whatever the outcome. On done it opens a pull request that closes the
    card's issue, and moves the card to Review, or straight to Merge if the pull request is already
    approved; needs_owner also goes to Review, blocked or a failed run to Blocked, and progress
-   stays In Progress (or stays in Merge, for an approved card). It logs the run and posts to Discord.
+   stays In Progress (or stays in Merge, for an approved card). Whenever it opens a pull request,
+   the card's description gets a first line linking its pull requests (`**Pull request: <url>**`,
+   or `**Pull requests: <url> · <url>**` for several), so the card shows where to review. It logs
+   the run and posts to Discord.
 7. **Review.** Merging the pull request moves the card to Done. Your comments on it wake the
    worker on the same card and branch, and its revision updates the pull request. Approving it
    moves the card to Merge, the manager's queue, and requesting changes moves it back to In
@@ -81,7 +84,8 @@ board stays accurate even if a run crashes.
   Secretary, when there is one), who grants it with your `gh` login (`scripts/grant_access.py`); anyone else's repo pings you. The platform
   clones each repo inside the worker's folder (`.repos/owner/name`), on a branch prefixed by the
   project, pushes it after every run, and on done opens a pull request there. Those are never
-  merged automatically. The card follows all its pull requests.
+  merged automatically. The card follows all its pull requests, and its description links them
+  on the first line (see step 6).
 - **Backlog is deferred on purpose.** Nothing is pulled from it automatically: only you or a
   manager move a card out of it.
 - **The top To Do card is always the next one worked.**
@@ -156,7 +160,12 @@ Every member:
 - **The Overseer** is one optional agent above every project's manager, in her own Discord channel
   (`#overseer`). She keeps track of every project's status from a digest the platform writes, so
   you can ask her how things are going without asking each manager. She posts a daily update,
-  relays your instructions to the managers (`tell-manager`), asks them questions (`ask-manager`,
+  and on the first weekday of each month (Monday to Friday, no holiday calendar) a monthly review
+  of the month that just ended: what shipped and stalled in each project, usage by role, and
+  proposals for you (pivots, projects to pause or prune, model changes). It is queued to her
+  once a month, whichever other agents exist; the full review goes to `reviews/YYYY-MM.md` in her
+  folder, and her post in `#overseer` stays short. She relays your instructions to the managers
+  (`tell-manager`), asks them questions (`ask-manager`,
   with limits so the two can't loop), keeps her own reminders, and sets up new projects. She does
   no project work herself.
 - **The Secretary** is an optional copy of the Overseer, with another name, in its own channel

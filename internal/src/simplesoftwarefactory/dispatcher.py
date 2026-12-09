@@ -120,7 +120,7 @@ from simplesoftwarefactory.registry import find_entry, find_member, load_registr
 from simplesoftwarefactory.pull_requests import comment_on_pull, fetch_pull_status
 from simplesoftwarefactory.pull_requests import merge_pull, open_pull_request
 from simplesoftwarefactory.pull_requests import fetch_pull_state
-from simplesoftwarefactory.board import Board, Card, PullRef
+from simplesoftwarefactory.board import Board, Card, PullRef, edit_card, set_pull_links
 from simplesoftwarefactory.board import get_card_branch, get_open_pull
 from simplesoftwarefactory.board import is_auto_merge, get_cross_branch, close_issue_done
 from simplesoftwarefactory.board import load_board, move_card, select_next_card
@@ -1432,6 +1432,37 @@ def build_cross_pull_body(summary: str, project_repo: str, card: Card,
     return body
 
 
+# Link a card's pull requests at the top of its issue description
+def link_card_pulls(settings: Settings, connection: sqlite3.Connection, project_name: str,
+                    card: Card, own: PullRef | None) -> None:
+    """
+    Put one line linking the card's own pull request and those in other repos at the top of its
+    issue description (set_pull_links). Writes to GitHub. A draft card has no issue to edit.
+
+    Parameters
+    ----------
+    settings : Settings
+        Bot token.
+    connection : sqlite3.Connection
+        Open state database, where the other-repo pull requests are recorded.
+    project_name : str
+        The project the card is in.
+    card : Card
+        The card whose description is edited.
+    own : PullRef | None
+        The card's own-repo pull request, or None if it has none.
+    """
+    if card.issue is None:
+        return
+    urls = [] if own is None else [own.url]
+    for cross in state.list_cross_pulls(connection=connection, project=project_name,
+                                        card_item_id=card.item_id):
+        urls.append(cross.url)
+    body = set_pull_links(body=card.body, urls=urls)
+    if body != card.body:
+        edit_card(settings=settings, card=card, title=None, body=body)
+
+
 # Decide where a card stands from all its pull requests, its own and in other repos
 def decide_review(pulls: List[PullRef], own_repo: str) -> str | None:
     """
@@ -2043,6 +2074,7 @@ def work_project(
         # recorded against the card (never merged automatically: often a publish, which is the
         # owner's)
         cross_pulls: List[PullRef] = []
+        cross_opened = False
         if outcome_name == OUTCOME_DONE and status_new == STATUS_REVIEW:
             suggestions = state.list_follow_up_titles_for_run(connection=connection,
                                                               run_id=report.run_id)
@@ -2056,6 +2088,7 @@ def work_project(
                             body=build_cross_pull_body(
                                 summary=report.outcome.summary if report.outcome else "",
                                 project_repo=repo, card=card, suggestions=suggestions))
+                        cross_opened = True
                         notes.append(f"opened {other.repo}#{cross.number}")
                     except GitHubApiError as error:
                         state.add_alert(connection=connection, project=project.name,
@@ -2070,6 +2103,16 @@ def work_project(
                                          card_item_id=card.item_id, repo=other.repo,
                                          number=cross.number, url=cross.url)
                     cross_pulls.append(cross)
+
+        # Link the card's pull requests at the top of its issue, so the card shows them
+        if pull_opened or cross_opened:
+            try:
+                link_card_pulls(settings=settings, connection=connection,
+                                project_name=project.name, card=card, own=pull)
+            except GitHubApiError as error:
+                state.add_alert(connection=connection, project=project.name, kind=KIND_SYNC,
+                                card_item_id=card.item_id,
+                                text=f"Could not link the pull requests on {card.title!r}: {error}")
 
         # Merge it now if the card doesn't need the owner's review and the agent didn't ask for one
         merged = False
@@ -2836,6 +2879,27 @@ def test_file() -> None:
                                  suggestions=["Add a dark theme"])
     assert "For grace/chess#16: https://github.com/grace/chess/issues/16" in body
     assert "Closes" not in body and "- Add a dark theme" in body
+
+    # The card's own and other-repo pull requests are linked at the top of its issue once; a
+    # second call with the issue already linked edits nothing
+    with tempfile.TemporaryDirectory() as link_root:
+        link_db = state.open_state(db_path=Path(link_root) / "state.db")
+        state.add_cross_pull(connection=link_db, project="animal-facts", card_item_id="I_16",
+                             repo=site, number=9, url="https://x/9")
+        edits: list[str] = []
+        saved_edit = globals()["edit_card"]
+        globals()["edit_card"] = lambda settings, card, title, body: edits.append(body)
+        try:
+            link_card_pulls(settings=None, connection=link_db, project_name="animal-facts",
+                            card=card_16, own=pr(3, "OPEN"))
+            assert edits == ["**Pull requests: https://x/3 · https://x/9**"]
+            linked_16 = replace(card_16, body=edits[0])
+            link_card_pulls(settings=None, connection=link_db, project_name="animal-facts",
+                            card=linked_16, own=pr(3, "OPEN"))
+            assert len(edits) == 1
+        finally:
+            globals()["edit_card"] = saved_edit
+        link_db.close()
 
     # The other repo is cloned into .repos on first use, kept out of the project's repo,
     # reused after, and its work is pushed on its own prefixed branch for a done and a failed

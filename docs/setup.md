@@ -130,3 +130,10 @@ leave some headroom).
 With `self_update = true` under `[dispatcher]`, each cycle brings the code up to date with its
 origin's main branch, deploying only if the tests pass. Turn it on only for a copy whose origin
 you control (your own fork), since every push to that branch then runs on your machine.
+
+The tests need the `dev` extras (pytest and ruff), which the install step above includes
+(`pip install -e "internal[dev]"`). If an environment was built without them, self-update installs
+them itself before testing, so a missing pytest doesn't stop deploys. If the tests cannot run at
+all (no runner after that, a timeout, or a failed install), the new commit is not deployed, the
+running commit stays, the problem is raised once as an alert with its reason, and the commit is
+retried each cycle. Only a commit whose tests run and fail is marked as failed and skipped.
