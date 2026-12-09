@@ -138,7 +138,9 @@ Every member:
   if `platform.toml` has one; `[accounts.NAME]` tables add API keys (named, kept in `.env`) or
   other machines' servers. An account may cap its runs at once (`max_runs`).
 - **Runs the cheapest model that works.** Left out, Claude workers run on Haiku and managers on
-  Opus. Promote a role only once it has been shown not to be good enough. Each run's model is in
+  Opus. The overseer is the exception: it runs on Opus, because it has to be smart, and it is one
+  agent, so the cost is small. A `model` key in `platform.toml` changes it. Promote a role only
+  once it has been shown not to be good enough. Each run's model is in
   the run log and the digests, so a promotion can be judged.
 - **Gets only what it needs:** the card, a pointer to the charter, and the plans. Not the whole
   board or history.

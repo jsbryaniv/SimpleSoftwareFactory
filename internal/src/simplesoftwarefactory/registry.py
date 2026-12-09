@@ -10,7 +10,7 @@ project's cards are the board's issues in its folder's GitHub repo.
 platform.toml:
 
     owner = "Ada"                        # How agents name you in their messages and prompts
-    overseer = { name = "Overseer", model = "haiku" }   # Optional: above every project's manager
+    overseer = { name = "Overseer" }     # Optional: above every project's manager; Opus unless set
     shared_workers = [{ name = "Reviewer", scope = "Style reviews." }]   # Optional: on every team
 
     [github]
@@ -68,8 +68,8 @@ and the overseer (projects.DEFAULT_ROLE_COMPACT_AT).
 
 Every member may set `model`, the model it runs on. For Claude Code, an alias (`haiku`,
 `sonnet`, `opus`) or a full ID such as `claude-haiku-5-5`; left out, it is the cheapest that
-works for the role (projects.DEFAULT_CLAUDE_MODELS): Claude Code workers on Haiku, managers on
-Opus. The overseer has no default of her own, so platform.toml sets hers. For Qwen Code, a model
+works for the role (projects.DEFAULT_CLAUDE_MODELS): Claude Code workers on Haiku, managers and
+the overseer on Opus. For Qwen Code, a model
 its account offers; left out, the local server's model or Qwen Plus's default.
 
 Every member also runs on an account (accounts.py): how its runs are paid for. A member sets
@@ -334,7 +334,7 @@ def parse_member(
         compact_at = DEFAULT_ROLE_COMPACT_AT.get(defaults["role"])
 
     # The model: the member's own, else its role's default (Claude Code workers on Haiku,
-    # managers on Opus; the overseer and Qwen Code have none)
+    # managers and the overseer on Opus; Qwen Code has none)
     agent = str(options.get("agent", defaults["agent"]))
     model = str(options["model"]).strip() if options.get("model") is not None else None
     if model is None:
@@ -702,7 +702,8 @@ def test_file() -> None:
     assert find_member(entry=entry_platform, name="soupcoder") == entry_platform.shared[0]
     assert parse_registry(document=document).overseer is None
 
-    # Left out, a Claude worker runs on Haiku and a manager on Opus; a model key overrides it;
+    # Left out, a Claude worker runs on Haiku and a manager or the overseer on Opus; a model key
+    # overrides it;
     # a Qwen worker has none; a bad model is a registry error naming the member
     document_models = {**document_local, "projects": [{
         **document["projects"][0],
@@ -720,6 +721,11 @@ def test_file() -> None:
         return command[command.index("--model") + 1]
     assert command_model(model=entry_models.workers[0].model) == "claude-haiku-5-5"
     assert command_model(model=entry_models.manager.model) == "claude-opus-5-5"
+    # The overseer, left out, runs on Opus too, resumed or not
+    document_overseer = {**document_local, "overseer": {"name": "Overseer"}}
+    overseer_default = parse_registry(document=document_overseer).overseer
+    assert overseer_default is not None and overseer_default.model == MODEL_OPUS
+    assert command_model(model=overseer_default.model) == "claude-opus-5-5"
     assert command_model(model=entry_models.workers[1].model) == "claude-sonnet-5-5"
     document_manager = {**document, "projects": [{
         **document["projects"][0], "manager": {"name": "Zookeeper", "model": "sonnet"}}]}
@@ -733,11 +739,11 @@ def test_file() -> None:
     except ValueError as error:
         assert "Claude: unknown model 'gpt-5'" in str(error)
 
-    # An overseer's model is read, and left out it is None
+    # An overseer's model is read, and left out it is Opus
     document_model = {**document, "overseer": {"name": "Overseer", "model": "sonnet"}}
     overseer_model = parse_registry(document=document_model).overseer
     assert overseer_model is not None and overseer_model.model == "sonnet"
-    assert registry_platform.overseer.model is None
+    assert registry_platform.overseer.model == MODEL_OPUS
 
     # Accounts: a member's billing or account, a project's account, and the tools' defaults
     document_accounts = {**document_local, "accounts": {

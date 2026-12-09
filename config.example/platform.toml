@@ -4,8 +4,9 @@
 
 owner = "Ada"                        # Your name, as agents use it in their messages
 
-# Optional: one agent above every project's manager, in #overseer. Leave it out for none.
-overseer = { name = "Overseer", model = "haiku" }
+# Optional: one agent above every project's manager, in #overseer. Leave it out for none. It runs on
+# Opus, which is what it needs; set `model` to change it.
+overseer = { name = "Overseer" }
 
 # Optional: workers defined once and on every project's team
 # shared_workers = [{ name = "Reviewer", scope = "Reviews code style." }]

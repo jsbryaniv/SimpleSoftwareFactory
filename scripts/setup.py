@@ -65,7 +65,7 @@ max_concurrent_runs = 1              # Most workers running at once, across all 
 """
 
 # The overseer's line, when there is one
-OVERSEER_LINE = ('overseer = { name = "Overseer", model = "haiku" }   '
+OVERSEER_LINE = ('overseer = { name = "Overseer" }   '
                  '# Above every project\'s manager, in #overseer\n')
 
 # projects.toml before the first project

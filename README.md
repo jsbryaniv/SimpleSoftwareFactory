@@ -58,8 +58,8 @@ Everything about your setup lives in one folder, `config/` beside the code (or t
 
 [config.example/](config.example/) has a working sample with every setting explained. Each
 team member can choose its tool (`claude_code` or `qwen_code`), its model, and how it is paid
-for (`subscription`, `api` or `local`). Left out, everyone runs on Claude Code: managers on
-Opus, workers on Haiku.
+for (`subscription`, `api` or `local`). Left out, everyone runs on Claude Code: managers and the
+overseer on Opus, workers on Haiku.
 
 ## Everyday use
 
