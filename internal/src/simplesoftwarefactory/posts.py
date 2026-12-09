@@ -138,6 +138,129 @@ def fit_message(text: str) -> str:
     return text[: MESSAGE_LIMIT - 1] + "…"
 
 
+# How much text one part of a split post may hold: Discord's limit less room for its "(1/3)" label
+PART_CHARS = 1880
+
+# The most parts a post is split into. A longer one sends its first part and attaches the full text
+MAX_PARTS = 4
+
+# The attached file for a post too long to split, and the note that points to it
+ATTACHMENT_NAME = "reply.md"
+ATTACHMENT_NOTE = "\n\n_The full reply is attached as {name}._"
+
+# Opening or closing a code block (a line of three backticks, possibly with a language after)
+FENCE = "```"
+
+
+# Whether a line opens or closes a code block
+def is_fence(line: str) -> bool:
+    """Return True for a line that opens or closes a code block."""
+    return line.lstrip().startswith(FENCE)
+
+
+# Whether lines end inside a code block, and which opening line it has
+def open_fence(lines: list[str], fence: str | None = None) -> str | None:
+    """Return the opening line of the code block the lines end inside, or None. fence is the
+    block the lines start inside, if any."""
+    for line in lines:
+        if is_fence(line):
+            fence = None if fence is not None else line.strip()
+    return fence
+
+
+# Break one long line into pieces no longer than width, at a sentence or a space where it can
+def wrap_line(line: str, width: int) -> list[str]:
+    """Return the line in pieces of at most width characters, cut after a sentence end or a space
+    where one is in the second half of the piece, else at width."""
+    pieces = []
+    while len(line) > width:
+        window = line[:width]
+        cut = width
+        sentence = max(window.rfind(marker) for marker in (". ", "! ", "? "))
+        if sentence > width // 2:
+            cut = sentence + 2
+        elif window.rfind(" ") > width // 2:
+            cut = window.rfind(" ") + 1
+        pieces.append(line[:cut].rstrip())
+        line = line[cut:]
+    pieces.append(line)
+    return pieces
+
+
+# Where a chunk may be cut: after its last blank line outside a code block, in the second half
+def paragraph_cut(lines: list[str]) -> int:
+    """Return the index to cut the lines at: just after a blank line in the second half that is
+    outside any code block, else the end."""
+    fence = None
+    blanks = []
+    for index, line in enumerate(lines):
+        if is_fence(line):
+            fence = None if fence is not None else line.strip()
+        elif fence is None and line.strip() == "":
+            blanks.append(index)
+    half = len(lines) // 2
+    candidates = [index for index in blanks if index >= half and index > 0]
+    return candidates[-1] + 1 if len(candidates) > 0 else len(lines)
+
+
+# Split a text into chunks of at most budget characters, keeping code blocks whole where they fit
+def split_text(text: str, budget: int) -> list[str]:
+    """
+    Return the text in chunks of at most budget characters. Chunks cut at paragraph breaks, then
+    at lines. A code block cut across chunks is closed at the end of one and reopened at the start
+    of the next, so every chunk renders on its own.
+    """
+    lines: list[str] = []
+    for line in text.split("\n"):
+        # Room left for a reopened code block's opening line and the closing fence
+        lines += wrap_line(line=line, width=budget - 200)
+
+    # Add each line, cutting before it when the chunk would overflow (room kept to close a block)
+    chunks: list[list[str]] = []
+    current: list[str] = []
+
+    def size_with(line: str) -> int:
+        return sum(len(item) + 1 for item in current) + len(line) + 1 + len(FENCE) + 1
+
+    for line in lines:
+        while len(current) > 0 and size_with(line) > budget:
+            cut = paragraph_cut(current)
+            if cut <= 1 and is_fence(current[0]):
+                break  # nothing but a reopened code block fits: let the line overflow
+            head, tail = current[:cut], current[cut:]
+            fence = open_fence(head)
+            if fence is not None:
+                head = head + [FENCE]
+            chunks.append(head)
+            current = ([fence] if fence is not None else []) + tail
+        current.append(line)
+
+    # The last chunk closes its code block, if it ends inside one
+    if len(current) > 0:
+        if open_fence(current) is not None:
+            current = current + [FENCE]
+        chunks.append(current)
+    return ["\n".join(chunk) for chunk in chunks]
+
+
+# Split a post into messages Discord accepts
+def split_post(text: str) -> tuple[list[str], str | None]:
+    """
+    Return the messages for a post, and the full text to attach as a file when it is too long.
+
+    A post that fits in one message is that message. Up to MAX_PARTS parts are sent in order,
+    each labelled "(1/3)". A longer post sends its first part, with a note, and attaches the whole
+    text as ATTACHMENT_NAME.
+    """
+    if len(text) <= MESSAGE_LIMIT:
+        return [text], None
+    chunks = split_text(text=text, budget=PART_CHARS)
+    if len(chunks) <= MAX_PARTS:
+        return [f"({index}/{len(chunks)})\n{chunk}"
+                for index, chunk in enumerate(chunks, start=1)], None
+    return [chunks[0] + ATTACHMENT_NOTE.format(name=ATTACHMENT_NAME)], text
+
+
 # Decide who says a post
 def get_speaker(kind: str) -> str:
     """Return SPEAKER_MANAGER, SPEAKER_WORKER or SPEAKER_PLATFORM for a post kind."""
@@ -178,9 +301,9 @@ def route_post(project_name: str, kind: str, text: str) -> tuple[str, str]:
         body = cut_ping(text=text, limit=PING_CAP - len(heading) - len(trailer))
         return NEEDS_YOU_CHANNEL, fit_message(text=heading + body + trailer)
 
-    # Everything else goes to the project's channel as is
+    # Everything else goes to the project's channel as it is; the flush splits it into parts
     channel = get_channel_name(project_name=project_name)
-    return channel, fit_message(text=text)
+    return channel, text
 
 
 # Build one project's morning summary
@@ -302,9 +425,35 @@ def test_file() -> None:
     for kind in (KIND_ASKED, KIND_MANAGER_ANSWER):
         assert route_post(project_name="Animal Facts", kind=kind, text="Q") == ("animal-facts", "Q")
 
-    # Moves, summaries and replies go to the project channel; long text is cut to fit
+    # Moves, summaries and replies go to the project channel whole; split_post makes them fit
     channel, message = route_post(project_name="Animal Facts", kind=KIND_REPLY, text="x" * 3000)
-    assert channel == "animal-facts" and len(message) == MESSAGE_LIMIT
+    assert channel == "animal-facts" and message == "x" * 3000
+    assert split_post(text="short") == (["short"], None)
+    parts, attached = split_post(text=message)
+    assert attached is None and len(parts) == 2
+    assert parts[0].startswith("(1/2)\n") and parts[1].startswith("(2/2)\n")
+    assert all(len(part) <= MESSAGE_LIMIT for part in parts)
+
+    # Six thousand characters of prose: numbered parts, each within Discord's limit
+    prose = ("A sentence of ordinary prose for the reply. " * 5 + "\n\n") * 27
+    parts, attached = split_post(text=prose)
+    assert attached is None and 2 <= len(parts) <= MAX_PARTS
+    assert all(len(part) <= MESSAGE_LIMIT for part in parts)
+    assert parts[0].startswith(f"(1/{len(parts)})\n") and parts[-1].startswith(f"({len(parts)}/")
+
+    # Past MAX_PARTS: the first part with a note, and the whole text attached as a file
+    huge = prose * 4
+    parts, attached = split_post(text=huge)
+    assert attached == huge and len(parts) == 1 and ATTACHMENT_NAME in parts[0]
+    assert len(parts[0]) <= MESSAGE_LIMIT
+
+    # A code block cut across parts is closed and reopened, so every part has whole fences
+    lines_code = [f"print({index}) # " + "x" * 60 for index in range(60)]
+    code = "```python\n" + "\n".join(lines_code) + "\n```"
+    parts, attached = split_post(text="Intro.\n\n" + code + "\n\nAfter.")
+    assert attached is None and len(parts) >= 2
+    assert all(sum(1 for line in part.split("\n") if is_fence(line)) % 2 == 0 for part in parts)
+    assert "print(59)" in "\n".join(parts)
 
     # The morning summary lists done, next, stuck and the backlog size
     schema = BoardSchema(project_id="P", title="T", status_field_id="F", status_option_ids={})

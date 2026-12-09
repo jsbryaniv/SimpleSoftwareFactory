@@ -183,6 +183,16 @@ Every member:
 - **Pings are short:** a headline, one line on what you must do, and a link.
 - **#general is a broadcast.** A message from the server's owner in #general goes to every active
   project's manager.
+- **Messages of any length, both ways.** Discord cuts a paste into a `message.txt` attachment
+  with no text, so an owner's message is its text plus the text of every text-like attachment
+  (`.txt`, `.md`, `.log`, `.json`, `.py` and the like, or a `text/*` type, up to 1 MB). Other
+  attachments are listed by name and link. Parts sent a few seconds apart are joined into one
+  message, and the agent is woken once the owner has been quiet for a minute (`QUIET_SECONDS`).
+  A message over 100,000 characters is saved in the project's `.cache/inbox` (the state folder's
+  for the Overseer), and the agent gets a preview and the path. An agent's reply longer than
+  2,000 characters is split at paragraphs, then lines, into numbered parts (1/3), never inside a
+  code block; past four parts it sends the first part and attaches the whole reply as `reply.md`.
+  A #needs-you ping stays one short message.
 
 ## 6. Guardrails
 

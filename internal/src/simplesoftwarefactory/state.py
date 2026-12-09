@@ -1496,6 +1496,64 @@ def list_message_refs(connection: sqlite3.Connection, project: str, ref_prefix: 
 
 
 # Mark messages as handed to the agent
+def add_owner_message(
+    connection: sqlite3.Connection,
+    project: str,
+    speaker: str,
+    body: str,
+    *,
+    card_item_id: str | None = None,
+    quiet_seconds: float,
+) -> int | None:
+    """
+    Queue the owner's message for a project's agent, joining a part to the one before it.
+
+    A message pasted in parts arrives as several messages a few seconds apart. If the owner's last
+    message to this agent (about the same card, or none) is still waiting and arrived less than
+    quiet_seconds ago, this text is added to it, and its time is now, so the agent hears the
+    whole thing once the owner has been quiet. Otherwise it is a new message. Writes to the
+    database.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        Open state database.
+    project : str
+        Project name.
+    speaker : str
+        The owner's name, shown before a new message.
+    body : str
+        What the owner wrote (text and attached files).
+    card_item_id : str | None
+        The card it is about (a reply to a worker's message), or None.
+    quiet_seconds : float
+        How long a pause ends a run of parts.
+
+    Returns
+    -------
+    int | None
+        The ID of the message the text went into, new or joined.
+    """
+
+    # Find the owner's waiting message this part may join
+    cutoff = (datetime.now(UTC) - timedelta(seconds=quiet_seconds)).isoformat(timespec="seconds")
+    row = connection.execute(
+        "SELECT id FROM messages WHERE project = ? AND kind IS NULL AND source_ref IS NULL "
+        "AND consumed_at IS NULL AND card_item_id IS ? AND received_at >= ? "
+        "ORDER BY id DESC LIMIT 1",
+        (project, card_item_id, cutoff),
+    ).fetchone()
+
+    # Join it, or queue a new message
+    if row is not None:
+        connection.execute("UPDATE messages SET text = text || ?, received_at = ? WHERE id = ?",
+                           (f"\n\n{body}", _now(), row[0]))
+        connection.commit()
+        return int(row[0])
+    return add_message(connection=connection, project=project, text=f"{speaker}: {body}",
+                       card_item_id=card_item_id)
+
+
 def mark_messages_consumed(connection: sqlite3.Connection, message_ids: List[int]) -> None:
     """
     Record that messages were handed to the agent. Writes to the database.
