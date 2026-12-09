@@ -9,10 +9,13 @@ At the start of each timer cycle, update_platform:
 1. Fetches, and stops if main has not moved.
 2. Hard-resets the checkout to origin/main and removes untracked files. Ignored files (.venv,
    .env, caches) are kept. That copy is never edited by hand, so nothing is lost.
-3. Reinstalls the package if internal/pyproject.toml changed.
+3. Reinstalls the package, with its dev extras, if internal/pyproject.toml changed. If pytest is
+   missing (an environment built without the dev extras), it installs them first.
 4. Runs the platform's tests. If they fail, it resets back to the previous commit (and
    reinstalls again if needed), so a bad merge never stops the dispatcher, and reports the
-   failure once per commit.
+   failure once per commit. If the tests could not run at all (no test runner, a timeout, a
+   failed install), that is a deploy problem and not a failing commit: the running commit stays,
+   the new one is retried each cycle, and the problem is reported once.
 5. Restarts the Discord bridge (or reruns the service installer if it changed), so every
    process runs the new code. The caller then restarts the cycle itself in the new code.
 
@@ -59,12 +62,17 @@ INSTALLER  = "scripts/install_services.py"
 # The Discord bridge's service
 BRIDGE_UNIT = "ssf-discord.service"
 
-# Seconds allowed for the install and the tests
-INSTALL_TIMEOUT_SECONDS = 600
-TEST_TIMEOUT_SECONDS    = 600
+# Seconds allowed for the install, the check for pytest, and the tests
+INSTALL_TIMEOUT_SECONDS    = 600
+HAS_PYTEST_TIMEOUT_SECONDS = 60
+TEST_TIMEOUT_SECONDS       = 600
 
-# Where the last commit that failed to deploy is remembered, so it is reported once
+# Where the last commit whose tests failed is remembered, so it is reported once
 FAILED_PATH = state.STATE_HOME / "simplesoftwarefactory" / "deploy_failed_commit"
+
+# Where a commit that could not be tested at all (no test runner, a timeout, a failed install) is
+# remembered, so its problem is reported once. Such a commit is retried each cycle, not skipped.
+PROBLEM_PATH = state.STATE_HOME / "simplesoftwarefactory" / "deploy_problem_commit"
 
 
 # ------------------------------------
@@ -116,25 +124,50 @@ def _reset(commit: str) -> None:
     _run(["git", "clean", "-q", "-fd"])
 
 
-# Reinstall the package
+# Reinstall the package, with its dev extras (pytest and ruff, which the tests need)
 def _install() -> str | None:
-    """Run the editable install. Return error text, or None."""
+    """Run the editable install with the dev extras. Return error text, or None."""
     pip = Path(sys.executable).parent / "pip"
-    installed = _run([str(pip), "install", "-q", "-e", "internal[dev]"],
-                     timeout=INSTALL_TIMEOUT_SECONDS)
+    try:
+        installed = _run([str(pip), "install", "-q", "-e", "internal[dev]"],
+                         timeout=INSTALL_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return f"pip install timed out after {INSTALL_TIMEOUT_SECONDS} seconds"
     if installed.returncode != 0:
         return f"pip install failed: {installed.stderr.strip()[-500:]}"
     return None
 
 
+# Whether this environment can import pytest (the dev extras are installed)
+def _has_pytest() -> bool:
+    """Return True if the platform's Python can import pytest."""
+    try:
+        found = _run([sys.executable, "-c", "import pytest"], timeout=HAS_PYTEST_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return False
+    return found.returncode == 0
+
+
 # Run the platform's tests
-def _test() -> str | None:
-    """Run the test suite. Return error text, or None if it passes."""
-    tested = _run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "internal"],
-                  timeout=TEST_TIMEOUT_SECONDS)
+def _test() -> tuple[bool, str | None]:
+    """
+    Run the test suite. Return (ran, error): ran is True only when the tests ran to a verdict,
+    and error is None if they pass. A missing runner, a timeout or a pytest crash is not a
+    verdict: ran is False, so the commit is not marked as failing.
+    """
+    if not _has_pytest():
+        return False, "pytest cannot be imported, even after installing the dev extras"
+    try:
+        tested = _run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "internal"],
+                      timeout=TEST_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return False, f"the tests timed out after {TEST_TIMEOUT_SECONDS} seconds"
+    output = (tested.stdout + tested.stderr).strip()[-800:]
+    if tested.returncode == 1:
+        return True, f"tests failed: {output}"
     if tested.returncode != 0:
-        return f"tests failed: {(tested.stdout + tested.stderr).strip()[-800:]}"
-    return None
+        return False, f"pytest could not run (exit {tested.returncode}): {output}"
+    return True, None
 
 
 # ------------------------------------
@@ -170,17 +203,33 @@ def update_platform() -> UpdateResult:
     changed = _run(["git", "diff", "--name-only", old, new]).stdout.split()
     _reset(commit=new)
     error = _install() if PYPROJECT in changed else None
-    if error is None:
-        error = _test()
 
-    # Roll back on failure, and remember the commit so it is reported once
-    if error is not None:
+    # An environment built without the dev extras has no test runner: install them (once), then test
+    if error is None and not _has_pytest():
+        error = _install()
+    ran = False
+    if error is None:
+        ran, error = _test()
+
+    # The tests ran and failed: roll back, and remember the commit so it is reported once
+    if error is not None and ran:
         _reset(commit=old)
         if PYPROJECT in changed:
             _install()
         FAILED_PATH.parent.mkdir(parents=True, exist_ok=True)
         FAILED_PATH.write_text(new + "\n")
         return UpdateResult(old=old, new=old, error=error)
+
+    # Could not test or install it: a deploy problem, not a failing commit. Keep the running
+    # commit, retry it next cycle, and report the problem once.
+    if error is not None:
+        _reset(commit=old)
+        if PYPROJECT in changed:
+            _install()
+        reported = PROBLEM_PATH.exists() and PROBLEM_PATH.read_text().strip() == new
+        PROBLEM_PATH.parent.mkdir(parents=True, exist_ok=True)
+        PROBLEM_PATH.write_text(new + "\n")
+        return UpdateResult(old=old, new=old, error=None if reported else error)
 
     # Restart the long-running bridge in the new code
     if INSTALLER in changed:
@@ -190,6 +239,7 @@ def update_platform() -> UpdateResult:
 
     # Return output
     FAILED_PATH.unlink(missing_ok=True)
+    PROBLEM_PATH.unlink(missing_ok=True)
     result = UpdateResult(old=old, new=new, error=None)
     return result
 
@@ -205,6 +255,99 @@ def test_file() -> None:
     # The checkout this module would update is the platform's own repo
     assert (REPO_ROOT / ".git").exists() and (REPO_ROOT / PYPROJECT).exists()
     assert (REPO_ROOT / INSTALLER).exists()
+
+    # Updating, with every command stubbed: a missing test runner is installed (with the dev
+    # extras) and the commit deploys; a commit is marked failed only when its tests ran and
+    # failed; a commit whose tests could not run keeps the running commit, is retried, and its
+    # problem is reported once
+    import tempfile
+    world: dict = {"present": False, "install_ok": True, "tests": "pass", "changed": "",
+                   "calls": []}
+
+    def finished(code: int = 0, out: str = "", err: str = "") -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args=[], returncode=code, stdout=out, stderr=err)
+
+    def fake_run(arguments: List[str], timeout: float = 120) -> subprocess.CompletedProcess[str]:
+        world["calls"].append(arguments)
+        if arguments[:2] == ["git", "rev-parse"]:
+            return finished(out=("old" if arguments[2] == "HEAD" else "new") + "\n")
+        if arguments[:3] == ["git", "diff", "--name-only"]:
+            return finished(out=world["changed"])
+        if arguments[1:2] == ["install"]:
+            world["present"] = world["install_ok"]
+            return finished() if world["install_ok"] else finished(1, err="no index")
+        if arguments[1:] == ["-c", "import pytest"]:
+            return finished(0 if world["present"] else 1)
+        if arguments[1:3] == ["-m", "pytest"]:
+            if world["tests"] == "timeout":
+                raise subprocess.TimeoutExpired(cmd=arguments, timeout=timeout)
+            if world["tests"] == "fail":
+                return finished(1, out="1 failed")
+            if world["tests"] == "crash":
+                return finished(3, err="internal error")
+            return finished()
+        return finished()
+
+    def update(**settings: object) -> UpdateResult:
+        world.update(settings)
+        world["calls"] = []
+        return update_platform()
+
+    def ran_tests() -> bool:
+        return any(call[1:3] == ["-m", "pytest"] for call in world["calls"])
+
+    def installed_dev() -> bool:
+        return any("internal[dev]" in call for call in world["calls"])
+
+    saved = {name: globals()[name] for name in ("_run", "FAILED_PATH", "PROBLEM_PATH")}
+    with tempfile.TemporaryDirectory() as folder_update:
+        globals()["_run"] = fake_run
+        globals()["FAILED_PATH"] = Path(folder_update) / "failed"
+        globals()["PROBLEM_PATH"] = Path(folder_update) / "problem"
+        failed, problem = Path(folder_update) / "failed", Path(folder_update) / "problem"
+        try:
+            # Pytest missing: the dev extras are installed before the tests, and the commit deploys
+            result = update(present=False, install_ok=True, tests="pass", changed="")
+            assert result == UpdateResult(old="old", new="new", error=None)
+            assert installed_dev() and ran_tests()
+            install_at = next(i for i, call in enumerate(world["calls"]) if "internal[dev]" in call)
+            test_at = next(i for i, call in enumerate(world["calls"])
+                           if call[1:3] == ["-m", "pytest"])
+            assert install_at < test_at and not failed.exists() and not problem.exists()
+
+            # Tests that really fail: the commit is marked failed and rolled back, once
+            failed.unlink(missing_ok=True)
+            result = update(present=True, install_ok=True, tests="fail", changed="")
+            assert result.new == "old" and result.error and result.error.startswith("tests failed")
+            assert failed.read_text() == "new\n" and not problem.exists()
+            assert ["git", "reset", "-q", "--hard", "old"] in world["calls"]
+            result = update(present=True, install_ok=True, tests="fail", changed="")
+            assert result.error is None and not ran_tests()  # skipped while main is the same
+
+            # The dev extras cannot be installed: a deploy problem, not a failing commit, reported
+            # once; it is retried each cycle until it clears
+            failed.unlink(missing_ok=True)
+            problem.unlink(missing_ok=True)
+            result = update(present=False, install_ok=False, tests="pass", changed="")
+            assert result.new == "old" and result.error and result.error.startswith("pip install")
+            assert not failed.exists() and problem.read_text() == "new\n"
+            result = update(present=False, install_ok=False, tests="pass", changed="")
+            assert result.error is None and installed_dev()  # retried, not reported again
+            result = update(present=False, install_ok=True, tests="pass", changed="")
+            assert result == UpdateResult(old="old", new="new", error=None)
+            assert not problem.exists()
+
+            # Tests that time out, or a pytest that crashes, are not a failing commit either
+            for tests, prefix in (("timeout", "the tests timed out"),
+                                  ("crash", "pytest could not run")):
+                problem.unlink(missing_ok=True)
+                result = update(present=True, install_ok=True, tests=tests, changed="")
+                assert result.error and result.error.startswith(prefix)
+                assert not failed.exists() and problem.read_text() == "new\n"
+                problem.unlink(missing_ok=True)
+        finally:
+            for name, value in saved.items():
+                globals()[name] = value
 
     # Done
     print(f"All tests passed for {__file__}")
