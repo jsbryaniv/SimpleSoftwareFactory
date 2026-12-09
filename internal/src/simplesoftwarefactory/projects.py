@@ -73,12 +73,14 @@ MODEL_ID_PATTERN = re.compile(r"^claude-[a-z0-9][a-z0-9.-]*$")
 ROLE_WORKER   = "worker"
 ROLE_MANAGER  = "manager"
 ROLE_OVERSEER = "overseer"
-DEFAULT_CLAUDE_MODELS = {ROLE_WORKER: MODEL_HAIKU, ROLE_MANAGER: MODEL_OPUS, ROLE_OVERSEER: None}
+ROLE_SECRETARY = "secretary"
+DEFAULT_CLAUDE_MODELS = {ROLE_WORKER: MODEL_HAIKU, ROLE_MANAGER: MODEL_OPUS, ROLE_OVERSEER: None,
+                         ROLE_SECRETARY: MODEL_HAIKU}
 
 # Managers and the overseer compact their sessions at this fraction of the window, unless their
 # team member sets compact_at. They run often and re-read their whole session each time, so a
 # shorter history costs less per run. Workers keep their agent's DEFAULT_COMPACT_AT.
-DEFAULT_ROLE_COMPACT_AT = {ROLE_MANAGER: 0.25, ROLE_OVERSEER: 0.25}
+DEFAULT_ROLE_COMPACT_AT = {ROLE_MANAGER: 0.25, ROLE_OVERSEER: 0.25, ROLE_SECRETARY: 0.25}
 
 # Standard file locations, relative to a project's folder (or a worker's copy of it)
 CHARTER_RELATIVE      = Path("project/charter.md")
@@ -289,6 +291,7 @@ def test_file() -> None:
     assert get_default_model(agent=AGENT_CLAUDE_CODE, role=ROLE_WORKER) == MODEL_HAIKU
     assert get_default_model(agent=AGENT_CLAUDE_CODE, role=ROLE_MANAGER) == MODEL_OPUS
     assert get_default_model(agent=AGENT_CLAUDE_CODE, role=ROLE_OVERSEER) is None
+    assert get_default_model(agent=AGENT_CLAUDE_CODE, role=ROLE_SECRETARY) == MODEL_HAIKU
     assert get_default_model(agent=AGENT_QWEN_CODE, role=ROLE_WORKER) is None
 
     # A member's account defaults to its tool's, and must fit the tool

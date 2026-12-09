@@ -316,11 +316,12 @@ applies to your project, and if so make a card for it. Answer it in this channel
 QUESTIONS_TASK = """\
 # Questions from {overseer}
 
-{overseer}, the overseer, is asking on {owner}'s behalf. Answer each question in "answers" in your
-outcome file, under its number: the platform sends each answer back to {overseer}, and she
-passes it on to {owner}. Answer from the board, the repo and what you know: a short, specific
-answer. Don't start work, change the board or wake workers just to answer, unless the question
-asks for that. You can't ask {overseer} anything back; if you need {owner}, use "escalate".
+{overseer}, the overseer, or the secretary, who works the same way, is asking on {owner}'s behalf.
+Answer each question in "answers" in your outcome file, under its number: the platform sends each
+answer back to whoever asked it, and they pass it on to {owner}. Answer from the board, the repo
+and what you know: a short, specific answer. Don't start work, change the board or wake workers
+just to answer, unless the question asks for that. You can't ask them anything back; if you need
+{owner}, use "escalate".
 
 {questions}"""
 
@@ -354,11 +355,15 @@ class ManagerOutcome:
         A question the manager escalates to the owner, which pings the owner, or None.
     answers : Dict[int, str]
         Its answers to the overseer's questions, by question number.
+    handoff : str | None
+        The secretary's hand-over to the overseer (what she should do, and why), or None. Only
+        the secretary's is passed on; it is queued for the overseer, not sent to the owner.
     """
 
     reply    : str
     escalate : str | None
     answers  : Dict[int, str] = field(default_factory=dict)
+    handoff  : str | None = None
 
 
 # ------------------------------------
@@ -432,10 +437,14 @@ def parse_manager_outcome(payload: Dict[str, Any]) -> ManagerOutcome:
             raise OutcomeError(f"The answer to question {key} must be a non-empty string")
         answers[int(number)] = value.strip()
 
+    # The hand-over (missing or blank means none; anything but text is ignored)
+    handoff_raw = payload.get("handoff")
+    handoff = handoff_raw.strip() if isinstance(handoff_raw, str) and handoff_raw.strip() else None
+
     # Return output
     outcome = ManagerOutcome(reply=reply.strip(),
                              escalate=escalate.strip() if escalate is not None else None,
-                             answers=answers)
+                             answers=answers, handoff=handoff)
     return outcome
 
 
@@ -871,47 +880,51 @@ def rescue_manager_work(folder: Path, base: str, run_id: int, error: str | None,
     return branch if sync.pushed else None
 
 
-# Post a manager's answers and send them back to the overseer
+# Post a manager's answers and send each back to the top agent that asked
 def send_answers(
     connection: sqlite3.Connection,
     entry: ProjectEntry,
     overseer_name: str | None,
     answers: List[tuple[int, str, str | None]],
     *,
-    start_overseer: Callable[[], None] = start_overseer_process,
+    start_overseer: Callable[[str], None] = start_overseer_process,
 ) -> int:
     """
     For each answer (from build_answers): post a real answer in the project's channel, queue the
-    message for the overseer (once per question), and wake her if anything was queued. Does
-    nothing without an overseer. Writes to the state store.
+    message for the top agent that asked (the overseer, for questions asked before there was a
+    secretary; once per question), and wake each agent that got one. Does nothing without an
+    overseer. Writes to the state store.
 
     Returns
     -------
     int
-        How many answers were queued for the overseer.
+        How many answers were queued.
     """
 
     # No overseer, nobody to answer
     if overseer_name is None:
         return 0
 
-    # Post and queue each answer
+    # Post and queue each answer to the one that asked
     queued = 0
+    woken: set[str] = set()
     for number, text, answer in answers:
-        message_id = state.add_message(connection=connection, project=overseer_name, text=text,
+        asker = state.get_question_asker(connection=connection, message_id=number) or overseer_name
+        message_id = state.add_message(connection=connection, project=asker, text=text,
                                        kind=state.MESSAGE_ANSWER, reply_to=number,
                                        source_ref=f"answer:{number}")
         if message_id is None:
             continue
         queued += 1
+        woken.add(asker)
         if answer is not None:
             state.add_alert(connection=connection, project=entry.project.name,
                             kind=KIND_MANAGER_ANSWER,
-                            text=f"**Answer to {overseer_name}'s question #{number}**\n{answer}")
+                            text=f"**Answer to {asker}'s question #{number}**\n{answer}")
 
-    # Wake her once
-    if queued > 0:
-        start_overseer()
+    # Wake each agent that got an answer, once
+    for name in sorted(woken):
+        start_overseer(name)
 
     # Return output
     return queued
@@ -1393,8 +1406,8 @@ def test_file() -> None:
         woken = []
         for _ in range(2):
             send_answers(connection=connection, entry=entry, overseer_name="Overseer",
-                         answers=answers, start_overseer=lambda: woken.append(1))
-        assert len(woken) == 1
+                         answers=answers, start_overseer=lambda name: woken.append(name))
+        assert woken == ["Overseer"]
         queued = state.list_pending_messages(connection=connection, project="Overseer")
         assert [(m.kind, m.reply_to) for m in queued] == [(state.MESSAGE_ANSWER, 12),
                                                           (state.MESSAGE_ANSWER, 13)]
@@ -1403,7 +1416,24 @@ def test_file() -> None:
         assert len(posts) == 1 and posts[0]["project"] == "Garden Planner"
         assert posts[0]["text"] == "**Answer to Overseer's question #12**\nYes: PR #21."
         assert send_answers(connection=connection, entry=entry, overseer_name=None,
-                            answers=answers, start_overseer=lambda: woken.append(1)) == 0
+                            answers=answers, start_overseer=lambda name: woken.append(name)) == 0
+
+        # A question the secretary asked is answered to the secretary, who is woken, not the
+        # overseer
+        secretary_question = state.add_message(connection=connection, project="Garden Planner",
+                                               text="Is the seed order in?",
+                                               kind=state.MESSAGE_QUESTION, asker="Secretary")
+        woken.clear()
+        assert send_answers(connection=connection, entry=entry, overseer_name="Overseer",
+                            answers=[(secretary_question, "Is the seed order in?", "Yes.")],
+                            start_overseer=lambda name: woken.append(name)) == 1
+        assert woken == ["Secretary"]
+        assert [m.reply_to for m in state.list_pending_messages(connection=connection,
+                                                                project="Secretary")] == [
+            secretary_question]
+        assert state.list_pending_messages(connection=connection, project="Overseer") == [] or \
+            all(m.reply_to != secretary_question for m in state.list_pending_messages(
+                connection=connection, project="Overseer"))
         connection.close()
 
     # The owner's messages waiting for a usage limit are acknowledged once per limit, with the reset

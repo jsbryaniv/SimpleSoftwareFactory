@@ -26,7 +26,8 @@ optionally, a local model on your own GPU through Qwen Code.
   It plans with you, keeps the board right, assigns cards, and answers the workers' questions so
   you don't have to.
 - **An optional overseer** above the managers tracks every project, posts a daily update,
-  relays your instructions, and sets up new projects.
+  relays your instructions, and sets up new projects. An optional **secretary** is a cheaper copy
+  of it for day-to-day admin (on Haiku by default), in its own channel.
 - **You hear only what needs you:** reviews, questions, blocked cards and failures ping you in
   `#needs-you`; everything else is quiet.
 
