@@ -20,6 +20,9 @@ never blocks a card: it is worked as if the field were empty, and the digest sho
 
 # Annotation imports
 from __future__ import annotations
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from typing import Any, Dict, List
 
 # Regular imports
 import re
@@ -31,9 +34,13 @@ from datetime import datetime, timedelta
 # --- Constants
 # ------------------------------------
 
-# Repeat units
-UNITS = {"m": timedelta(minutes=1), "h": timedelta(hours=1), "d": timedelta(days=1),
-         "w": timedelta(weeks=1)}
+# Repeat units, and the shape a Repeat field must have
+UNITS = {
+    "m": timedelta(minutes=1),
+    "h": timedelta(hours=1),
+    "d": timedelta(days=1),
+    "w": timedelta(weeks=1),
+}
 INTERVAL_PATTERN = re.compile(r"^\s*(\d+)\s*([mhdw])\s*$", re.IGNORECASE)
 
 # A date with no time
@@ -47,42 +54,50 @@ DATE_PATTERN = re.compile(r"^\s*\d{4}-\d{2}-\d{2}\s*$")
 # Read a start or end time
 def parse_time(text: str | None, timezone: str) -> datetime | None:
     """
-    Return the time a field holds, time zone aware, or None if it is empty or can't be read.
+    Return the time a field holds, or None if it can't be read.
 
-    Parameters
-    ----------
-    text : str | None
+    A date alone is midnight, and a time with no offset, in the dispatcher's zone.
+
+    --- Arguments ---
+    text
         ISO 8601 with an offset (or Z), or a date alone.
-    timezone : str
-        IANA time zone a date alone, or a time without an offset, is read in.
-
-    Returns
-    -------
-    datetime | None
-        The time, or None.
+    timezone
+        The dispatcher's IANA time zone.
+    --- Returns ---
+        The time, time zone aware, or None.
     """
+
+    # No text means no time
     if text is None or text.strip() == "":
         return None
+
+    # Read the time; a value that can't be read means no time
     try:
         if DATE_PATTERN.match(text):
             moment = datetime.fromisoformat(text.strip())
         else:
             moment = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
     except ValueError:
-        return None
-    if moment.tzinfo is None:
+        moment = None
+
+    # Read a time with no offset in the dispatcher's zone
+    if moment is not None and moment.tzinfo is None:
         moment = moment.replace(tzinfo=ZoneInfo(timezone))
+
+    # Return output
     return moment
 
 
 # Read a repeat interval
 def parse_interval(text: str | None) -> timedelta | None:
     """Return the interval a Repeat field holds (`1h`, `1d`, `2w`, ...), or None."""
-    if text is None:
-        return None
-    match = INTERVAL_PATTERN.match(text)
+
+    # Read the number and unit; no text, a bad shape, or zero means no interval
+    match = INTERVAL_PATTERN.match(text) if text is not None else None
     if match is None or int(match.group(1)) == 0:
         return None
+
+    # Return output
     return int(match.group(1)) * UNITS[match.group(2).lower()]
 
 
@@ -95,43 +110,42 @@ def format_time(moment: datetime, timezone: str) -> str:
 # Check whether a card may be worked yet
 def has_started(start_text: str | None, now: datetime, timezone: str) -> bool:
     """Return True if a card's start time has come (or it has none, or it can't be read)."""
+
+    # Read the start; a missing or unreadable start never blocks the card
     start = parse_time(text=start_text, timezone=timezone)
-    return start is None or start <= now
+    is_started = start is None or start <= now
+
+    # Return output
+    return is_started
 
 
 # Work out when a repeating card's next copy starts
 def get_next_start(
-    start_text: str | None,
-    repeat_text: str | None,
-    until_text: str | None,
-    now: datetime,
-    timezone: str,
-) -> datetime | None:
+        start_text: str | None,
+        repeat_text: str | None,
+        until_text: str | None,
+        now: datetime,
+        timezone: str,
+    ) -> datetime | None:
     """
-    Return when the next copy of a repeating card starts: one interval after this card's start
-    (or after now, if it has none), skipping times already past. None if the card doesn't
-    repeat, or the next start would be after its Repeat until.
+    Return when the next copy of a repeating card starts, or None for no next copy.
 
-    Parameters
-    ----------
-    start_text : str | None
+    --- Arguments ---
+    start_text
         This card's Start.
-    repeat_text : str | None
+    repeat_text
         This card's Repeat.
-    until_text : str | None
+    until_text
         This card's Repeat until.
-    now : datetime
+    now
         Time zone aware current time.
-    timezone : str
+    timezone
         The dispatcher's time zone.
-
-    Returns
-    -------
-    datetime | None
-        The next copy's start, or None for no next copy.
+    --- Returns ---
+        One interval on from the start, past now, or None for no next copy.
     """
 
-    # Not repeating
+    # A card that doesn't repeat has no next copy
     interval = parse_interval(text=repeat_text)
     if interval is None:
         return None
@@ -143,10 +157,9 @@ def get_next_start(
         missed = (now - next_start) // interval + 1
         next_start += missed * interval
 
-    # Stop after Repeat until
+    # A next start past Repeat until means no next copy
     until = parse_time(text=until_text, timezone=timezone)
-    if until is not None and next_start > until:
-        return None
+    next_start = next_start if until is None or next_start <= until else None
 
     # Return output
     return next_start
@@ -165,8 +178,8 @@ def test_file() -> None:
     start = parse_time(text="2026-12-01T07:00:00-07:00", timezone=zone)
     assert start is not None and start.utcoffset() == timedelta(hours=-7)
     assert parse_time(text="2026-12-01T14:00:00Z", timezone=zone) == start
-    assert format_time(moment=parse_time(text="2026-12-01", timezone=zone) or start,
-                       timezone=zone) == "2026-12-01T00:00:00-07:00"
+    moment = parse_time(text="2026-12-01", timezone=zone) or start
+    assert format_time(moment=moment, timezone=zone) == "2026-12-01T00:00:00-07:00"
     assert parse_time(text="next Tuesday", timezone=zone) is None
     assert parse_time(text=None, timezone=zone) is None
 
@@ -183,18 +196,38 @@ def test_file() -> None:
     assert has_started(start_text="soon", now=before, timezone=zone)
 
     # The next copy starts one interval on, skipping missed times, until Repeat until
-    daily = get_next_start(start_text="2026-12-01T07:00:00-07:00", repeat_text="1d",
-                           until_text=None, now=after, timezone=zone)
+    daily = get_next_start(
+        start_text="2026-12-01T07:00:00-07:00",
+        repeat_text="1d",
+        until_text=None,
+        now=after,
+        timezone=zone,
+    )
     assert daily == datetime.fromisoformat("2026-12-02T07:00:00-07:00")
     late = datetime.fromisoformat("2026-12-04T09:00:00-07:00")
-    caught_up = get_next_start(start_text="2026-12-01T07:00:00-07:00", repeat_text="1d",
-                               until_text=None, now=late, timezone=zone)
+    caught_up = get_next_start(
+        start_text="2026-12-01T07:00:00-07:00",
+        repeat_text="1d",
+        until_text=None,
+        now=late,
+        timezone=zone,
+    )
     assert caught_up == datetime.fromisoformat("2026-12-05T07:00:00-07:00")
-    assert get_next_start(start_text="2026-12-01T07:00:00-07:00", repeat_text="1d",
-                          until_text="2026-12-01T23:00:00-07:00", now=after,
-                          timezone=zone) is None
-    assert get_next_start(start_text=None, repeat_text=None, until_text=None, now=after,
-                          timezone=zone) is None
+    ended = get_next_start(
+        start_text="2026-12-01T07:00:00-07:00",
+        repeat_text="1d",
+        until_text="2026-12-01T23:00:00-07:00",
+        now=after,
+        timezone=zone,
+    )
+    assert ended is None
+    assert get_next_start(
+        start_text=None,
+        repeat_text=None,
+        until_text=None,
+        now=after,
+        timezone=zone,
+    ) is None
 
     # Done
     print(f"All tests passed for {__file__}")
