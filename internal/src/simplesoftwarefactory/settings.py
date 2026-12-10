@@ -27,7 +27,7 @@ Per-project values, such as each project's team, do not live here. They belong t
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from typing import Any, Dict, Mapping
+    from typing import Any, Dict, List, Mapping
 
 # Regular imports
 import os
@@ -41,7 +41,7 @@ from dotenv import dotenv_values
 # --- Constants
 # ------------------------------------
 
-# Repository root: settings.py -> simplesoftwarefactory -> src -> internal -> root
+# Repository root, three levels above this file
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # The config folder: SSF_CONFIG if set, else config/ beside the code
@@ -63,22 +63,20 @@ ENV_DISCORD_BOT_TOKEN = "DISCORD_BOT_TOKEN"
 # ------------------------------------
 
 # Hold the settings every module needs
-@dataclass(frozen=True)
+@dataclass(kw_only=True, frozen=True)
 class Settings:
     """
     Typed settings loaded from the environment.
 
-    Attributes
-    ----------
-    github_token : str
-        Classic personal access token of the bot's machine account (scopes: repo, project,
-        workflow).
-    board_owner : str
-        GitHub login of the account that owns the board (platform.toml's [github]).
+    --- Attributes ---
+    github_token
+        Bot's machine account token (scopes: repo, project, workflow).
+    board_owner
+        GitHub login that owns the board (platform.toml's [github]).
     """
 
-    github_token : str
-    board_owner  : str
+    github_token: str
+    board_owner: str
 
     def __repr__(self) -> str:
         # Never print the token
@@ -104,9 +102,13 @@ def _read_required(environment: Mapping[str, str], name: str) -> str:
 
 # Combine the .env file with the process environment, without exporting anything
 def _read_environment(env_path: Path) -> Dict[str, str]:
-    """Return the .env values overlaid by the process environment (which wins)."""
-    values_raw = dotenv_values(dotenv_path=env_path)
+    """Return the .env values overlaid by the process environment."""
+
+    # Read the .env values, keeping only the ones that are set
+    values_raw  = dotenv_values(dotenv_path=env_path)
     values_file = {name: value for name, value in values_raw.items() if value is not None}
+
+    # Overlay the process environment, which wins
     return {**values_file, **os.environ}
 
 
@@ -115,36 +117,24 @@ def parse_settings(environment: Mapping[str, str], platform: Mapping[str, Any]) 
     """
     Build a Settings object from the secrets and the decoded platform.toml.
 
-    Parameters
-    ----------
-    environment : Mapping[str, str]
-        Variable names to values: the .env overlaid by the process environment.
-    platform : Mapping[str, Any]
-        Decoded platform.toml. Untyped because it is a config file.
-
-    Returns
-    -------
-    Settings
+    --- Arguments ---
+    environment
+        Values from the .env overlaid by the process environment.
+    platform
+        Decoded platform.toml.
+    --- Returns ---
         The parsed settings.
-
-    Raises
-    ------
-    ValueError
-        If the token or the board's owner is missing or blank.
     """
 
     # Read values
     github_token = _read_required(environment=environment, name=ENV_GITHUB_TOKEN)
-    board_owner = str(platform.get("github", {}).get("board_owner", "")).strip()
+    board_owner  = str(platform.get("github", {}).get("board_owner", "")).strip()
     if board_owner == "":
         raise ValueError(f"Missing board_owner in the [github] section of {PLATFORM_PATH}: the "
                          f"GitHub login that owns the board.")
 
     # Assemble settings
-    settings = Settings(
-        github_token=github_token,
-        board_owner=board_owner,
-    )
+    settings = Settings(github_token=github_token, board_owner=board_owner)
 
     # Return output
     return settings
@@ -153,29 +143,19 @@ def parse_settings(environment: Mapping[str, str], platform: Mapping[str, Any]) 
 # Load settings from the config folder and the process environment
 def load_settings(env_path: Path = ENV_PATH, platform_path: Path = PLATFORM_PATH) -> Settings:
     """
-    Read the .env file and platform.toml and parse the settings, without changing the process
-    environment.
+    Read the .env and platform.toml files and parse the settings.
 
     Variables already set in the process environment take precedence over the .env file.
     The .env values are deliberately not exported: child processes (git, gh, agents) must never
     inherit the bot's token.
 
-    Parameters
-    ----------
-    env_path : Path
-        Location of the .env file. Defaults to the config folder's.
-    platform_path : Path
-        Location of platform.toml. Defaults to the config folder's.
-
-    Returns
-    -------
-    Settings
+    --- Arguments ---
+    env_path
+        Location of the .env file.
+    platform_path
+        Location of platform.toml.
+    --- Returns ---
         The parsed settings.
-
-    Raises
-    ------
-    ValueError
-        If a required value is missing or blank, or platform.toml is missing.
     """
 
     # Read the files
@@ -194,26 +174,20 @@ def load_settings(env_path: Path = ENV_PATH, platform_path: Path = PLATFORM_PATH
 # Load the Discord bot token
 def load_discord_token(env_path: Path = ENV_PATH) -> str:
     """
-    Read the Discord bot token from the .env file or the process environment, without
-    exporting it.
+    Read the Discord bot token from the environment, without exporting it.
 
-    Parameters
-    ----------
-    env_path : Path
-        Location of the .env file. Defaults to the config folder's.
-
-    Returns
-    -------
-    str
+    --- Arguments ---
+    env_path
+        Location of the .env file.
+    --- Returns ---
         The token.
-
-    Raises
-    ------
-    ValueError
-        If the token is missing or blank.
     """
+
+    # Read the token, failing loudly if it is missing
     environment = _read_environment(env_path=env_path)
-    token = _read_required(environment=environment, name=ENV_DISCORD_BOT_TOKEN)
+    token       = _read_required(environment=environment, name=ENV_DISCORD_BOT_TOKEN)
+
+    # Return output
     return token
 
 
