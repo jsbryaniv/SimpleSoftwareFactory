@@ -20,6 +20,12 @@ dev = [
     "pytest>=8.0",
     "ruff>=0.6",
 ]
+# Local voice notes (speech.py): Whisper to transcribe, Piper to speak; installed on the machine
+# that serves them (the [voice] table), not needed for the rest of the platform
+voice = [
+    "faster-whisper>=1.1",
+    "piper-tts>=1.2",
+]
 
 [build-system]
 requires = ["hatchling>=1.25"]

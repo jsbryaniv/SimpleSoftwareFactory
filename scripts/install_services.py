@@ -65,6 +65,7 @@ from simplesoftwarefactory.checks import PROXY_IMAGE, write_proxy_config
 UNIT_NAME = "ssf-dispatch"
 BRIDGE_UNIT_NAME = "ssf-discord"
 LLM_UNIT_NAME = "ssf-local-model"
+SPEECH_UNIT_NAME = "ssf-speech"
 SEARCH_UNIT_NAME = "ssf-search"
 PROXY_UNIT_NAME  = "ssf-checks-proxy"
 UNIT_DIR = Path.home() / ".config" / "systemd" / "user"
@@ -93,6 +94,24 @@ Persistent=false
 
 [Install]
 WantedBy=timers.target
+"""
+
+# Speech service unit, when platform.toml has a [voice] table: Whisper in, Piper out (speech.py)
+SPEECH_TEMPLATE = """\
+[Unit]
+Description=SimpleSoftwareFactory local voice (Whisper in, Piper out)
+After=network-online.target
+
+[Service]
+WorkingDirectory={repo_root}
+Environment=PATH={path}
+Environment=SSF_CONFIG={config_dir}
+ExecStart={python} {repo_root}/scripts/speech_server.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
 """
 
 # The line that turns on self-update in the cycle's unit ([dispatcher] self_update)
@@ -264,6 +283,12 @@ def install(*, print_only: bool) -> None:
     )
     server = registry.model_server
     llm = render_model_unit(server=server) if server is not None else None
+    speech = SPEECH_TEMPLATE.format(
+        repo_root=REPO_ROOT,
+        path=build_service_path(),
+        config_dir=CONFIG_DIR,
+        python=sys.executable,
+    ) if registry.voice is not None else None
     search =SEARCH_TEMPLATE.format(
         container=SEARCH_CONTAINER,
         network=NETWORK,
@@ -286,6 +311,8 @@ def install(*, print_only: bool) -> None:
         print(f"# {BRIDGE_UNIT_NAME}.service\n{bridge}")
         if llm is not None:
             print(f"# {LLM_UNIT_NAME}.service\n{llm}")
+        if speech is not None:
+            print(f"# {SPEECH_UNIT_NAME}.service\n{speech}")
         print(f"# {SEARCH_UNIT_NAME}.service\n{search}")
         print(f"# {PROXY_UNIT_NAME}.service\n{proxy}")
         return
@@ -306,6 +333,14 @@ def install(*, print_only: bool) -> None:
     elif llm_path.exists():
         subprocess.run(["systemctl", "--user", "disable", "--now", llm_path.name], check=False)
         llm_path.unlink()
+    speech_path = UNIT_DIR / f"{SPEECH_UNIT_NAME}.service"
+    speech_changed = speech is not None and (not speech_path.exists()
+                                             or speech_path.read_text() != speech)
+    if speech is not None:
+        speech_path.write_text(speech)
+    elif speech_path.exists():
+        subprocess.run(["systemctl", "--user", "disable", "--now", speech_path.name], check=False)
+        speech_path.unlink()
     (UNIT_DIR / f"{SEARCH_UNIT_NAME}.service").write_text(search)
     if not SEARCH_SETTINGS.exists():
         SEARCH_SETTINGS.parent.mkdir(parents=True, exist_ok=True)
@@ -323,6 +358,12 @@ def install(*, print_only: bool) -> None:
                        check=True)
     if llm_changed:
         subprocess.run(["systemctl", "--user", "restart", f"{LLM_UNIT_NAME}.service"], check=True)
+    if speech is not None:
+        subprocess.run(["systemctl", "--user", "enable", "--now", f"{SPEECH_UNIT_NAME}.service"],
+                       check=True)
+    if speech_changed:
+        subprocess.run(["systemctl", "--user", "restart", f"{SPEECH_UNIT_NAME}.service"],
+                       check=True)
     subprocess.run(["systemctl", "--user", "enable", f"{SEARCH_UNIT_NAME}.service"], check=True)
     subprocess.run(["systemctl", "--user", "restart", f"{SEARCH_UNIT_NAME}.service"], check=True)
     subprocess.run(["systemctl", "--user", "enable", f"{PROXY_UNIT_NAME}.service"], check=True)
@@ -378,6 +419,11 @@ def test_file() -> None:
     updating = SERVICE_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py",
                                        self_update=SELF_UPDATE_LINE)
     assert f"Environment={SELF_UPDATE_VARIABLE}=1\nExecStart=" in updating
+
+    # The speech unit serves the speech server with the config folder, and restarts when it fails
+    speaking = SPEECH_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py")
+    assert "ExecStart=py /r/scripts/speech_server.py" in speaking and "Restart=always" in speaking
+    assert SPEECH_UNIT_NAME == "ssf-speech"
 
     # Done
     print(f"All tests passed for {__file__}")

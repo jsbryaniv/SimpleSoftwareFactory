@@ -37,6 +37,8 @@ if TYPE_CHECKING:
     from simplesoftwarefactory.registry import ProjectEntry, Registry
 
 # Regular imports
+import io
+import asyncio
 import traceback
 from datetime import datetime, timedelta, UTC
 import discord
@@ -49,6 +51,12 @@ from simplesoftwarefactory.git_sync import get_default_branch, get_github_repo, 
 from simplesoftwarefactory.posts import NEEDS_YOU_CHANNEL, PLATFORM_NAME, SPEAKER_MANAGER
 from simplesoftwarefactory.posts import SPEAKER_WORKER, WORKER_KINDS, get_channel_name, get_speaker
 from simplesoftwarefactory.posts import route_post, KIND_RELAYED
+from simplesoftwarefactory.posts import KIND_MANAGER_REPLY, KIND_OVERSEER_REPLY, KIND_REPLY
+from simplesoftwarefactory.speech import is_audio_file, speakable
+from simplesoftwarefactory.speech import synthesize_speech, transcribe_audio
+
+# The replies read aloud when they answer a voice note
+SPOKEN_KINDS = (KIND_REPLY, KIND_MANAGER_REPLY, KIND_OVERSEER_REPLY)
 
 
 # ------------------------------------
@@ -172,6 +180,23 @@ def queue_broadcast(connection, registry: Registry, text: str,
     return targets
 
 
+# Whether a stored reply answers a voice note, so it is read aloud too
+def is_reply_to_voice(voice_at: datetime | None, created_at: str, kind: str) -> bool:
+    """
+    Return True if a stored reply answers a voice note: its channel had a voice note at voice_at,
+    the reply is a speakable kind (SPOKEN_KINDS), and it was stored after the voice note.
+    """
+    if voice_at is None or kind not in SPOKEN_KINDS:
+        return False
+    try:
+        stored = datetime.fromisoformat(created_at)
+    except ValueError:
+        return False
+    if stored.tzinfo is None:
+        stored = stored.replace(tzinfo=UTC)
+    return stored >= voice_at
+
+
 # The note posted in #general once a broadcast is delivered
 def build_delivery_note(managers: List[str]) -> str:
     """Return "Sent to N managers: names." for the managers reached, or a note that none were."""
@@ -236,6 +261,7 @@ class Bridge(discord.Client):
         self.board_owner = board_owner
         self.loops_until_pins = 0
         self.webhooks: Dict[int, discord.Webhook] = {}
+        self.voice_channels: Dict[str, datetime] = {}  # Channel -> when a voice note came in
 
     # Start the send loop once connected
     async def setup_hook(self) -> None:
@@ -309,11 +335,58 @@ class Bridge(discord.Client):
         return self.webhooks[channel.id]
 
     # Send a post as its speaker, returning its Discord message ID
-    async def send_as(self, channel: discord.TextChannel, text: str, name: str) -> str:
+    async def send_as(self, channel: discord.TextChannel, text: str, name: str,
+                      audio: bytes | None = None) -> str:
         hook = await self.get_webhook(channel=channel)
+        extra = {} if audio is None else {"file": discord.File(io.BytesIO(audio),
+                                                               filename="reply.wav")}
         sent = await hook.send(content=text, username=name, wait=True,
-                               allowed_mentions=discord.AllowedMentions.none())
+                               allowed_mentions=discord.AllowedMentions.none(), **extra)
         return str(sent.id)
+
+    # Voice note in: transcribe its audio on this machine. Returns the words, or None after saying
+    # in the channel why there are none
+    async def transcribe_voice(self, message: discord.Message,
+                               voice_files: List[discord.Attachment],
+                               registry: Registry) -> str | None:
+        if registry.voice is None:
+            await message.channel.send(content="Voice notes are off on this platform. Please type "
+                                               "it instead.")
+            return None
+        parts: List[str] = []
+        try:
+            for attachment in voice_files:
+                audio = await attachment.read()
+                parts.append(await asyncio.to_thread(
+                    transcribe_audio, settings=registry.voice, audio=audio,
+                    content_type=attachment.content_type or "audio/ogg"))
+        except Exception as error:
+            print(f"Voice transcription failed: {error}", flush=True)
+            await message.channel.send(content="I could not transcribe that voice message. Please "
+                                               "type it instead.")
+            return None
+        words = " ".join(part for part in parts if part).strip()
+        if words == "":
+            await message.channel.send(content="I could not hear any words in that voice message. "
+                                               "Please type it instead.")
+            return None
+        return words
+
+    # The clip for a reply that answers a voice note, made on this machine from its first part.
+    # None when it doesn't answer one, or the speech fails (the text is still sent)
+    async def spoken_reply(self, registry: Registry, channel_name: str, kind: str,
+                           created_at: str, text: str) -> bytes | None:
+        voice_at = self.voice_channels.get(channel_name)
+        if registry.voice is None or not is_reply_to_voice(voice_at=voice_at,
+                                                           created_at=created_at, kind=kind):
+            return None
+        del self.voice_channels[channel_name]
+        try:
+            return await asyncio.to_thread(synthesize_speech, settings=registry.voice,
+                                           text=speakable(text))
+        except Exception as error:
+            print(f"Spoken reply failed: {error}", flush=True)
+            return None
 
     # Start a project's worker or manager and remember when
     def wake(self, role: str, project_name: str) -> None:
@@ -361,7 +434,10 @@ class Bridge(discord.Client):
                 if entry is not None and speaker == SPEAKER_WORKER:
                     name = entry.workers[0].name
                 name = row["speaker"] or name  # A post that names its speaker uses that name
-                message_id = await self.send_as(channel=channel, text=text, name=name)
+                audio = await self.spoken_reply(registry=registry, channel_name=channel_name,
+                                                kind=row["kind"], created_at=row["created_at"],
+                                                text=text)
+                message_id = await self.send_as(channel=channel, text=text, name=name, audio=audio)
                 state.mark_alert_sent(connection=self.connection, alert_id=row["id"],
                                       discord_message_id=message_id)
 
@@ -396,7 +472,21 @@ class Bridge(discord.Client):
             return
         channel_name = getattr(message.channel, "name", "")
         registry = load_registry()
-        if message.content.strip() == "":
+
+        # A voice note is transcribed here, and passed on as "(voice) <words>" with any text typed
+        # with it; the channel is marked so the reply can be read aloud
+        text = message.content.strip()
+        voice_files = [attachment for attachment in message.attachments
+                       if is_audio_file(content_type=attachment.content_type,
+                                        filename=attachment.filename)]
+        if len(voice_files) > 0:
+            words = await self.transcribe_voice(message=message, voice_files=voice_files,
+                                                registry=registry)
+            if words is None:
+                return
+            text = f"(voice) {words}" if text == "" else f"(voice) {words}\n{text}"
+            self.voice_channels[channel_name] = datetime.now(UTC)
+        if text == "":
             return
 
         # A message in #general from the owner goes to every active project's manager; others are
@@ -405,7 +495,7 @@ class Bridge(discord.Client):
             if is_owner_broadcast(channel_name=channel_name, author_id=message.author.id,
                                  owner_id=message.guild.owner_id, is_bot=message.author.bot):
                 targets = queue_broadcast(connection=self.connection, registry=registry,
-                                          text=message.content,
+                                          text=text,
                                           source_prefix=f"general-{message.id}")
                 await message.add_reaction(RECEIVED_REACTION)
                 for entry in targets:
@@ -420,7 +510,7 @@ class Bridge(discord.Client):
                     if channel_name == get_channel_name(project_name=agent.name)), None)
         if top is not None:
             state.add_message(connection=self.connection, project=top.name,
-                              text=f"{registry.owner}: {message.content}")
+                              text=f"{registry.owner}: {text}")
             await message.add_reaction(RECEIVED_REACTION)
             self.wake(role="manager", project_name=top.name)
             print(f"Message queued for {top.name}", flush=True)
@@ -445,7 +535,7 @@ class Bridge(discord.Client):
 
         # Queue and wake
         state.add_message(connection=self.connection, project=project_name,
-                          text=f"{registry.owner}: {message.content}", card_item_id=card)
+                          text=f"{registry.owner}: {text}", card_item_id=card)
         await message.add_reaction(RECEIVED_REACTION)
         if card is None:
             self.wake(role="manager", project_name=project_name)
@@ -556,6 +646,19 @@ def test_file() -> None:
                         text="Style guide v2 is out.", source_prefix="general-1")
         assert len(state.list_pending_messages(connection=connection, project="Garden")) == 1
         connection.close()
+
+    # A reply is read aloud when it is a speakable reply stored after a voice note in its channel:
+    # not a card's worker's move, not one stored before the voice note, not without a voice note
+    from simplesoftwarefactory.posts import KIND_BLOCKED
+    voice_at = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    after = "2026-12-10T12:01:00+00:00"
+    before = "2026-12-10T11:59:00+00:00"
+    assert is_reply_to_voice(voice_at=voice_at, created_at=after, kind=KIND_OVERSEER_REPLY)
+    assert is_reply_to_voice(voice_at=voice_at, created_at=after, kind=KIND_MANAGER_REPLY)
+    assert not is_reply_to_voice(voice_at=voice_at, created_at=before, kind=KIND_OVERSEER_REPLY)
+    assert not is_reply_to_voice(voice_at=voice_at, created_at=after, kind=KIND_BLOCKED)
+    assert not is_reply_to_voice(voice_at=None, created_at=after, kind=KIND_OVERSEER_REPLY)
+    assert not is_reply_to_voice(voice_at=voice_at, created_at="not a time", kind=KIND_REPLY)
 
     # Done
     print(f"All tests passed for {__file__}")
