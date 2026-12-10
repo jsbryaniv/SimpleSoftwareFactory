@@ -100,8 +100,19 @@ PING_LABELS = {
     KIND_MODEL_BACK:  "Model back",
 }
 
-# The channel every ping goes to
+# The channel the owner's pings go to: only what the owner must act on (decided in #79)
 NEEDS_YOU_CHANNEL = "needs-you"
+
+# The kinds that go to #needs-you: a manager's escalation or the owner's question, a card for the
+# owner's review (owner-review, a worker's review request, or a merge that failed), access the
+# platform lacks, a card due soon, a usage limit, and a local model that is down. Everything else
+# goes to the project's channel (its manager handles it first) or, if platform-wide, to #overseer.
+NEEDS_YOU_KINDS = (KIND_NEEDS_OWNER, KIND_REVIEW, KIND_ACCESS, KIND_DUE, KIND_USAGE_LIMIT,
+                   KIND_MODEL_DOWN)
+
+# The platform-wide kinds that go to the overseer's channel (not to a project's)
+OVERSEER_CHANNEL = "overseer"
+OVERSEER_KINDS = (KIND_USAGE_BACK, KIND_MODEL_BACK)
 
 # The most a ping may say, heading and reply line included. Pings are meant to be a headline, an
 # action and a link; this is the backstop for any that run long
@@ -168,9 +179,10 @@ def route_post(project_name: str, kind: str, text: str) -> tuple[str, str]:
         The channel name and the message to send there.
     """
 
-    # Pings go to needs-you, headed by project and kind. The heading and the reply line are kept
-    # whole; the text in between is cut to the ping cap (the full text lives in the PR or channel)
-    if kind in PING_LABELS:
+    # The owner's pings go to needs-you, headed by project and kind. The heading and the reply line
+    # are kept whole; the text in between is cut to the ping cap (the full text lives in the PR or
+    # channel)
+    if kind in NEEDS_YOU_KINDS:
         heading = f"**{project_name}** · {PING_LABELS[kind]}\n"
         trailer = ""
         if kind == KIND_NEEDS_OWNER:
@@ -178,7 +190,11 @@ def route_post(project_name: str, kind: str, text: str) -> tuple[str, str]:
         body = cut_ping(text=text, limit=PING_CAP - len(heading) - len(trailer))
         return NEEDS_YOU_CHANNEL, fit_message(text=heading + body + trailer)
 
-    # Everything else goes to the project's channel as is
+    # Platform-wide notices go to the overseer's channel as is
+    if kind in OVERSEER_KINDS:
+        return OVERSEER_CHANNEL, fit_message(text=text)
+
+    # Everything else goes to the project's channel as is: a manager handles it first
     channel = get_channel_name(project_name=project_name)
     return channel, fit_message(text=text)
 
@@ -290,6 +306,20 @@ def test_file() -> None:
     assert len(capped_review) <= PING_CAP and capped_review.endswith("…")
     _, short_review = route_post(project_name="Animal Facts", kind=KIND_REVIEW, text="Done.")
     assert short_review == "**Animal Facts** · Ready for review\nDone."
+
+    # Only what the owner must act on reaches needs-you; a run failure, a blocked or closed card,
+    # a stalled or sync-failed card go to the project's channel (its manager handles them first);
+    # the platform-wide "running again" notices go to the overseer's
+    for quiet_kind in (KIND_FAILED, KIND_BLOCKED, KIND_CLOSED, KIND_STALLED, KIND_SYNC):
+        assert route_post(project_name="Color of Music", kind=quiet_kind,
+                          text="x")[0] == "color-of-music"
+    for owner_kind in (KIND_NEEDS_OWNER, KIND_REVIEW, KIND_ACCESS, KIND_DUE, KIND_USAGE_LIMIT,
+                       KIND_MODEL_DOWN):
+        assert route_post(project_name="Color of Music", kind=owner_kind,
+                          text="x")[0] == NEEDS_YOU_CHANNEL
+    for platform_kind in (KIND_USAGE_BACK, KIND_MODEL_BACK):
+        assert route_post(project_name="Color of Music", kind=platform_kind,
+                          text="x")[0] == OVERSEER_CHANNEL
 
     # Speakers follow the kind
     assert get_speaker(kind=KIND_MANAGER_REPLY) == SPEAKER_MANAGER

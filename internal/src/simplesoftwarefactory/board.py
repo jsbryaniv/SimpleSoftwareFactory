@@ -12,8 +12,10 @@ card is a milestone and carries:
 - Base branch: an optional text field, for software projects: the branch the card's work
                starts from and merges into, instead of the repo's default branch
 
-A card's issue may carry the label "auto-merge": its pull request is merged without the owner's
-review (unless the agent asks for one). Without the label, the owner reviews it.
+A finished card goes to Merge, where its manager merges it when it is clean and tested. Only a card
+whose issue carries the label "owner-review" (a major change) waits in Review for the owner. A card
+labeled "auto-merge" has its own pull request merged by the platform at once, without a manager step
+(unless the agent asks for a review).
 
 Cards are issues in the project's repo, so they can be linked ("blocked by") and closed by the
 pull request that carries their work. A card is read with its issue's open blockers and its
@@ -78,7 +80,12 @@ FIELD_REPOS = "Repos"
 # Issue label for cards merged without the owner's review
 LABEL_AUTO_MERGE = "auto-merge"
 
-# Label asking for the owner's review of a card that has no pull request (a manager's card)
+# Issue label for a major change the owner reviews before it merges: the card goes to Review for
+# the owner, not to Merge for its manager
+LABEL_OWNER_REVIEW = "owner-review"
+
+# Label asking for the owner's review of a card that has no pull request (a manager's card). It
+# also means the owner reviews the card's pull request, as owner-review does; both are honored.
 LABEL_REVIEW = "review"
 
 # Worker field option colors: managers stand out from workers
@@ -713,6 +720,13 @@ def is_auto_merge(card: Card) -> bool:
     return card.issue is not None and LABEL_AUTO_MERGE in card.issue.labels
 
 
+# Check whether the owner reviews a card before it merges (owner-review, or the older review label)
+def is_owner_review(card: Card) -> bool:
+    """Return True if the card's issue has the owner-review label (or the review label)."""
+    return card.issue is not None and (LABEL_OWNER_REVIEW in card.issue.labels
+                                       or LABEL_REVIEW in card.issue.labels)
+
+
 # Find a card's open pull request
 def get_open_pull(card: Card) -> PullRef | None:
     """Return the card's open pull request, or None."""
@@ -1298,10 +1312,11 @@ def build_board_readme(projects: List[Dict[str, str]], overseer: str | None,
         "the roadmap, runs the board, and gives each card to the right worker.",
         "- **Workers** take the top To Do card assigned to them (the **Worker** field; nobody "
         "means the project's first worker) whose blockers are closed, work it on its own branch, "
-        "and open a pull request. Merging approves it, unless the card is labeled `auto-merge`.",
+        "and open a pull request. Its manager merges it when it is clean and tested, unless the "
+        "card is labeled `owner-review`, which waits for your review in Review.",
         "- **Columns:** Backlog (deferred; only you or a manager move cards out), To Do, In "
-        "Progress, Review (your turn: a pull request or a question), Merge (approved; the "
-        "manager merges it), Blocked, Done.",
+        "Progress, Review (your turn: an `owner-review` card, or a question), Merge (finished; "
+        "the manager merges it), Blocked, Done.",
         "- **Schedules:** **Start** holds a card until a time (ISO 8601, such as "
         "`2026-12-01T07:00:00-07:00`); **Repeat** (`1h`, `1d`, `1w`) and **Repeat until** make "
         "it a series. Clear Repeat on the latest card to stop one.",
@@ -1841,6 +1856,16 @@ def test_file() -> None:
     assert set_pull_links(body=hand, urls=[own_url]) == linked
     assert set_pull_links(body="Write the post.", urls=[]) == "Write the post."
     assert set_pull_links(body="", urls=[own_url]) == f"**Pull request: {own_url}**"
+
+    # Only a card labeled owner-review (or the older review label) waits for the owner's review
+    def labeled(labels: List[str]) -> Card:
+        issue = IssueRef(node_id="N", number=1, repo="grace/facts", state="OPEN", labels=labels)
+        return Card(item_id="I_L", title="L", body="", status=STATUS_TODO, done_when="x",
+                    issue=issue)
+    assert is_owner_review(labeled(["owner-review"])) and is_owner_review(labeled(["review"]))
+    assert not is_owner_review(labeled(["auto-merge"]))
+    assert not is_owner_review(Card(item_id="I_N", title="N", body="", status=STATUS_TODO,
+                                    done_when="x"))
 
     # Done
     print(f"All tests passed for {__file__}")

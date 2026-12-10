@@ -123,6 +123,7 @@ from simplesoftwarefactory.pull_requests import fetch_pull_state
 from simplesoftwarefactory.board import Board, Card, PullRef, edit_card, set_pull_links
 from simplesoftwarefactory.board import get_card_branch, get_open_pull
 from simplesoftwarefactory.board import is_auto_merge, get_cross_branch, close_issue_done
+from simplesoftwarefactory.board import is_owner_review
 from simplesoftwarefactory.board import load_board, move_card, select_next_card
 from simplesoftwarefactory.board import sync_worker_options, ensure_text_fields, set_text_field
 from simplesoftwarefactory.board import sync_status_options
@@ -899,14 +900,17 @@ def build_outcome_ping(
     merged: bool = False,
     merge_error: str | None = None,
     cross_pulls: List[PullRef] | None = None,
+    to_review: bool = True,
 ) -> tuple[str, str] | None:
     """
     Return the (kind, text) of the ping for a run on a board card, or None for no ping.
 
     A ping is a headline, one line on what the owner does, and a link (the pull request, or the
     card). The full summary is on the pull request, or in the run log; it is never in a ping.
-    A pull request merged without review needs no ping; the card's pull requests in other repos
-    (never merged automatically) are listed too.
+    Only a finished card that waits in Review for the owner is pinged (to_review); one that goes
+    to its manager's Merge queue, or is merged, needs no ping, and neither do the card's pull
+    requests in other repos, which are listed on a ping only when the card waits for the owner.
+    A merge the platform could not make is always pinged: the card waits for the owner then.
     """
     outcome = report.outcome
     if outcome is None:
@@ -925,6 +929,8 @@ def build_outcome_ping(
             action = f"Its full summary is in run #{report.run_id} in the run log."
         return KIND_BLOCKED, f"**{where}** is Blocked: {outcome.headline}\n{action}"
     if outcome.outcome == OUTCOME_NEEDS_OWNER:
+        return None
+    if outcome.outcome == OUTCOME_DONE and not to_review and merge_error is None:
         return None
     links = [f"**[{card.title} · {other.repo}#{other.number}]({other.url})**"
              for other in cross_pulls or []]
@@ -1148,8 +1154,9 @@ def check_reviews(
                     source_ref=f"merge-ready-{card.item_id}-{head.number}-{head.head_oid}",
                 )
                 lines.append(f"{project_name}: {card.title!r} approved -> Merge")
-            elif review_now is None and card.status == STATUS_MERGE:
-                # The approval went (dismissed by a new push): it is the owner's turn again
+            elif review_now is None and card.status == STATUS_MERGE and is_owner_review(card=card):
+                # The owner's approval went (dismissed by a new push): it is the owner's turn again.
+                # A card the manager merges was never the owner's to approve, so it stays put.
                 move_card_and_post(settings=settings, connection=connection,
                                    project_name=project_name, board=board, card=card,
                                    status=STATUS_REVIEW,
@@ -1510,6 +1517,18 @@ def get_done_status(has_own_pull: bool, own_merged: bool, cross_count: int) -> s
     if cross_count > 0 or (has_own_pull and not own_merged):
         return STATUS_REVIEW
     return STATUS_DONE
+
+
+# Where a finished card with pull requests waiting goes: Merge, the manager's queue, unless the
+# owner reviews it (owner-review, the worker's review request) or the platform could not merge it
+def get_finished_status(status_new: str, outcome_name: str, owner_review: bool,
+                        merge_error: str | None) -> str:
+    """Return Merge for a done card that would wait in Review, unless the owner reviews it or its
+    merge failed; otherwise the status given."""
+    if outcome_name == OUTCOME_DONE and status_new == STATUS_REVIEW and not owner_review \
+            and merge_error is None:
+        return STATUS_MERGE
+    return status_new
 
 
 # Wake the project's manager about a failed run or a Blocked card
@@ -2080,7 +2099,8 @@ def work_project(
         merge_error = None
         if pull is not None and status_new == STATUS_REVIEW and repo is not None \
                 and report.outcome is not None and outcome_name == OUTCOME_DONE \
-                and is_auto_merge(card=card) and not report.outcome.review:
+                and is_auto_merge(card=card) and not report.outcome.review \
+                and not is_owner_review(card=card):
             merge_error = merge_pull(settings=settings, repo=repo, number=pull.number)
             if merge_error is None:
                 merged = True
@@ -2090,6 +2110,21 @@ def work_project(
         if outcome_name == OUTCOME_DONE and status_new == STATUS_REVIEW:
             status_new = get_done_status(has_own_pull=pull is not None, own_merged=merged,
                                          cross_count=len(cross_pulls))
+
+        # Finished work goes to the manager's Merge queue, unless it is the owner's to review: a
+        # card labeled owner-review, one the worker asked the owner to review, or a merge the
+        # platform could not make (that waits for the owner in Review)
+        owner_review = is_owner_review(card=card) or (
+            report.outcome is not None and report.outcome.review)
+        finished = get_finished_status(status_new=status_new, outcome_name=outcome_name,
+                                       owner_review=owner_review, merge_error=merge_error)
+        if finished == STATUS_MERGE and status_new != STATUS_MERGE:
+            state.add_message(
+                connection=connection, project=project.name,
+                text=(f"{card.title!r} is finished and in Merge: merge it when it is clean and its "
+                      f"tests pass. Its pull requests are at the top of the card."),
+                source_ref=f"merge-ready-run-{report.run_id}")
+        status_new = finished
 
         # Reply where the owner wrote: on the pull request, else (an answer passed on by the
         # manager) in the project's channel
@@ -2123,7 +2158,8 @@ def work_project(
                                project_name=project.name, board=board, card=card_now,
                                status=status_new, pull=pull, speaker=member.name)
         ping = build_outcome_ping(card=card, report=report, pull=pull, merged=merged,
-                                  merge_error=merge_error, cross_pulls=cross_pulls)
+                                  merge_error=merge_error, cross_pulls=cross_pulls,
+                                  to_review=status_new == STATUS_REVIEW)
         if ping is not None:
             state.add_alert(connection=connection, project=project.name, kind=ping[0],
                             text=ping[1], card_item_id=card.item_id)
@@ -2774,6 +2810,22 @@ def test_file() -> None:
                               cross_pulls=[pr(8, "OPEN", site)])
     assert ping is not None and "PR #30" in ping[1] and f"{site}#8" in ping[1]
 
+    # A finished card goes to its manager's Merge queue unless the owner reviews it (owner-review,
+    # the worker's review request) or its merge failed; only a card waiting for the owner is pinged
+    assert get_finished_status(status_new=STATUS_REVIEW, outcome_name=OUTCOME_DONE,
+                               owner_review=False, merge_error=None) == STATUS_MERGE
+    assert get_finished_status(status_new=STATUS_REVIEW, outcome_name=OUTCOME_DONE,
+                               owner_review=True, merge_error=None) == STATUS_REVIEW
+    assert get_finished_status(status_new=STATUS_REVIEW, outcome_name=OUTCOME_DONE,
+                               owner_review=False, merge_error="conflicts") == STATUS_REVIEW
+    assert get_finished_status(status_new=STATUS_DONE, outcome_name=OUTCOME_DONE,
+                               owner_review=False, merge_error=None) == STATUS_DONE
+    assert build_outcome_ping(card=card_16, report=done_16, pull=pr(30, "OPEN"),
+                              cross_pulls=[pr(8, "OPEN", site)], to_review=False) is None
+    ping = build_outcome_ping(card=card_16, report=done_16, pull=pr(30, "OPEN"),
+                              to_review=False, merge_error="conflicts")
+    assert ping is not None and ping[0] == KIND_REVIEW
+
     # A ping is a headline, an action and a link; the full summary stays off it, and goes on the
     # pull request (the description, or a comment on a later run)
     long_summary = "Built the page. " + "Detail line. " * 40
@@ -2988,10 +3040,13 @@ def test_file() -> None:
         daily_cap=10, manager=MemberReview(name="Mgr", agent=AGENT_REVIEW),
         workers=[MemberReview(name="Wk", agent=AGENT_REVIEW)])
 
-    # A board with one card in the given status, whose one pull request is open
+    # A board with one card in the given status, whose one pull request is open, with the labels
+    # the test sets
+    owner_label: dict = {"labels": []}
     def review_board(status: str) -> Board:
         issue = IssueRef(node_id="N", number=5, repo="grace/chess", state="OPEN", pulls=[
-            PullRef(number=9, state="OPEN", url="u9", repo="grace/chess", head_oid="h9")])
+            PullRef(number=9, state="OPEN", url="u9", repo="grace/chess", head_oid="h9")],
+            labels=list(owner_label["labels"]))
         card_review = Card(item_id="I_5", title="Review me", body="", status=status,
                            done_when="x", issue=issue)
         schema = BoardSchema(project_id="P", title="T", status_field_id="F", status_option_ids={})
@@ -3028,7 +3083,12 @@ def test_file() -> None:
             changes = PullStatus(feedback=[], decision="changes", changes_ref="R9")
             assert run(STATUS_REVIEW, changes) == [(STATUS_REVIEW, STATUS_IN_PROGRESS)]
             assert run(STATUS_REVIEW, changes) == []  # handed over once: no second move
+            # A card the manager merges (no owner-review label) was never approved by the owner, so
+            # no approval going does not send it to Review; an owner-review card does go back
+            assert run(STATUS_MERGE, waiting) == []
+            owner_label["labels"] = ["owner-review"]
             assert run(STATUS_MERGE, waiting) == [(STATUS_MERGE, STATUS_REVIEW)]
+            owner_label["labels"] = []
             assert run(STATUS_MERGE, approved) == []  # still approved: stays in Merge
             assert run(STATUS_REVIEW, waiting) == []  # nothing decided: the owner's turn, stays
             assert run(STATUS_MERGE, PullStatus(feedback=[], decision="changes",
