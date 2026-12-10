@@ -35,7 +35,8 @@ from simplesoftwarefactory.settings import load_settings
 from simplesoftwarefactory.registry import find_entry, load_registry
 from simplesoftwarefactory.git_sync import checkout_ref, ensure_clone, ensure_local_exclude
 from simplesoftwarefactory.git_sync import get_default_branch
-from simplesoftwarefactory.checks import CHECKS_DIR_RELATIVE, load_checks, run_check
+from simplesoftwarefactory.checks.core import run_check
+from simplesoftwarefactory.checks.specs import CHECKS_DIR_RELATIVE, load_checks
 
 
 # ------------------------------------

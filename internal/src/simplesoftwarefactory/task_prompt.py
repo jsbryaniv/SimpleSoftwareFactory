@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from typing import List
     from simplesoftwarefactory.board.engines.github_projects.api import Card
     from simplesoftwarefactory.projects import Member, Project
-    from simplesoftwarefactory.checks import CheckSpec
+    from simplesoftwarefactory.checks.specs import CheckSpec
     from simplesoftwarefactory.git_sync import OtherRepo
 
 # Regular imports
@@ -396,7 +396,7 @@ def test_file() -> None:
     assert "Its manager merges it" in prompt_branch and "owner-review" in prompt_branch
 
     # A project with checks is told each one, with its time limit; without, nothing
-    from simplesoftwarefactory.checks import CheckSpec as Spec
+    from simplesoftwarefactory.checks.specs import CheckSpec as Spec
     jekyll = Spec(name="jekyll-build", description="The site through Jekyll", image="ruby:3.1",
                   command="x", timeout_minutes=15)
     prompt_checks = build_task_prompt(project=project, card=card, branch="card/1-x", base="main",

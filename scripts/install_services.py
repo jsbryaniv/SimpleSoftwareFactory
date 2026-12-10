@@ -54,9 +54,9 @@ from simplesoftwarefactory.registry import load_registry
 from simplesoftwarefactory.self_update import SELF_UPDATE_VARIABLE
 from simplesoftwarefactory.agents.engines.qwen_code.core import NETWORK, SEARCH_CONTAINER
 from simplesoftwarefactory.local_model import MODEL_CONTAINER, ModelServer
-from simplesoftwarefactory.checks import CHECKS_NETWORK, PROXY_CONTAINER, PROXY_DIR
-from simplesoftwarefactory.checks import PROXY_DOCKERFILE
-from simplesoftwarefactory.checks import PROXY_IMAGE, write_proxy_config
+from simplesoftwarefactory.checks.engines.docker import CHECKS_NETWORK, PROXY_CONTAINER, PROXY_DIR
+from simplesoftwarefactory.checks.engines.docker import PROXY_DOCKERFILE
+from simplesoftwarefactory.checks.engines.docker import PROXY_IMAGE, write_proxy_config
 
 
 # ------------------------------------

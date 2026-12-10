@@ -10,7 +10,7 @@ one that started it, and a command with a time limit that takes its child proces
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Sequence, Set, Tuple
+    from typing import IO, Any, Callable, Dict, Iterable, Iterator, List, Mapping, Sequence, Set, Tuple
     from pathlib import Path
 
 # Regular imports
@@ -141,6 +141,7 @@ def run_command(
         text_input: str | None = None,
         environment: Mapping[str, str] | None = None,
         timeout_seconds: float | None = None,
+        output: IO[str] | None = None,
     ) -> CommandResult:
     """
     Run a command and collect its output. At the time limit the command and its children are stopped, and what it
@@ -157,6 +158,8 @@ def run_command(
         The environment it runs in. None passes this process's own.
     timeout_seconds
         The time limit. None lets it run for as long as it takes.
+    output
+        An open file that receives everything it writes, as it writes it. None collects its output in the result.
     --- Returns ---
         Its exit code and output, and whether the time limit stopped it.
     """
@@ -166,8 +169,8 @@ def run_command(
         list(command),
         cwd=folder,
         stdin=subprocess.PIPE if text_input is not None else subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=output if output is not None else subprocess.PIPE,
+        stderr=subprocess.STDOUT if output is not None else subprocess.PIPE,
         text=True,
         env=dict(environment) if environment is not None else None,
         **_get_group_options(),

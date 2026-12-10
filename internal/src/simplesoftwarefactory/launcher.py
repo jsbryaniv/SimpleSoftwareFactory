@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from simplesoftwarefactory.projects import Member, Project
     from simplesoftwarefactory.agents.base import AgentRunner, AgentRunResult
     from simplesoftwarefactory.git_sync import OtherRepo
-    from simplesoftwarefactory.checks import CheckResult
+    from simplesoftwarefactory.checks.specs import CheckResult
 
 # Regular imports
 from dataclasses import dataclass
@@ -60,8 +60,9 @@ from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, S
 from simplesoftwarefactory.projects import get_outcome_path
 from simplesoftwarefactory.outcome import Outcome, OutcomeError, read_outcome_file
 from simplesoftwarefactory.git_sync import ensure_local_exclude
-from simplesoftwarefactory.checks import DEFAULT_MAX_CHECKS, CheckWatcher, load_checks
-from simplesoftwarefactory.checks import prepare_exchange, run_check
+from simplesoftwarefactory.checks.core import run_check
+from simplesoftwarefactory.checks.specs import DEFAULT_MAX_CHECKS, load_checks
+from simplesoftwarefactory.checks.exchange import CheckWatcher, prepare_exchange
 
 
 # ------------------------------------
@@ -641,7 +642,7 @@ def test_file() -> None:
     import os
     import time
     import subprocess
-    from simplesoftwarefactory.checks import CheckResult, CheckSpec
+    from simplesoftwarefactory.checks.specs import CheckResult, CheckSpec
     saved = {name: os.environ.pop(name) for name in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
                                                       "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
              if name in os.environ}
