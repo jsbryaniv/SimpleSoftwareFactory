@@ -100,7 +100,8 @@ Each milestone leaves the code it touched in its final style. Check a box when i
 - [x] `utils/function_router.py`, as in the motif.
 - [x] Portable file locks and process control in `utils/`, replacing direct `fcntl` and
       process-group calls.
-- [ ] `types/`: the shared types, moved out of the GitHub board module and the accounts module.
+- [x] `types/cards.py`: card, status, field, pull request and board, shared by every board engine.
+- [ ] `types/`: account and message types (moved when agents and chat get their routers).
 - [x] `state/` split into modules, with a schema version and ordered migrations.
 - [x] `docs/soupcoder/` deleted; the README and contributor notes point at the public guide.
 
@@ -173,6 +174,29 @@ function there runs much past 100 lines.
   separate cards.
 - **No engine before its second user.** A feature with one backend gets no router (the motif's own
   rule); the five above each have two in this plan.
+
+## Progress notes
+
+Where the branch stands, for whoever picks it up next.
+
+- **Board (milestone 2, in progress).** `board/core.py` routes ten operations to `engines/memory.py` and
+  `engines/github_projects/`. The GitHub engine's `core.py` fits the old board code, now `api.py` beside it, to the
+  shared types. The dispatcher, manager, overseer and scripts still import `api.py` directly; they move onto
+  `board/core.py` when they are rewritten in milestone 3, and `api.py` then loses the functions only they used.
+- **A board's engine travels with the board.** `load_board` takes a `BoardSource` (engine name plus the options the
+  engine needs); every later call routes by `board.source.engine`, so callers never pass an engine.
+
+## Decisions to confirm
+
+Choices made along the way that are the owner's to overrule.
+
+1. **Board functions take no `engine` argument.** The motif's public function takes `engine=`; here the engine comes
+   from the board's source, so it is chosen once in the config instead of at each of a hundred call sites.
+2. **One router per board operation,** ten in all, as the motif has it, rather than one router returning a whole
+   engine object.
+3. **Line length is 120 and the lint rules are the guide's,** for new code. Files not yet rewritten are listed as
+   exempt in `internal/pyproject.toml` and leave the list as they are rewritten.
+4. **The type checker is still pyright.** The guide's template uses mypy; switching is a separate, small change.
 
 ## Not in this plan
 

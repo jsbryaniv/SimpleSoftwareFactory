@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import sqlite3
     from typing import Any, Dict, List
-    from simplesoftwarefactory.board import Card
+    from simplesoftwarefactory.board.engines.github_projects.api import Card
     from pathlib import Path
     from simplesoftwarefactory.projects import Member, Project
     from simplesoftwarefactory.agents.base import AgentRunner, AgentRunResult
@@ -418,7 +418,7 @@ def test_file() -> None:
     import json
     import tempfile
     from pathlib import Path
-    from simplesoftwarefactory.board import Card
+    from simplesoftwarefactory.board.engines.github_projects.api import Card
     from simplesoftwarefactory.projects import Member, Project
     from simplesoftwarefactory.agents.base import AgentRunResult
 

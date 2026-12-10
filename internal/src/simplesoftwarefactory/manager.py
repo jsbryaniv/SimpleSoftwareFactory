@@ -77,20 +77,23 @@ from simplesoftwarefactory.pull_requests import open_pull_request
 from simplesoftwarefactory.git_sync import ensure_clone, get_default_branch, get_github_repo
 from simplesoftwarefactory.git_sync import list_changed_files, prepare_branch, start_branch
 from simplesoftwarefactory.git_sync import sync_branch
-from simplesoftwarefactory.board import Board, Card, LABEL_AUTO_MERGE, STATUSES, STATUS_BACKLOG
-from simplesoftwarefactory.board import LABEL_OWNER_REVIEW
-from simplesoftwarefactory.board import STATUS_DONE, STATUS_TODO, add_issue_card, close_card
-from simplesoftwarefactory.board import edit_card, find_card, find_card_by_number, get_open_pull
-from simplesoftwarefactory.board import load_board, set_blocked_by, set_card_position, set_done_when
-from simplesoftwarefactory.board import set_label, set_card_worker, sync_worker_options
-from simplesoftwarefactory.board import wait_for_card, ensure_text_fields, set_text_field
-from simplesoftwarefactory.board import FIELD_REPEAT, FIELD_REPEAT_UNTIL, FIELD_START
-from simplesoftwarefactory.board import SCHEDULE_FIELDS
-from simplesoftwarefactory.board import FIELD_REPOS
-from simplesoftwarefactory.board import FIELD_DUE
-from simplesoftwarefactory.board import LABEL_REVIEW, STATUS_BLOCKED, STATUS_IN_PROGRESS
-from simplesoftwarefactory.board import STATUS_REVIEW, set_top_line
-from simplesoftwarefactory.board import STATUS_MERGE
+from simplesoftwarefactory.board.engines.github_projects.api import Board, Card, LABEL_AUTO_MERGE, STATUSES
+from simplesoftwarefactory.board.engines.github_projects.api import STATUS_BACKLOG
+from simplesoftwarefactory.board.engines.github_projects.api import LABEL_OWNER_REVIEW
+from simplesoftwarefactory.board.engines.github_projects.api import STATUS_DONE, STATUS_TODO, add_issue_card, close_card
+from simplesoftwarefactory.board.engines.github_projects.api import edit_card, find_card, find_card_by_number
+from simplesoftwarefactory.board.engines.github_projects.api import get_open_pull
+from simplesoftwarefactory.board.engines.github_projects.api import load_board, set_blocked_by, set_card_position
+from simplesoftwarefactory.board.engines.github_projects.api import set_done_when
+from simplesoftwarefactory.board.engines.github_projects.api import set_label, set_card_worker, sync_worker_options
+from simplesoftwarefactory.board.engines.github_projects.api import wait_for_card, ensure_text_fields, set_text_field
+from simplesoftwarefactory.board.engines.github_projects.api import FIELD_REPEAT, FIELD_REPEAT_UNTIL, FIELD_START
+from simplesoftwarefactory.board.engines.github_projects.api import SCHEDULE_FIELDS
+from simplesoftwarefactory.board.engines.github_projects.api import FIELD_REPOS
+from simplesoftwarefactory.board.engines.github_projects.api import FIELD_DUE
+from simplesoftwarefactory.board.engines.github_projects.api import LABEL_REVIEW, STATUS_BLOCKED, STATUS_IN_PROGRESS
+from simplesoftwarefactory.board.engines.github_projects.api import STATUS_REVIEW, set_top_line
+from simplesoftwarefactory.board.engines.github_projects.api import STATUS_MERGE
 from simplesoftwarefactory.dispatcher import fetch_commit_author, move_card_and_post
 from simplesoftwarefactory.dispatcher import try_lock_project
 from simplesoftwarefactory.dispatcher import select_manager_card, start_overseer_process
@@ -1308,7 +1311,7 @@ def test_file() -> None:
 
     # Local imports used only by the test
     from pathlib import Path
-    from simplesoftwarefactory.board import BoardSchema, IssueRef, PullRef
+    from simplesoftwarefactory.board.engines.github_projects.api import BoardSchema, IssueRef, PullRef
     from simplesoftwarefactory.projects import AGENT_QWEN_CODE, Member, Project
     from simplesoftwarefactory.registry import ProjectEntry
 

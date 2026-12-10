@@ -69,9 +69,10 @@ from simplesoftwarefactory import usage_limits
 from simplesoftwarefactory.settings import REPO_ROOT
 from simplesoftwarefactory.outcome import OutcomeError
 from simplesoftwarefactory.git_sync import get_github_repo
-from simplesoftwarefactory.board import Board, STATUS_BACKLOG, STATUS_DONE, STATUS_TODO, load_board
-from simplesoftwarefactory.board import get_open_pull
-from simplesoftwarefactory.board import STATUS_MERGE
+from simplesoftwarefactory.board.engines.github_projects.api import Board, STATUS_BACKLOG, STATUS_DONE, STATUS_TODO
+from simplesoftwarefactory.board.engines.github_projects.api import load_board
+from simplesoftwarefactory.board.engines.github_projects.api import get_open_pull
+from simplesoftwarefactory.board.engines.github_projects.api import STATUS_MERGE
 from simplesoftwarefactory.posts import KIND_MANAGER_REPLY, KIND_NEEDS_OWNER, KIND_OVERSEER_REPLY
 from simplesoftwarefactory.posts import KIND_ASKED, get_channel_name
 from simplesoftwarefactory.dispatcher import fetch_commit_author, get_card_member, try_lock_project
@@ -1013,7 +1014,7 @@ def test_file() -> None:
 
     # Local imports used only by the test
     import tempfile
-    from simplesoftwarefactory.board import BoardSchema, Card, IssueRef, PullRef
+    from simplesoftwarefactory.board.engines.github_projects.api import BoardSchema, Card, IssueRef, PullRef
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, Member, Project
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry, Registry
 

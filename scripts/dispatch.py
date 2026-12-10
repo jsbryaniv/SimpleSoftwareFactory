@@ -33,7 +33,7 @@ from simplesoftwarefactory.state.alerts import add_alert, list_alerts
 from simplesoftwarefactory.state.messages import list_pending_messages
 from simplesoftwarefactory.state.runs import count_runs_since
 from simplesoftwarefactory.state.store import open_state
-from simplesoftwarefactory.board import load_board
+from simplesoftwarefactory.board.engines.github_projects.api import load_board
 from simplesoftwarefactory.git_sync import get_github_repo
 from simplesoftwarefactory.settings import load_settings
 from simplesoftwarefactory.registry import find_entry, find_member, load_registry

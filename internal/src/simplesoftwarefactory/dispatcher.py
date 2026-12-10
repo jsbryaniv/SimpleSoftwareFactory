@@ -132,23 +132,25 @@ from simplesoftwarefactory.registry import find_entry, find_member, load_registr
 from simplesoftwarefactory.pull_requests import comment_on_pull, fetch_pull_status
 from simplesoftwarefactory.pull_requests import merge_pull, open_pull_request
 from simplesoftwarefactory.pull_requests import fetch_pull_state
-from simplesoftwarefactory.board import Board, Card, PullRef, edit_card, set_pull_links
-from simplesoftwarefactory.board import set_top_line, get_top_line, PULL_OPEN
-from simplesoftwarefactory.board import get_card_branch, get_open_pull
-from simplesoftwarefactory.board import is_auto_merge, get_cross_branch, close_issue_done
-from simplesoftwarefactory.board import is_owner_review
-from simplesoftwarefactory.board import load_board, move_card, select_next_card
-from simplesoftwarefactory.board import sync_worker_options, ensure_text_fields, set_text_field
-from simplesoftwarefactory.board import sync_status_options
-from simplesoftwarefactory.board import add_issue_card, set_card_worker, set_done_when, set_label
-from simplesoftwarefactory.board import wait_for_card, FIELD_BASE_BRANCH, FIELD_REPEAT
-from simplesoftwarefactory.board import FIELD_REPEAT_UNTIL, FIELD_START, SCHEDULE_FIELDS
-from simplesoftwarefactory.board import STATUS_BACKLOG, STATUS_TODO
-from simplesoftwarefactory.board import build_board_readme, update_board_readme
+from simplesoftwarefactory.board.engines.github_projects.api import Board, Card, PullRef, edit_card, set_pull_links
+from simplesoftwarefactory.board.engines.github_projects.api import set_top_line, get_top_line, PULL_OPEN
+from simplesoftwarefactory.board.engines.github_projects.api import get_card_branch, get_open_pull
+from simplesoftwarefactory.board.engines.github_projects.api import is_auto_merge, get_cross_branch, close_issue_done
+from simplesoftwarefactory.board.engines.github_projects.api import is_owner_review
+from simplesoftwarefactory.board.engines.github_projects.api import load_board, move_card, select_next_card
+from simplesoftwarefactory.board.engines.github_projects.api import sync_worker_options, ensure_text_fields
+from simplesoftwarefactory.board.engines.github_projects.api import set_text_field
+from simplesoftwarefactory.board.engines.github_projects.api import sync_status_options
+from simplesoftwarefactory.board.engines.github_projects.api import add_issue_card, set_card_worker, set_done_when
+from simplesoftwarefactory.board.engines.github_projects.api import set_label
+from simplesoftwarefactory.board.engines.github_projects.api import wait_for_card, FIELD_BASE_BRANCH, FIELD_REPEAT
+from simplesoftwarefactory.board.engines.github_projects.api import FIELD_REPEAT_UNTIL, FIELD_START, SCHEDULE_FIELDS
+from simplesoftwarefactory.board.engines.github_projects.api import STATUS_BACKLOG, STATUS_TODO
+from simplesoftwarefactory.board.engines.github_projects.api import build_board_readme, update_board_readme
 from simplesoftwarefactory.schedule import format_time, get_next_start, parse_time
-from simplesoftwarefactory.board import STATUS_BLOCKED, STATUS_DONE, STATUS_IN_PROGRESS
-from simplesoftwarefactory.board import STATUS_REVIEW, STATUS_MERGE, PULL_MERGED
-from simplesoftwarefactory.board import MERGEABLE_CONFLICTING, MERGEABLE_UNKNOWN
+from simplesoftwarefactory.board.engines.github_projects.api import STATUS_BLOCKED, STATUS_DONE, STATUS_IN_PROGRESS
+from simplesoftwarefactory.board.engines.github_projects.api import STATUS_REVIEW, STATUS_MERGE, PULL_MERGED
+from simplesoftwarefactory.board.engines.github_projects.api import MERGEABLE_CONFLICTING, MERGEABLE_UNKNOWN
 from simplesoftwarefactory.outcome import OUTCOME_BLOCKED, OUTCOME_DONE, OUTCOME_NEEDS_OWNER
 from simplesoftwarefactory.outcome import OUTCOME_PROGRESS, Outcome, cut_headline
 from simplesoftwarefactory.posts import KIND_BLOCKED, KIND_CLOSED, KIND_FAILED, KIND_MOVED
@@ -2520,7 +2522,7 @@ def test_file() -> None:
     """Module-level smoke test. Exercises the pure decisions offline."""
 
     # Local imports used only by the test
-    from simplesoftwarefactory.board import BoardSchema, IssueRef, STATUS_TODO
+    from simplesoftwarefactory.board.engines.github_projects.api import BoardSchema, IssueRef, STATUS_TODO
     from simplesoftwarefactory.registry import DispatcherSettings
     from simplesoftwarefactory.state.messages import PendingMessage
 
@@ -2909,7 +2911,7 @@ def test_file() -> None:
     assert get_done_status(has_own_pull=True, own_merged=False, cross_count=0) == STATUS_REVIEW
 
     # The Review ping lists every pull request; a cross PR's body links the card, no "Closes"
-    from simplesoftwarefactory.board import IssueRef
+    from simplesoftwarefactory.board.engines.github_projects.api import IssueRef
     from simplesoftwarefactory.outcome import Outcome as OutcomeCross
     issue_16 = IssueRef(node_id="N", number=16, repo=own, state="OPEN", open_blockers=[],
                         pulls=[], labels=[])
@@ -3151,7 +3153,7 @@ def test_file() -> None:
     finally:
         os.environ.update(saved_identity)
     # Conflicting pull requests: only the top one's worker is queued, one at a time
-    from simplesoftwarefactory.board import IssueRef, MERGEABLE_CLEAN
+    from simplesoftwarefactory.board.engines.github_projects.api import IssueRef, MERGEABLE_CLEAN
     def review_card(index: int, mergeable: str, head: str = "a") -> Card:
         pull = PullRef(number=30 + index, state="OPEN", url=f"https://x/pull/{30 + index}",
                        mergeable=mergeable, head_oid=f"{head}{index}")

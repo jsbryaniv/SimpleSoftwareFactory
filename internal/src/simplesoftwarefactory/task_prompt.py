@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import List
-    from simplesoftwarefactory.board import Card
+    from simplesoftwarefactory.board.engines.github_projects.api import Card
     from simplesoftwarefactory.projects import Member, Project
     from simplesoftwarefactory.checks import CheckSpec
     from simplesoftwarefactory.git_sync import OtherRepo
@@ -25,7 +25,7 @@ from pathlib import Path
 
 # Local imports
 from simplesoftwarefactory.outcome import OUTCOME_EXAMPLE
-from simplesoftwarefactory.board import get_card_slug
+from simplesoftwarefactory.board.engines.github_projects.api import get_card_slug
 from simplesoftwarefactory.projects import CHARTER_RELATIVE, OUTCOME_RELATIVE, PROGRESS_DIR_RELATIVE
 
 
@@ -355,7 +355,7 @@ def test_file() -> None:
 
     # Local imports used only by the test
     from pathlib import Path
-    from simplesoftwarefactory.board import Card
+    from simplesoftwarefactory.board.engines.github_projects.api import Card
     from simplesoftwarefactory.projects import AGENT_QWEN_CODE, Member, Project
     from simplesoftwarefactory.git_sync import OtherRepo
 

@@ -33,8 +33,8 @@ from simplesoftwarefactory.state.messages import add_message, list_pending_messa
 from simplesoftwarefactory.state.runs import OUTCOME_CONTEXT_FULL, OUTCOME_FAILED, OUTCOME_LIMITED, OUTCOME_TIMED_OUT
 from simplesoftwarefactory.state.runs import RunFinish, finish_run, start_run
 from simplesoftwarefactory.state.store import open_state
-from simplesoftwarefactory.board import Board, BoardSchema, Card, IssueRef, PullRef
-from simplesoftwarefactory.board import STATUS_BLOCKED, STATUS_IN_PROGRESS, STATUS_TODO
+from simplesoftwarefactory.board.engines.github_projects.api import Board, BoardSchema, Card, IssueRef, PullRef
+from simplesoftwarefactory.board.engines.github_projects.api import STATUS_BLOCKED, STATUS_IN_PROGRESS, STATUS_TODO
 from simplesoftwarefactory.git_sync import CommitAuthor, PrepareResult, SyncResult
 from simplesoftwarefactory.launcher import RunReport
 from simplesoftwarefactory.outcome import FollowUp, Outcome

@@ -30,7 +30,7 @@ from dataclasses import dataclass
 
 # Local imports
 from simplesoftwarefactory.settings import REPO_ROOT
-from simplesoftwarefactory.board import PULL_MERGED, PULL_OPEN, PullRef
+from simplesoftwarefactory.board.engines.github_projects.api import PULL_MERGED, PULL_OPEN, PullRef
 from simplesoftwarefactory.github_api import GitHubApiError, run_graphql, run_rest
 
 

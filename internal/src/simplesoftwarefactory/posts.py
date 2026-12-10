@@ -30,15 +30,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Dict, List
-    from simplesoftwarefactory.board import Board
+    from simplesoftwarefactory.board.engines.github_projects.api import Board
     from simplesoftwarefactory.state.runs import RunRecord
 
 # Regular imports
 import re
 
 # Local imports
-from simplesoftwarefactory.board import STATUS_BACKLOG, STATUS_BLOCKED, STATUS_IN_PROGRESS
-from simplesoftwarefactory.board import STATUS_REVIEW, STATUS_TODO
+from simplesoftwarefactory.board.engines.github_projects.api import STATUS_BACKLOG, STATUS_BLOCKED, STATUS_IN_PROGRESS
+from simplesoftwarefactory.board.engines.github_projects.api import STATUS_REVIEW, STATUS_TODO
 
 
 # ------------------------------------
@@ -286,7 +286,7 @@ def test_file() -> None:
 
     # Local imports used only by the test
     from simplesoftwarefactory.state.runs import RunRecord
-    from simplesoftwarefactory.board import Board, BoardSchema, Card, STATUS_DONE
+    from simplesoftwarefactory.board.engines.github_projects.api import Board, BoardSchema, Card, STATUS_DONE
 
     # Channel names are lowercase and dashed
     assert get_channel_name(project_name="Animal Facts") == "animal-facts"

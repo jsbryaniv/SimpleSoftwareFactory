@@ -75,7 +75,8 @@ from simplesoftwarefactory.launcher import reset_session
 from simplesoftwarefactory.registry import Registry, find_entry, find_member, load_registry
 from simplesoftwarefactory.dispatcher import start_manager_process, start_worker_process
 from simplesoftwarefactory.posts import KIND_RELAYED
-from simplesoftwarefactory.board import STATUSES, find_card_by_number, get_open_pull, load_board
+from simplesoftwarefactory.board.engines.github_projects.api import STATUSES, find_card_by_number, get_open_pull
+from simplesoftwarefactory.board.engines.github_projects.api import load_board
 from simplesoftwarefactory.manager import _format_digest_card, apply_actions, get_team_roles
 from simplesoftwarefactory.manager import ROLE_MANAGER, ROLE_VARIABLE, validate_action
 from simplesoftwarefactory.overseer import NO_ASK_VARIABLE, TOP_AGENT_VARIABLE

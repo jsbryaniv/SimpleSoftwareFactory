@@ -36,7 +36,7 @@ from simplesoftwarefactory.settings import CONFIG_DIR, CONFIG_VARIABLE, ENV_DISC
 from simplesoftwarefactory.settings import ENV_PATH, PLATFORM_PATH, PROJECTS_PATH, load_settings
 from simplesoftwarefactory.registry import load_registry
 from simplesoftwarefactory.projects import AGENT_QWEN_CODE
-from simplesoftwarefactory.board import load_board
+from simplesoftwarefactory.board.engines.github_projects.api import load_board
 from simplesoftwarefactory.git_sync import get_github_repo
 from simplesoftwarefactory.repo_access import get_bot_permission
 
