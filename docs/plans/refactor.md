@@ -90,8 +90,8 @@ Each milestone leaves the code it touched in its final style. Check a box when i
 
 ### 0. Safety net
 
-- [ ] Tests that pin down what the dispatch cycle and the review sync do today.
-- [ ] Every module's test passes on Linux and macOS.
+- [x] Tests that pin down what the dispatch cycle and the review sync do today.
+- [x] Every module's test passes on Linux and macOS.
 
 **Done when** the tests pass on the current code and would fail on a change in behavior.
 

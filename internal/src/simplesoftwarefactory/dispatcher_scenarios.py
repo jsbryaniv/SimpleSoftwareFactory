@@ -3,7 +3,7 @@
 Dispatcher Scenarios
 
 Pins down what one worker run does today, from picking a card to moving it, so the refactor can be
-checked against it. Each scenario runs `work_project` on a one-card board with GitHub, git and the
+checked against it. Each scenario runs `work_project` or `check_reviews` on a one-card board with GitHub, git and the
 agent replaced by stand-ins, then records what the run did: its log line, the card's moves, the
 posts it stored, and what it asked of GitHub.
 
@@ -33,6 +33,7 @@ from simplesoftwarefactory.git_sync import CommitAuthor, PrepareResult, SyncResu
 from simplesoftwarefactory.launcher import RunReport
 from simplesoftwarefactory.outcome import FollowUp, Outcome
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, Member, Project
+from simplesoftwarefactory.pull_requests import Feedback, PullStatus
 from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry
 from simplesoftwarefactory.settings import Settings
 
@@ -129,6 +130,8 @@ class Record:
         The kind of each post the run stored, in order.
     manager_messages
         How many messages the run queued for the project's manager.
+    worker_messages
+        How many messages a review pass queued for the card's worker.
     manager_starts
         How many times the run started the manager.
     pulls_opened
@@ -147,6 +150,7 @@ class Record:
     moves            : List[str] = field(default_factory=list)
     posts            : List[str] = field(default_factory=list)
     manager_messages : int = 0
+    worker_messages  : int = 0
     manager_starts   : int = 0
     pulls_opened     : int = 0
     pulls_merged     : int = 0
@@ -345,6 +349,72 @@ def run_scenario(scenario: Scenario) -> Record:
     return record
 
 
+# Run one review pass on a card with one pull request and record what it did
+def run_review(status: str, pull_state: str, *, feedback: List[str] | None = None) -> Record:
+    """
+    Run `check_reviews` once on a one-card board whose card has one pull request.
+
+    --- Arguments ---
+    status
+        The card's status before the pass.
+    pull_state
+        The pull request's state: "OPEN", "MERGED" or "CLOSED".
+    feedback
+        Comments the owner left on the pull request.
+    --- Returns ---
+        What the pass did; `line` joins its log lines.
+    """
+
+    # Set up the project and a board whose card has the pull request
+    record   = Record()
+    settings = Settings(github_token="t", board_owner="grace")
+    project  = Project(name=PROJECT_NAME, folder=Path("/tmp/chess"), board_number=1, owner="Grace")
+    entry    = ProjectEntry(project=project, active=True, daily_cap=10,
+                            manager=Member(name="Mgr", agent=AGENT_CLAUDE_CODE),
+                            workers=[Member(name="Wk", agent=AGENT_CLAUDE_CODE)])
+    board    = _build_board(scenario=Scenario(status=status))
+    card     = board.cards[0]
+    assert card.issue is not None
+    card.issue.pulls.append(PullRef(number=9, state=pull_state, url="https://example.test/pull/9",
+                                    repo=PROJECT_REPO, head_oid="h9"))
+    items    = [Feedback(ref=f"comment-{index}", author="grace", text=text)
+                for index, text in enumerate(feedback or [])]
+
+    # Stand in for GitHub: record each request
+    def move_card(settings: Settings, board: Board, card: Card, status: str) -> None:
+        record.moves.append(status)
+
+    def start_manager_process(project_name: str) -> None:
+        record.manager_starts += 1
+
+    with tempfile.TemporaryDirectory() as folder_text:
+        connection = state.open_state(db_path=Path(folder_text) / "state.db")
+
+        # Run the pass
+        replacements = {
+            "link_board_cards"      : lambda **options: [],
+            "queue_conflict_fix"    : lambda **options: [],
+            "fetch_pull_status"     : lambda **options: PullStatus(feedback=items, decision=None),
+            "move_card"             : move_card,
+            "start_manager_process" : start_manager_process,
+        }
+        with _replace_in_dispatcher(replacements=replacements):
+            lines = dispatcher.check_reviews(settings=settings, connection=connection, entry=entry, board=board,
+                                             bot_login="bot")
+        record.line = "\n".join(lines)
+
+        # Collect what the pass stored
+        posts = connection.execute("SELECT kind FROM alerts ORDER BY id").fetchall()
+        record.posts = [post["kind"] for post in posts]
+        messages = state.list_pending_messages(connection=connection, project=PROJECT_NAME)
+        record.manager_messages = len([message for message in messages if message.card_item_id is None])
+        record.worker_messages  = len([message for message in messages if message.card_item_id is not None])
+        connection.close()
+
+    # Return output
+    return record
+
+
 # ------------------------------------
 # --- Test
 # ------------------------------------
@@ -450,6 +520,25 @@ def test_file() -> None:
     ]:
         record = check(scenario, moves=[], posts=[], line=line)
         assert not record.is_agent_run
+
+    # A merged pull request finishes its card, whatever column it waited in
+    for status in ["Review", "Merge", "In Progress"]:
+        record = run_review(status=status, pull_state="MERGED")
+        assert (record.moves, record.posts) == (["Done"], ["moved"]), record
+        assert "merged -> Done" in record.line
+
+    # A pull request closed unmerged blocks a waiting card, tells the owner and wakes the manager
+    for status in ["Review", "Merge"]:
+        record = run_review(status=status, pull_state="CLOSED")
+        assert (record.moves, record.posts) == (["Blocked"], ["moved", "pull_closed"]), record
+        assert (record.manager_messages, record.manager_starts) == (1, 1)
+    record = run_review(status="In Progress", pull_state="CLOSED")
+    assert (record.moves, record.posts) == ([], [])
+
+    # The owner's comments on an open pull request are queued for the worker; the card stays
+    record = run_review(status="Review", pull_state="OPEN", feedback=["Rename it.", "Add a test."])
+    assert (record.moves, record.worker_messages) == ([], 2)
+    assert "2 new comment(s)" in record.line
 
     # Done
     print(f"All tests passed for {__file__}")
