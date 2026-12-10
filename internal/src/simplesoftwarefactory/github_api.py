@@ -17,7 +17,7 @@ pull requests.
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from typing import Any, Dict
+    from typing import Any, Dict, List
 
 # Regular imports
 import requests
@@ -51,22 +51,13 @@ class GitHubApiError(RuntimeError):
 # Pull the data out of a GraphQL response, raising on reported errors
 def extract_graphql_data(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Return the "data" part of a GraphQL response, or raise if GitHub reported errors.
+    Return the "data" part of a GraphQL response, or raise on errors.
 
-    Parameters
-    ----------
-    payload : Dict[str, Any]
-        Decoded JSON body of a GraphQL response. Untyped because it is raw API output.
-
-    Returns
-    -------
-    Dict[str, Any]
+    --- Arguments ---
+    payload
+        Decoded JSON body of a GraphQL response.
+    --- Returns ---
         The response's "data" object.
-
-    Raises
-    ------
-    GitHubApiError
-        If the response contains an "errors" field or has no data.
     """
 
     # Raise on reported errors
@@ -88,24 +79,15 @@ def run_graphql(query: str, variables: Dict[str, Any], token: str) -> Dict[str, 
     """
     Send a GraphQL query or mutation to GitHub and return its data.
 
-    Parameters
-    ----------
-    query : str
+    --- Arguments ---
+    query
         GraphQL query or mutation text.
-    variables : Dict[str, Any]
-        Values for the query's variables. Untyped because GraphQL variables vary per query.
-    token : str
+    variables
+        Values for the query's variables.
+    token
         GitHub token used to authenticate.
-
-    Returns
-    -------
-    Dict[str, Any]
+    --- Returns ---
         The response's "data" object.
-
-    Raises
-    ------
-    GitHubApiError
-        If the HTTP request fails or GitHub reports errors.
     """
 
     # Send request
@@ -129,35 +111,26 @@ def run_graphql(query: str, variables: Dict[str, Any], token: str) -> Dict[str, 
 
 # Send one REST request to GitHub
 def run_rest(
-    method: str,
-    path: str,
-    token: str,
-    *,
-    body: Dict[str, Any] | None = None,
-) -> Any:
+        method: str,
+        path: str,
+        token: str,
+        *,
+        body: Dict[str, Any] | None = None,
+    ) -> Any:  # raw API output; shape varies per endpoint
     """
     Send a REST request to GitHub and return its decoded JSON.
 
-    Parameters
-    ----------
-    method : str
+    --- Arguments ---
+    method
         HTTP method, such as "GET" or "POST".
-    path : str
+    path
         Path after the API root, such as "/repos/owner/name/pulls".
-    token : str
+    token
         GitHub token used to authenticate.
-    body : Dict[str, Any] | None
-        JSON body to send, if any. Untyped because request bodies vary per endpoint.
-
-    Returns
-    -------
-    Any
-        The decoded JSON response, or None for an empty one. Untyped because it is raw API output.
-
-    Raises
-    ------
-    GitHubApiError
-        If GitHub answers with an HTTP error.
+    body
+        JSON body to send, if any.
+    --- Returns ---
+        The decoded JSON response, or None for an empty one.
     """
 
     # Send request
@@ -172,7 +145,7 @@ def run_rest(
     # Raise on HTTP failure
     if response.status_code >= 400:
         raise GitHubApiError(
-            f"GitHub returned HTTP {response.status_code} for {method} {path}: {response.text}"
+            f"GitHub returned HTTP {response.status_code} for {method} {path}: {response.text}",
         )
 
     # Return output
