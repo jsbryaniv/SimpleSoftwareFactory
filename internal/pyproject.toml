@@ -25,6 +25,10 @@ dev = [
 voice = [
     "faster-whisper>=1.1",
     "piper-tts>=1.2",
+    # faster-whisper 1.2.1 opens audio with av.open(..., metadata_errors=...), an argument PyAV 19
+    # removed, so every transcription failed with a TypeError. PyAV 17 and 18 both decode fine
+    # (checked on ByteBronco). Lift this when faster-whisper stops passing that argument.
+    "av<19",
 ]
 
 [build-system]

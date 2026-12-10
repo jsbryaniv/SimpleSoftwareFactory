@@ -120,7 +120,7 @@ from simplesoftwarefactory.accounts import Account, parse_accounts, resolve_acco
 
 # What each config file may hold
 PLATFORM_KEYS = ("owner", "overseer", "secretary", "shared_workers", "github", "dispatcher",
-                 "defaults", "model_server", "accounts")
+                 "defaults", "model_server", "voice", "accounts")
 PROJECTS_KEYS = ("projects",)
 
 # A team's defaults: Claude manages; workers run on [defaults] worker_agent, else Claude Code
@@ -710,6 +710,14 @@ def test_file() -> None:
     platform_only = {key: value for key, value in document.items() if key != "projects"}
     assert merge_config(platform=platform_only, projects={"projects": document["projects"]}
                         ) == document
+
+    # A real platform.toml with a [voice] table is read through merge_config, as load_registry
+    # reads it, and into the registry (a bug here made every such platform.toml unreadable)
+    voice_platform = {**platform_only, **tomllib.loads(
+        '[voice]\nport = 8191\nwhisper_model = "small"\n')}
+    merged_voice = merge_config(platform=voice_platform,
+                                projects={"projects": document["projects"]})
+    assert parse_registry(document=merged_voice).voice.port == 8191
 
     # A named team, with a worker defined in a file whose instructions sit beside it
     import tempfile
