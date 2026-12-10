@@ -38,7 +38,7 @@ the dispatcher logs and lists in the pull request.
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from typing import Any, Dict, List
+    from typing import Any, Dict, List, Tuple
 
 # Regular imports
 import re
@@ -52,20 +52,19 @@ from dataclasses import dataclass, field
 # ------------------------------------
 
 # Outcome names
-OUTCOME_DONE       = "done"
-OUTCOME_PROGRESS   = "progress"
-OUTCOME_BLOCKED    = "blocked"
+OUTCOME_DONE        = "done"
+OUTCOME_PROGRESS    = "progress"
+OUTCOME_BLOCKED     = "blocked"
 OUTCOME_NEEDS_OWNER = "needs_owner"
 OUTCOMES = (OUTCOME_DONE, OUTCOME_PROGRESS, OUTCOME_BLOCKED, OUTCOME_NEEDS_OWNER)
 
-# The longest title a follow-up written as a plain string keeps; the rest becomes its why
+# Longest title a plain-string follow-up keeps; the rest is its why
 FOLLOW_UP_TITLE_CHARS = 80
 
 # How much of a malformed value a warning quotes
 WARNING_QUOTE_CHARS = 80
 
-# The longest headline kept: one sentence for the owner's pings. A missing one is made from the
-# summary
+# The longest headline kept: one sentence for the owner's pings
 HEADLINE_CHARS = 150
 
 # Example shown to agents, kept here so it always matches the parser
@@ -89,56 +88,52 @@ class OutcomeError(ValueError):
 
 
 # One piece of out-of-scope work reported by a run
-@dataclass(frozen=True)
+@dataclass(kw_only=True, frozen=True)
 class FollowUp:
     """
     Out-of-scope work worth doing later.
 
-    Attributes
-    ----------
-    title : str
+    --- Attributes ---
+    title
         Short title for the Backlog card.
-    why : str
+    why
         Why it is worth doing, and why not now.
     """
 
-    title : str
-    why   : str
+    title: str
+    why: str
 
 
 # How one run ended
-@dataclass(frozen=True)
+@dataclass(kw_only=True, frozen=True)
 class Outcome:
     """
     How one run ended, as reported by the agent.
 
-    Attributes
-    ----------
-    outcome : str
+    --- Attributes ---
+    outcome
         One of OUTCOMES.
-    summary : str
+    summary
         One line on what the run did, or why it is blocked.
-    question : str | None
-        The question for the owner. Required when outcome is needs_owner.
-    follow_ups : List[FollowUp]
+    question
+        The question for the owner, required when outcome is needs_owner.
+    follow_ups
         Out-of-scope work worth doing later.
-    review : bool
-        True if the agent asks the owner to review this work even though the card is merged
-        automatically.
-    headline : str
-        One sentence for the owner's pings, at most HEADLINE_CHARS. Made from the summary's first
-        sentence when the agent gives none.
-    warnings : List[str]
-        What was fixed up or dropped in the optional fields, for the logs and the pull request.
+    review
+        True if the agent asks for review of automatically merged work.
+    headline
+        One sentence for the owner's pings; made from the summary if absent.
+    warnings
+        What was fixed up or dropped in the optional fields.
     """
 
-    outcome    : str
-    summary    : str
-    question   : str | None
-    follow_ups : List[FollowUp]
-    review     : bool = False
-    headline   : str = ""
-    warnings   : List[str] = field(default_factory=list)
+    outcome: str
+    summary: str
+    question: str | None
+    follow_ups: List[FollowUp]
+    review: bool = False
+    headline: str = ""
+    warnings: List[str] = field(default_factory=list)
 
 
 # ------------------------------------
@@ -148,97 +143,125 @@ class Outcome:
 # Cut text to one line of at most HEADLINE_CHARS
 def cut_headline(text: str) -> str:
     """Return the text as one line, cut with an ellipsis to HEADLINE_CHARS."""
+
+    # Join the text into one line
     line = " ".join(text.split())
-    if len(line) <= HEADLINE_CHARS:
-        return line
-    return line[:HEADLINE_CHARS - 1].rstrip() + "…"
+
+    # Cut with an ellipsis when longer than the limit
+    if len(line) > HEADLINE_CHARS:
+        line = line[:HEADLINE_CHARS - 1].rstrip() + "…"
+
+    # Return output
+    return line
 
 
 # Make a headline from a summary: its first sentence
 def headline_from_summary(summary: str) -> str:
-    """Return the summary's first sentence (its first line if it has no full stop), cut to
-    HEADLINE_CHARS."""
+    """Return the summary's first sentence, cut to HEADLINE_CHARS."""
+
+    # Take the first line; a blank summary has none
     first_line = summary.strip().splitlines()[0] if summary.strip() != "" else ""
+
+    # Take the line's first sentence
     first_sentence = re.split(r"(?<=[.!?])\s", first_line, maxsplit=1)[0]
-    return cut_headline(first_sentence)
+
+    # Return output
+    return cut_headline(text=first_sentence)
 
 
 # Quote a value briefly in a warning
 def _quote(value: Any) -> str:
     """Return the value's repr, cut to WARNING_QUOTE_CHARS."""
+
+    # Cut the repr when it is longer than the limit
     text = repr(value)
-    return text if len(text) <= WARNING_QUOTE_CHARS else text[:WARNING_QUOTE_CHARS - 1] + "…"
+    text = text if len(text) <= WARNING_QUOTE_CHARS else text[:WARNING_QUOTE_CHARS - 1] + "…"
+
+    # Return output
+    return text
 
 
 # Split text into a short title and the rest
-def _split_title(text: str) -> tuple[str, str]:
-    """Return a title (the first line, cut at a word to FOLLOW_UP_TITLE_CHARS) and the rest."""
+def _split_title(text: str) -> Tuple[str, str]:
+    """
+    Return a short title and the rest of the text.
+
+    --- Returns ---
+        The title (the first line, cut at a word) and the rest.
+    """
+
+    # Split the first line from the rest
     first, _, rest = text.strip().partition("\n")
     first = first.strip()
-    rest = rest.strip()
+    rest  = rest.strip()
+
+    # Cut a long title at a word, moving the overflow into the rest
     if len(first) > FOLLOW_UP_TITLE_CHARS:
         cut = first.rfind(" ", 0, FOLLOW_UP_TITLE_CHARS)
         cut = cut if cut > 0 else FOLLOW_UP_TITLE_CHARS
         rest = (first[cut:].strip() + ("\n" + rest if rest else "")).strip()
         first = first[:cut].strip()
+
+    # Return output
     return first, rest
 
 
 # Turn whatever an agent wrote as follow-ups into FollowUps
-def coerce_follow_ups(raw: Any) -> tuple[List[FollowUp], List[str]]:
+def coerce_follow_ups(raw: Any) -> Tuple[List[FollowUp], List[str]]:
     """
-    Return the follow-ups that can be salvaged, and a warning for each one fixed up or dropped.
+    Return the follow-ups that can be salvaged, with a warning for each fix or drop.
 
-    Parameters
-    ----------
-    raw : Any
+    --- Arguments ---
+    raw
         The payload's "follow_ups": normally a list of {"title", "why"} objects.
-
-    Returns
-    -------
-    tuple[List[FollowUp], List[str]]
-        The follow-ups, and the warnings.
+    --- Returns ---
+        The follow-ups, and a warning for each one fixed up or dropped.
     """
 
-    # A list, or something to wrap in one
-    warnings: List[str] = []
+    # Nothing given means no follow-ups
     if raw is None:
         return [], []
+
+    # A single string or object is read as one follow-up
+    warnings: List[str] = []
     if isinstance(raw, (str, dict)):
-        warnings.append(f"'follow_ups' was not a list; read it as one item: {_quote(raw)}")
+        warnings.append(f"'follow_ups' was not a list; read it as one item: {_quote(value=raw)}")
         raw = [raw]
-    if not isinstance(raw, list):
-        warnings.append(f"'follow_ups' was not a list, so it was ignored: {_quote(raw)}")
-        return [], warnings
 
     # Each item: a proper object, a plain string, half an object, or nothing usable
     follow_ups: List[FollowUp] = []
-    for number, item in enumerate(raw, start=1):
-        label = f"follow-up {number}"
-        if isinstance(item, str):
-            title, why = _split_title(text=item)
-            if title == "":
-                warnings.append(f"{label} was an empty string, so it was dropped")
+    if isinstance(raw, list):
+        for number, item in enumerate(raw, start=1):
+            label = f"follow-up {number}"
+            if isinstance(item, str):
+                title, why = _split_title(text=item)
+                if title == "":
+                    warnings.append(f"{label} was an empty string, so it was dropped")
+                    continue
+                follow_ups.append(FollowUp(title=title, why=why))
+                warnings.append(f"{label} was a plain string; kept as the title {title!r}")
                 continue
-            follow_ups.append(FollowUp(title=title, why=why))
-            warnings.append(f"{label} was a plain string; kept as the title {title!r}")
-            continue
-        if isinstance(item, dict):
-            title_raw = item.get("title")
-            why_raw = item.get("why")
-            title = str(title_raw).strip() if title_raw is not None else ""
-            why = str(why_raw).strip() if why_raw is not None else ""
-            if title == "" and why == "":
-                warnings.append(f"{label} had no title or why, so it was dropped: {_quote(item)}")
+            if isinstance(item, dict):
+                title_raw = item.get("title")
+                why_raw   = item.get("why")
+                title     = str(title_raw).strip() if title_raw is not None else ""
+                why       = str(why_raw).strip() if why_raw is not None else ""
+                if title == "" and why == "":
+                    warnings.append(
+                        f"{label} had no title or why, so it was dropped: {_quote(value=item)}")
+                    continue
+                if title == "":
+                    title, _ = _split_title(text=why)
+                    warnings.append(f"{label} had no title; took {title!r} from its why")
+                elif why == "" and ("why" not in item or why_raw is None):
+                    warnings.append(f"{label} ({title!r}) had no why")
+                follow_ups.append(FollowUp(title=title, why=why))
                 continue
-            if title == "":
-                title, _ = _split_title(text=why)
-                warnings.append(f"{label} had no title; took {title!r} from its why")
-            elif why == "" and ("why" not in item or why_raw is None):
-                warnings.append(f"{label} ({title!r}) had no why")
-            follow_ups.append(FollowUp(title=title, why=why))
-            continue
-        warnings.append(f"{label} was not an object or text, so it was dropped: {_quote(item)}")
+            warnings.append(
+                f"{label} was not an object or text, so it was dropped: {_quote(value=item)}")
+    else:
+        # Whatever is left that isn't a list is dropped
+        warnings.append(f"'follow_ups' was not a list, so it was ignored: {_quote(value=raw)}")
 
     # Return output
     return follow_ups, warnings
@@ -247,24 +270,15 @@ def coerce_follow_ups(raw: Any) -> tuple[List[FollowUp], List[str]]:
 # Validate a decoded outcome payload
 def parse_outcome(payload: Dict[str, Any]) -> Outcome:
     """
-    Turn a decoded outcome file into an Outcome: strict for the required fields, lenient for
-    the optional ones (fixes are listed in Outcome.warnings).
+    Turn a decoded outcome file into an Outcome, strict on the required fields.
 
-    Parameters
-    ----------
-    payload : Dict[str, Any]
-        The decoded JSON. Untyped because it comes from the agent.
+    The optional fields are lenient: every fix is listed in Outcome.warnings.
 
-    Returns
-    -------
-    Outcome
+    --- Arguments ---
+    payload
+        The decoded JSON, untyped because it comes from the agent.
+    --- Returns ---
         The validated outcome.
-
-    Raises
-    ------
-    OutcomeError
-        If "outcome" is unknown, "summary" is missing or empty, or a needs_owner has no valid
-        "question".
     """
 
     # Check outcome name
@@ -290,7 +304,8 @@ def parse_outcome(payload: Dict[str, Any]) -> Outcome:
         if not isinstance(question, str):
             raise OutcomeError("'question' must be a non-empty string")
     elif question is not None and not isinstance(question, str):
-        warnings.append(f"'question' was not a question, so it was ignored: {_quote(question)}")
+        warnings.append(
+            f"'question' was not a question, so it was ignored: {_quote(value=question)}")
         question = None
 
     # Follow-ups (missing means none): salvaged, never fatal
@@ -300,19 +315,20 @@ def parse_outcome(payload: Dict[str, Any]) -> Outcome:
     # The review request (missing means no): anything but true counts as false
     review = payload["review"] if "review" in payload else False
     if not isinstance(review, bool):
-        warnings.append(f"'review' was not true or false, so it counts as false: {_quote(review)}")
+        warnings.append(
+            f"'review' was not true or false, so it counts as false: {_quote(value=review)}")
         review = False
 
     # The headline (missing means made from the summary): lenient, like the other optional fields
     headline_raw = payload["headline"] if "headline" in payload else None
     headline = ""
     if isinstance(headline_raw, str) and headline_raw.strip() != "":
-        headline = cut_headline(headline_raw)
+        headline = cut_headline(text=headline_raw)
         if len(" ".join(headline_raw.split())) > HEADLINE_CHARS:
             warnings.append(
                 f"'headline' was longer than {HEADLINE_CHARS} characters, so it was cut")
     elif headline_raw is not None:
-        warnings.append(f"'headline' was not text, so it was ignored: {_quote(headline_raw)}")
+        warnings.append(f"'headline' was not text, so it was ignored: {_quote(value=headline_raw)}")
     if headline == "":
         headline = headline_from_summary(summary=summary)
 
@@ -336,20 +352,11 @@ def read_outcome_file(path: Path) -> Outcome:
     """
     Read the outcome file an agent wrote at the end of a run.
 
-    Parameters
-    ----------
-    path : Path
+    --- Arguments ---
+    path
         Location of the outcome file.
-
-    Returns
-    -------
-    Outcome
+    --- Returns ---
         The validated outcome.
-
-    Raises
-    ------
-    OutcomeError
-        If the file is missing, is not valid JSON, or breaks the format.
     """
 
     # Check existence
@@ -405,9 +412,11 @@ def test_file() -> None:
     }
     outcome_119 = parse_outcome(payload=run_119)
     assert outcome_119.outcome == OUTCOME_DONE
-    assert outcome_119.follow_ups == [FollowUp(
+    follow_up = FollowUp(
         title="Link the Merge tool from the root index page (out of scope for this card)",
-        why="")]
+        why="",
+    )
+    assert outcome_119.follow_ups == [follow_up]
     assert outcome_119.warnings == [
         "follow-up 1 was a plain string; kept as the title 'Link the Merge tool from the root "
         "index page (out of scope for this card)'"]
@@ -422,15 +431,19 @@ def test_file() -> None:
     assert "freezes" in long_follow_up.why
 
     # Half an object is filled in; nothing usable is dropped; the run still succeeds
-    messy = {"outcome": "progress", "summary": "x", "follow_ups": [
-        {"title": "Only a title"},
-        {"why": "Only a why, on one line"},
-        {"title": "Both", "why": "Fine"},
-        {"note": "neither"},
-        42,
-        "   ",
-        None,
-    ]}
+    messy = {
+        "outcome": "progress",
+        "summary": "x",
+        "follow_ups": [
+            {"title": "Only a title"},
+            {"why": "Only a why, on one line"},
+            {"title": "Both", "why": "Fine"},
+            {"note": "neither"},
+            42,
+            "   ",
+            None,
+        ],
+    }
     outcome_messy = parse_outcome(payload=messy)
     assert outcome_messy.follow_ups == [
         FollowUp(title="Only a title", why=""),
@@ -441,20 +454,29 @@ def test_file() -> None:
     assert any("follow-up 5 was not an object or text" in w for w in outcome_messy.warnings)
 
     # A follow_ups that isn't a list is wrapped, or ignored
-    wrapped = parse_outcome(payload={"outcome": "done", "summary": "x",
-                                     "follow_ups": "Write the README"})
+    wrapped = parse_outcome(payload={
+        "outcome": "done",
+        "summary": "x",
+        "follow_ups": "Write the README",
+    })
     assert wrapped.follow_ups == [FollowUp(title="Write the README", why="")]
     ignored = parse_outcome(payload={"outcome": "done", "summary": "x", "follow_ups": 7})
     assert ignored.follow_ups == [] and "was ignored" in ignored.warnings[0]
-    assert parse_outcome(payload={"outcome": "done", "summary": "x",
-                                  "follow_ups": None}).warnings == []
+    assert parse_outcome(payload={
+        "outcome": "done",
+        "summary": "x",
+        "follow_ups": None,
+    }).warnings == []
 
     # A malformed question is ignored unless the outcome needs one (an empty one means none,
     # with no warning)
     outcome_q = parse_outcome(payload={"outcome": "done", "summary": "x", "question": 3})
     assert outcome_q.question is None and len(outcome_q.warnings) == 1
-    assert parse_outcome(payload={"outcome": "done", "summary": "x",
-                                  "question": ""}).warnings == []
+    assert parse_outcome(payload={
+        "outcome": "done",
+        "summary": "x",
+        "question": "",
+    }).warnings == []
     try:
         parse_outcome(payload={"outcome": "needs_owner", "summary": "x", "question": "  "})
         raise AssertionError("Expected needs_owner with an empty question to raise")
@@ -462,8 +484,10 @@ def test_file() -> None:
         pass
 
     # The required fields stay strict
-    for payload_bad in ({"outcome": "done"}, {"outcome": "done", "summary": "   "},
-                        {"outcome": "done", "summary": 3}):
+    for payload_bad in (
+            {"outcome": "done"},
+            {"outcome": "done", "summary": "   "},
+            {"outcome": "done", "summary": 3}):
         try:
             parse_outcome(payload=payload_bad)
             raise AssertionError(f"Expected {payload_bad!r} to raise")
@@ -476,8 +500,11 @@ def test_file() -> None:
 
     # A headline is kept as given; a missing one is the summary's first sentence; a long one
     # is cut with a warning; one that isn't text is ignored with a warning
-    given = parse_outcome(payload={"outcome": "done", "summary": "Long work. More detail.",
-                                   "headline": "  Shipped the\nnew   page.  "})
+    given = parse_outcome(payload={
+        "outcome": "done",
+        "summary": "Long work. More detail.",
+        "headline": "  Shipped the\nnew   page.  ",
+    })
     assert given.headline == "Shipped the new page."
     made = parse_outcome(payload={"outcome": "done", "summary": "Shipped the page. More detail."})
     assert made.headline == "Shipped the page."
