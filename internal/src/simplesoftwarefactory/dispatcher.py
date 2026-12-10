@@ -563,6 +563,55 @@ def try_lock_project(project_name: str) -> IO[str] | None:
     return lock_file
 
 
+# Take the lock that the review passes share (the cycle's and the sync's), without waiting
+def try_lock_reviews() -> IO[str] | None:
+    """
+    Take the reviews lock if it is free, so the cycle's review pass and a sync never run at once.
+    Returns the open lock file to keep while reviewing, or None if another pass has the lock (the
+    next pass will look again).
+    """
+    LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    lock_file = open(LOCK_DIR / "reviews.lock", "w")
+    try:
+        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock_file.close()
+        return None
+    return lock_file
+
+
+# Review every active project's pull requests and board links now, without starting any worker
+def sync_reviews(settings: Settings, connection: sqlite3.Connection,
+                 registry: Registry) -> List[str]:
+    """
+    Run check_reviews (merges, closes, feedback, approvals, and every card's top line) for each
+    active project, under the reviews lock. Starts no worker, does no self-update. Writes to
+    GitHub and the state store.
+
+    Returns
+    -------
+    List[str]
+        One line per change, for logs; one line if another pass holds the lock.
+    """
+    lock_file = try_lock_reviews()
+    if lock_file is None:
+        return ["reviews skipped: another review pass is running"]
+    try:
+        bot_login = fetch_commit_author(settings=settings).name
+        lines: List[str] = []
+        for entry in registry.entries:
+            repo = get_github_repo(folder=entry.project.folder) if entry.active else None
+            if not entry.active or repo is None:
+                continue
+            board = load_board(settings=settings, board_number=entry.project.board_number,
+                               repo=repo)
+            lines += check_reviews(settings=settings, connection=connection, entry=entry,
+                                   board=board, bot_login=bot_login)
+        return lines
+    finally:
+        lock_file.close()
+
+
 # Count the run slots no worker holds right now
 def count_free_slots(slots: int) -> int:
     """Return how many of the run slots are free, by trying each lock and letting it go."""
@@ -2375,9 +2424,17 @@ def run_cycle(
             continue
         board = load_board(settings=settings, board_number=entry.project.board_number, repo=repo)
 
-        # Pull requests: merges, closes, new feedback
-        lines += check_reviews(settings=settings, connection=connection, entry=entry,
-                               board=board, bot_login=bot_login)
+        # Pull requests: merges, closes, new feedback (and the cards' top lines), under the reviews
+        # lock the sync shares; a pass skipped while a sync runs is done by the sync
+        review_lock = try_lock_reviews()
+        if review_lock is None:
+            lines.append(f"{entry.project.name}: reviews skipped, a sync is running")
+        else:
+            try:
+                lines += check_reviews(settings=settings, connection=connection, entry=entry,
+                                       board=board, bot_login=bot_login)
+            finally:
+                review_lock.close()
 
         # Repeating cards: the next copy of each one picked up
         try:
@@ -2972,6 +3029,25 @@ def test_file() -> None:
             db_top.close()
     finally:
         globals()["edit_card"] = saved_top_edit
+
+    # The reviews lock is taken by one pass at a time; a sync that finds it held says so and does
+    # nothing (no GitHub call, so no settings needed)
+    with tempfile.TemporaryDirectory() as folder_reviews_lock:
+        lock_dir_saved_reviews = globals()["LOCK_DIR"]
+        globals()["LOCK_DIR"] = Path(folder_reviews_lock)
+        try:
+            held_reviews = try_lock_reviews()
+            assert held_reviews is not None and try_lock_reviews() is None
+            held_reviews.close()
+            free_reviews = try_lock_reviews()
+            assert free_reviews is not None
+            free_reviews.close()
+            held_reviews = try_lock_reviews()
+            assert sync_reviews(settings=None, connection=None, registry=None) == [
+                "reviews skipped: another review pass is running"]
+            held_reviews.close()
+        finally:
+            globals()["LOCK_DIR"] = lock_dir_saved_reviews
 
     # The other repo is cloned into .repos on first use, kept out of the project's repo,
     # reused after, and its work is pushed on its own prefixed branch for a done and a failed
