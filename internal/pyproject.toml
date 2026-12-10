@@ -41,6 +41,7 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
 ignore = [
+    "F401",   # The fixed typing imports are often unused (soupcoder ch3 template)
     "UP006",  # House style prefers List / Dict from typing over list / dict
     "UP035",  # Same reason: allow importing List / Dict from typing
     "I001",   # Imports follow the style guide's grouping, not isort's
