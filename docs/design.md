@@ -35,8 +35,9 @@ Discord only when something needs you. There is no agent deciding when to work: 
 6. **Record.** The dispatcher commits any leftover changes as the bot and pushes the card's
    branch, including commits the agent made itself (agents cannot push from their sandbox). It
    does this after every run, whatever the outcome. On done it opens a pull request that closes the
-   card's issue, and moves the card to Review; needs_owner also goes to Review, blocked or a failed
-   run to Blocked, and progress stays In Progress. Whenever it opens a pull request, the card's
+   card's issue, and moves the card to Merge for its manager (to Review instead for an
+   `owner-review` card); needs_owner also goes to Review, blocked or a failed run to Blocked, and
+   progress stays In Progress. Whenever it opens a pull request, the card's
    description gets a first line linking its pull requests (`**Pull request: <url>**`, or
    `**Pull requests: <url> · <url>**` for several), so the card shows where to review. It logs the
    run and posts to Discord.
@@ -62,16 +63,29 @@ board stays accurate even if a run crashes.
 - **Cards are issues** in the project's repo, so they can be linked ("blocked by") and closed by a
   pull request.
 - **Statuses:** Backlog, To Do, In Progress, Review, Merge, Blocked, Done. Review means it is your
-  turn: a pull request to review or a question to answer. Merge is the manager's queue: you
-  approved the pull request, and the manager merges it once it is clean and its tests pass.
-  Blocked means the card can't move until something else happens: a failed run, a closed pull
-  request, or a reason the agent gave.
+  turn: a major change labeled `owner-review`, a question to answer, or a merge that failed. Merge
+  is the manager's queue: every finished card waits there, and the manager merges it (its pull
+  requests in other repos too) once it is clean and its tests pass. Blocked means the card can't
+  move until something else happens: a failed run, a closed pull request, or a reason the agent
+  gave.
+- **The manager merges by default; you review only major changes.** A major change (a change of
+  direction, money, accounts, publishing, security or sandbox rules, deleting data, the charter,
+  or anything you asked to see) is labeled `owner-review`, and it waits in Review for you. The
+  manager labels one when it writes the card, or later with `owner-review N on`.
+- **`#needs-you` is for what you must act on:** a question or escalation from a manager, a card in
+  Review, access the platform lacks, a card due soon, a usage limit, and a local model that is
+  down. A run failure, a blocked or closed card, a stalled card, or a sync failure goes to the
+  project's channel, where its manager handles it first; it reaches `#needs-you` only when the
+  manager escalates it or the platform's limit (three wakes a day) sends it to you. "Running again"
+  notices go to `#overseer`.
 - **Work lands as a pull request,** so every change has a record. Almost any work, whether code, a
   post, a plan or research, can be a pull request. What can't be (publishing, spending, contacting
   anyone) is yours to do.
-- **You approve by merging, unless a card says otherwise.** A card labeled `auto-merge` has its
-  pull request merged as soon as it is done. The agent can still ask for your review, and a merge
-  GitHub refuses comes to you.
+- **Your manager merges, unless a card says otherwise.** A finished card goes to Merge, and its
+  manager merges it. A card labeled `auto-merge` has its own pull request merged by the platform as
+  soon as it is done, with no manager step. The agent can still ask for your review (`review`
+  in its outcome), and a card labeled `owner-review` waits for you. A merge GitHub refuses comes to
+  you.
 - **Software cards can name a base branch** (an optional board field) to branch from and merge
   into instead of the repo's default branch.
 - **Cards can change other repos.** A card's optional **Repos** field lists other repos it works in

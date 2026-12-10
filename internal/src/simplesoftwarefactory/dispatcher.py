@@ -42,12 +42,14 @@ A worker:
    way, and the next run starts a fresh session, told to start from the progress note and read
    less. If that one fills up too (CONTEXT_FULLS_BEFORE_BLOCKED in a row), the card is Blocked.
 5. On done, opens a pull request that closes the card's issue (if none is open yet and the
-   branch really changes something, git_sync.has_diff) and moves the card to Review. Each other
-   repo whose branch changed gets a pull request too, opened by the platform, linking the card
-   and recorded against it (state.add_cross_pull); those are never merged automatically. A card
-   labeled auto-merge has its own pull request merged right away and goes to Done, unless the
-   agent asked for review, GitHub refuses the merge, or a pull request in another repo waits
-   (then Review, with a ping listing every pull request). A question (needs_owner) is posted in
+   branch really changes something, git_sync.has_diff). Each other repo whose branch changed gets
+   a pull request too, opened by the platform, linking the card and recorded against it
+   (state.add_cross_pull). A finished card goes to Merge, where its manager merges its pull
+   requests when they are clean and tested (and a message tells the manager so). Only a card
+   labeled owner-review (or review), a worker's review request, or a merge the platform could not
+   make waits in Review, with a ping to the owner. A card labeled auto-merge has its own pull
+   request merged right away and goes to Done, unless it is for the owner's review or GitHub
+   refuses the merge. A question (needs_owner) is posted in
    the project's channel under the worker's
    name and handed to the project's manager; the card stays In Progress and the project waits
    until the manager answers it or escalates it to the owner (moving the card to Review). Blocked or

@@ -20,8 +20,10 @@ optionally, a local model on your own GPU through Qwen Code.
   Claude Code's sandbox, a local-model worker in a Docker container with no credentials. Each run
   ends with an outcome (done, progress, blocked, or a question for you), and the platform pushes
   its work as a bot account.
-- **Work arrives as a pull request.** Merge it to approve the card; comment on it and the worker
-  revises; label a card `auto-merge` to skip your review.
+- **Work arrives as a pull request.** Your manager merges finished work when it is clean and
+  tested. You review only major changes: a card labeled `owner-review` waits for you to merge it.
+  Comment on a pull request and the worker revises it; label a card `auto-merge` to have the
+  platform merge it at once.
 - **Each project's manager** is who you talk to, in the project's Discord channel, at any hour.
   It plans with you, keeps the board right, assigns cards, and answers the workers' questions so
   you don't have to.

@@ -12,7 +12,8 @@ Usage (always with --project, as named in projects.toml):
     python scripts/board_cli.py --project "Animal Facts" show 12
     python scripts/board_cli.py --project "Animal Facts" add --title "..." --body-file body.md \
         --done-when "..." [--worker NAME] [--status Backlog] [--blocked-by 12 13] [--after 11|top]
-        [--auto-merge] [--start 2026-12-01T07:00:00-07:00] [--repeat 1d] [--repeat-until TIME]
+        [--auto-merge] [--owner-review] [--start 2026-12-01T07:00:00-07:00] [--repeat 1d]
+        [--repeat-until TIME]
         [--repos owner/name ...]   (other repos it changes; the bot's Write there is checked)
         [--due 2026-12-03T17:00:00-07:00]
     python scripts/board_cli.py --project "Animal Facts" edit 12 [--title ...] [--body-file ...]
@@ -20,6 +21,7 @@ Usage (always with --project, as named in projects.toml):
     python scripts/board_cli.py --project "Animal Facts" move 12 --status Backlog [--after 11]
     python scripts/board_cli.py --project "Animal Facts" link 13 --blocked-by 12   (or unlink)
     python scripts/board_cli.py --project "Animal Facts" auto-merge 12 on
+    python scripts/board_cli.py --project "Animal Facts" owner-review 12 on
     python scripts/board_cli.py --project "Animal Facts" close 12 --reason "..."
     python scripts/board_cli.py --project "Animal Facts" tell-worker 12 --text "..."
     python scripts/board_cli.py --project "Animal Facts" tell-manager --text "..."   (the overseer)
@@ -116,6 +118,8 @@ def build_action(arguments: argparse.Namespace) -> Dict[str, Any]:
             action["blocked_by"] = arguments.blocked_by
         if arguments.auto_merge:
             action["auto_merge"] = True
+        if arguments.owner_review:
+            action["owner_review"] = True
         if arguments.worker is not None:
             action["worker"] = arguments.worker
         for name in ("start", "repeat", "repeat_until", "due"):
@@ -140,6 +144,8 @@ def build_action(arguments: argparse.Namespace) -> Dict[str, Any]:
         action = {"do": command, "card": arguments.card, "blocked_by": arguments.blocked_by}
     if command == "auto-merge":
         action = {"do": "set_auto_merge", "card": arguments.card, "on": arguments.on == "on"}
+    if command == "owner-review":
+        action = {"do": "set_owner_review", "card": arguments.card, "on": arguments.on == "on"}
     if command == "close":
         action = {"do": "close_card", "card": arguments.card, "reason": arguments.reason}
     if command == "tell-worker":
@@ -318,6 +324,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser_add.add_argument("--blocked-by", type=int, nargs="*")
     parser_add.add_argument("--after", help="A card number, or top.")
     parser_add.add_argument("--auto-merge", action="store_true")
+    parser_add.add_argument("--owner-review", action="store_true",
+                            help="The owner reviews it before it merges (a major change).")
     parser_add.add_argument("--worker", help="The team member who works it.")
     parser_add.add_argument("--start", help="When it may be worked (ISO 8601).")
     parser_add.add_argument("--repeat", help="How often it comes back: 1h, 1d, 1w, ...")
@@ -349,6 +357,10 @@ def build_parser() -> argparse.ArgumentParser:
                                       help="Merge without the owner's review, or not.")
     parser_auto.add_argument("card", type=int)
     parser_auto.add_argument("on", choices=["on", "off"])
+    parser_owner = commands.add_parser("owner-review",
+                                       help="The owner reviews it before it merges, or not.")
+    parser_owner.add_argument("card", type=int)
+    parser_owner.add_argument("on", choices=["on", "off"])
     parser_close = commands.add_parser("close", help="Close a card as not planned.")
     parser_close.add_argument("card", type=int)
     parser_close.add_argument("--reason", required=True)
