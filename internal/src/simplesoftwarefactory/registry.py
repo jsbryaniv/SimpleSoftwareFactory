@@ -464,6 +464,7 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
     model_server = None
     if "model_server" in document:
         model_server = parse_model_server(section=document["model_server"])
+    # Voice notes, off without a [voice] table
     voice = parse_voice(section=document["voice"]) if "voice" in document else None
     accounts = parse_accounts(tables=document.get("accounts", {}), server=model_server)
 

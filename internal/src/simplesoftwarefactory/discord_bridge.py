@@ -183,15 +183,32 @@ def queue_broadcast(connection, registry: Registry, text: str,
 # Whether a stored reply answers a voice note, so it is read aloud too
 def is_reply_to_voice(voice_at: datetime | None, created_at: str, kind: str) -> bool:
     """
-    Return True if a stored reply answers a voice note: its channel had a voice note at voice_at,
-    the reply is a speakable kind (SPOKEN_KINDS), and it was stored after the voice note.
+    Return True if a reply answers a voice note: a voice note came in on its channel, the reply is
+    a speakable kind, and it was stored after the voice note.
+
+    --- Arguments ---
+    voice_at
+        When the channel's last voice note came in, or None if none is waiting.
+    created_at
+        When the reply was stored, as an ISO 8601 string.
+    kind
+        The reply's post kind.
+
+    --- Returns ---
+        True if the reply should be read aloud.
     """
+
+    # No voice note waiting, or not a reply that is read aloud
     if voice_at is None or kind not in SPOKEN_KINDS:
         return False
+
+    # Read the stored time; a bad one is not a reply to a voice note
     try:
         stored = datetime.fromisoformat(created_at)
     except ValueError:
         return False
+
+    # Treat a naive time as UTC, then compare
     if stored.tzinfo is None:
         stored = stored.replace(tzinfo=UTC)
     return stored >= voice_at
@@ -334,25 +351,65 @@ class Bridge(discord.Client):
             self.webhooks[channel.id] = hook
         return self.webhooks[channel.id]
 
-    # Send a post as its speaker, returning its Discord message ID
+    # Send a post as its speaker, with an optional voice clip
     async def send_as(self, channel: discord.TextChannel, text: str, name: str,
                       audio: bytes | None = None) -> str:
+        """
+        Post a message to a channel through its webhook, as the given speaker.
+
+        --- Arguments ---
+        channel
+            The channel to post in.
+        text
+            The message's text.
+        name
+            The speaker's name, shown as the webhook's name.
+        audio
+            A WAV clip to attach, or None for text only.
+
+        --- Returns ---
+            The Discord message ID of the post.
+        """
+
+        # Find the channel's webhook
         hook = await self.get_webhook(channel=channel)
+
+        # Attach the clip, if there is one
         extra = {} if audio is None else {"file": discord.File(io.BytesIO(audio),
                                                                filename="reply.wav")}
+
+        # Post, and return the message ID
         sent = await hook.send(content=text, username=name, wait=True,
                                allowed_mentions=discord.AllowedMentions.none(), **extra)
         return str(sent.id)
 
-    # Voice note in: transcribe its audio on this machine. Returns the words, or None after saying
-    # in the channel why there are none
+    # Transcribe a voice note here, or say why not
     async def transcribe_voice(self, message: discord.Message,
                                voice_files: List[discord.Attachment],
                                registry: Registry) -> str | None:
+        """
+        Transcribe a message's voice notes on this machine. When there are no words, the channel
+        is told so and None is returned.
+
+        --- Arguments ---
+        message
+            The Discord message with the voice notes.
+        voice_files
+            The message's audio attachments.
+        registry
+            The platform's settings, with the [voice] table.
+
+        --- Returns ---
+            The words in the voice notes, or None after telling the channel why there are none.
+        """
+
+        # Voice notes are off unless platform.toml has a [voice] table
         if registry.voice is None:
             await message.channel.send(content="Voice notes are off on this platform. Please type "
                                                "it instead.")
             return None
+
+        # Transcribe each audio attachment, off the event loop
         parts: List[str] = []
         try:
             for attachment in voice_files:
@@ -361,30 +418,62 @@ class Bridge(discord.Client):
                     transcribe_audio, settings=registry.voice, audio=audio,
                     content_type=attachment.content_type or "audio/ogg"))
         except Exception as error:
+
+            # Say it failed, in the channel and in the journal
             print(f"Voice transcription failed: {error}", flush=True)
             await message.channel.send(content="I could not transcribe that voice message. Please "
                                                "type it instead.")
             return None
+
+        # Join the words; an empty transcript is said in the channel
         words = " ".join(part for part in parts if part).strip()
         if words == "":
             await message.channel.send(content="I could not hear any words in that voice message. "
                                                "Please type it instead.")
             return None
+
+        # Return the words
         return words
 
-    # The clip for a reply that answers a voice note, made on this machine from its first part.
-    # None when it doesn't answer one, or the speech fails (the text is still sent)
+    # The voice clip to read a reply aloud, if it answers a voice note
     async def spoken_reply(self, registry: Registry, channel_name: str, kind: str,
                            created_at: str, text: str) -> bytes | None:
+        """
+        Make a voice clip of a reply that answers a voice note, from its first part. The channel's
+        pending voice note is then used up. The text is still sent when the clip cannot be made.
+
+        --- Arguments ---
+        registry
+            The platform's settings, with the [voice] table.
+        channel_name
+            The channel the reply goes to.
+        kind
+            The reply's post kind.
+        created_at
+            When the reply was stored, as an ISO 8601 string.
+        text
+            The reply's text, which is cut to its speakable words.
+
+        --- Returns ---
+            The WAV clip, or None when the reply does not answer a voice note or speech fails.
+        """
+
+        # Only a reply to a pending voice note is read aloud
         voice_at = self.voice_channels.get(channel_name)
         if registry.voice is None or not is_reply_to_voice(voice_at=voice_at,
                                                            created_at=created_at, kind=kind):
             return None
+
+        # Use up the pending voice note
         del self.voice_channels[channel_name]
+
+        # Make the clip, off the event loop
         try:
             return await asyncio.to_thread(synthesize_speech, settings=registry.voice,
                                            text=speakable(text))
         except Exception as error:
+
+            # The text is still sent without the clip
             print(f"Spoken reply failed: {error}", flush=True)
             return None
 
@@ -434,9 +523,12 @@ class Bridge(discord.Client):
                 if entry is not None and speaker == SPEAKER_WORKER:
                     name = entry.workers[0].name
                 name = row["speaker"] or name  # A post that names its speaker uses that name
+                # Read a reply aloud if it answers a voice note
                 audio = await self.spoken_reply(registry=registry, channel_name=channel_name,
                                                 kind=row["kind"], created_at=row["created_at"],
                                                 text=text)
+
+                # Post the reply, with the clip when there is one
                 message_id = await self.send_as(channel=channel, text=text, name=name, audio=audio)
                 state.mark_alert_sent(connection=self.connection, alert_id=row["id"],
                                       discord_message_id=message_id)
@@ -473,19 +565,24 @@ class Bridge(discord.Client):
         channel_name = getattr(message.channel, "name", "")
         registry = load_registry()
 
-        # A voice note is transcribed here, and passed on as "(voice) <words>" with any text typed
-        # with it; the channel is marked so the reply can be read aloud
+        # Start from the typed text, and pick out the audio attachments
         text = message.content.strip()
         voice_files = [attachment for attachment in message.attachments
                        if is_audio_file(content_type=attachment.content_type,
                                         filename=attachment.filename)]
+
+        # Transcribe any voice notes, and pass the words on as "(voice) <words>"
         if len(voice_files) > 0:
             words = await self.transcribe_voice(message=message, voice_files=voice_files,
                                                 registry=registry)
             if words is None:
                 return
             text = f"(voice) {words}" if text == "" else f"(voice) {words}\n{text}"
+
+            # Mark the channel, so the next reply in it is read aloud too
             self.voice_channels[channel_name] = datetime.now(UTC)
+
+        # Nothing to pass on
         if text == "":
             return
 

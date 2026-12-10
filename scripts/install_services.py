@@ -99,7 +99,7 @@ Persistent=false
 WantedBy=timers.target
 """
 
-# Speech service unit, when platform.toml has a [voice] table: Whisper in, Piper out (speech.py)
+# Speech server unit, present only with a [voice] table
 SPEECH_TEMPLATE = """\
 [Unit]
 Description=SimpleSoftwareFactory local voice (Whisper in, Piper out)
@@ -320,6 +320,7 @@ def install(*, print_only: bool) -> None:
     )
     server = registry.model_server
     llm = render_model_unit(server=server) if server is not None else None
+    # The speech unit's text, when there is a [voice] table
     speech = SPEECH_TEMPLATE.format(
         repo_root=REPO_ROOT,
         path=build_service_path(),
@@ -374,6 +375,7 @@ def install(*, print_only: bool) -> None:
     elif llm_path.exists():
         subprocess.run(["systemctl", "--user", "disable", "--now", llm_path.name], check=False)
         llm_path.unlink()
+    # Write the speech unit when it is wanted, and remove it when it is not
     speech_path = UNIT_DIR / f"{SPEECH_UNIT_NAME}.service"
     speech_changed = speech is not None and (not speech_path.exists()
                                              or speech_path.read_text() != speech)
@@ -401,6 +403,7 @@ def install(*, print_only: bool) -> None:
                        check=True)
     if llm_changed:
         subprocess.run(["systemctl", "--user", "restart", f"{LLM_UNIT_NAME}.service"], check=True)
+    # Start the speech unit, and restart it when its text changed
     if speech is not None:
         subprocess.run(["systemctl", "--user", "enable", "--now", f"{SPEECH_UNIT_NAME}.service"],
                        check=True)
