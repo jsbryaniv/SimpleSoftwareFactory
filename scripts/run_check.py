@@ -30,7 +30,7 @@ import argparse
 from pathlib import Path
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.store import STATE_HOME
 from simplesoftwarefactory.settings import load_settings
 from simplesoftwarefactory.registry import find_entry, load_registry
 from simplesoftwarefactory.git_sync import checkout_ref, ensure_clone, ensure_local_exclude
@@ -43,7 +43,7 @@ from simplesoftwarefactory.checks import CHECKS_DIR_RELATIVE, load_checks, run_c
 # ------------------------------------
 
 # Where the scratch checkouts live, one per project
-SCRATCH_ROOT = state.STATE_HOME / "simplesoftwarefactory" / "checks"
+SCRATCH_ROOT = STATE_HOME / "simplesoftwarefactory" / "checks"
 
 
 # ------------------------------------

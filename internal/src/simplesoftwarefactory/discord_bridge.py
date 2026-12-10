@@ -43,7 +43,11 @@ import discord
 from discord.ext import tasks
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.alerts import add_alert, find_card_for_discord_message, list_unsent_alerts
+from simplesoftwarefactory.state.alerts import mark_alert_sent
+from simplesoftwarefactory.state.messages import BROADCAST_START, MESSAGE_RELAYED, add_message, list_pending_messages
+from simplesoftwarefactory.state.messages import list_projects_with_waiting_messages
+from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.registry import load_registry
 from simplesoftwarefactory.git_sync import get_default_branch, get_github_repo, has_remote_file
 from simplesoftwarefactory.posts import NEEDS_YOU_CHANNEL, PLATFORM_NAME, SPEAKER_MANAGER
@@ -162,12 +166,12 @@ def queue_broadcast(connection, registry: Registry, text: str,
     targets = [entry for entry in registry.entries if entry.active]
     for entry in targets:
         project = entry.project.name
-        queued = state.add_message(connection=connection, project=project,
-                                   text=f"{state.BROADCAST_START} {text}",
-                                   kind=state.MESSAGE_RELAYED,
+        queued = add_message(connection=connection, project=project,
+                                   text=f"{BROADCAST_START} {text}",
+                                   kind=MESSAGE_RELAYED,
                                    source_ref=f"{source_prefix}-{project}")
         if queued is not None:
-            state.add_alert(connection=connection, project=project, kind=KIND_RELAYED,
+            add_alert(connection=connection, project=project, kind=KIND_RELAYED,
                             text=f"Broadcast from {registry.owner}, in #{GENERAL_CHANNEL}: {text}")
     return targets
 
@@ -344,7 +348,7 @@ class Bridge(discord.Client):
 
             # Send posts
             names = {entry.project.name: entry for entry in registry.entries}
-            for row in state.list_unsent_alerts(connection=self.connection):
+            for row in list_unsent_alerts(connection=self.connection):
                 channel_name, text = route_post(
                     project_name=row["project"],
                     kind=row["kind"],
@@ -362,14 +366,14 @@ class Bridge(discord.Client):
                     name = entry.workers[0].name
                 name = row["speaker"] or name  # A post that names its speaker uses that name
                 message_id = await self.send_as(channel=channel, text=text, name=name)
-                state.mark_alert_sent(connection=self.connection, alert_id=row["id"],
+                mark_alert_sent(connection=self.connection, alert_id=row["id"],
                                       discord_message_id=message_id)
 
             # Retry waking managers (Discord messages) and active workers (card feedback)
             now = datetime.now(UTC)
             active = [entry.project.name for entry in registry.entries if entry.active]
             for role, for_cards in (("manager", False), ("worker", True)):
-                waiting = state.list_projects_with_waiting_messages(
+                waiting = list_projects_with_waiting_messages(
                     connection=self.connection,
                     received_before=now - timedelta(seconds=FLUSH_SECONDS),
                     for_cards=for_cards,
@@ -419,7 +423,7 @@ class Bridge(discord.Client):
         top = next((agent for agent in registry.top_agents()
                     if channel_name == get_channel_name(project_name=agent.name)), None)
         if top is not None:
-            state.add_message(connection=self.connection, project=top.name,
+            add_message(connection=self.connection, project=top.name,
                               text=f"{registry.owner}: {message.content}")
             await message.add_reaction(RECEIVED_REACTION)
             self.wake(role="manager", project_name=top.name)
@@ -435,7 +439,7 @@ class Bridge(discord.Client):
         # A reply to the worker's message goes to that card's worker
         card = None
         if message.reference is not None and message.reference.message_id is not None:
-            found = state.find_card_for_discord_message(
+            found = find_card_for_discord_message(
                 connection=self.connection,
                 discord_message_id=str(message.reference.message_id),
                 kinds=WORKER_KINDS,
@@ -444,7 +448,7 @@ class Bridge(discord.Client):
                 card = found[1]
 
         # Queue and wake
-        state.add_message(connection=self.connection, project=project_name,
+        add_message(connection=self.connection, project=project_name,
                           text=f"{registry.owner}: {message.content}", card_item_id=card)
         await message.add_reaction(RECEIVED_REACTION)
         if card is None:
@@ -535,7 +539,7 @@ def test_file() -> None:
     # A broadcast is queued for each active project's manager, not paused ones, once per message
     import tempfile
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         registry_three = Registry(dispatcher=dispatcher, entries=[
             make_entry("Animal Facts", True), make_entry("Weekly Newsletter", False),
             make_entry("Garden", True)])
@@ -543,18 +547,18 @@ def test_file() -> None:
                                   text="Style guide v2 is out.", source_prefix="general-1")
         assert [entry.project.name for entry in targets] == ["Animal Facts", "Garden"]
         for name in ["Animal Facts", "Garden"]:
-            pending = state.list_pending_messages(connection=connection, project=name)
+            pending = list_pending_messages(connection=connection, project=name)
             assert len(pending) == 1
-            assert pending[0].text == f"{state.BROADCAST_START} Style guide v2 is out."
-            assert pending[0].kind == state.MESSAGE_RELAYED
-        assert state.list_pending_messages(connection=connection, project="Weekly Newsletter") == []
-        assert [row["kind"] for row in state.list_unsent_alerts(connection=connection)
+            assert pending[0].text == f"{BROADCAST_START} Style guide v2 is out."
+            assert pending[0].kind == MESSAGE_RELAYED
+        assert list_pending_messages(connection=connection, project="Weekly Newsletter") == []
+        assert [row["kind"] for row in list_unsent_alerts(connection=connection)
                 if row["project"] == "Animal Facts"] == [KIND_RELAYED]
 
         # The same message seen again is queued once
         queue_broadcast(connection=connection, registry=registry_three,
                         text="Style guide v2 is out.", source_prefix="general-1")
-        assert len(state.list_pending_messages(connection=connection, project="Garden")) == 1
+        assert len(list_pending_messages(connection=connection, project="Garden")) == 1
         connection.close()
 
     # Done

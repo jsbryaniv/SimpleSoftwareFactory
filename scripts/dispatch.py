@@ -29,7 +29,10 @@ import argparse
 from datetime import datetime, UTC
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.alerts import add_alert, list_alerts
+from simplesoftwarefactory.state.messages import list_pending_messages
+from simplesoftwarefactory.state.runs import count_runs_since
+from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.board import load_board
 from simplesoftwarefactory.git_sync import get_github_repo
 from simplesoftwarefactory.settings import load_settings
@@ -60,7 +63,7 @@ def run_sync_command() -> None:
     """Run the review pass for every active project now, printing what changed."""
     settings = load_settings()
     registry = load_registry()
-    connection = state.open_state()
+    connection = open_state()
     now = datetime.now(UTC)
     lines = sync_reviews(settings=settings, connection=connection, registry=registry)
     connection.close()
@@ -78,8 +81,8 @@ def run_cycle_command(*, any_time: bool) -> None:
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
         if update.error is not None:
             print(f"{stamp} platform update to {update.new[:7]} not deployed: {update.error}")
-            connection = state.open_state()
-            state.add_alert(connection=connection, project=PLATFORM_NAME, kind=KIND_FAILED,
+            connection = open_state()
+            add_alert(connection=connection, project=PLATFORM_NAME, kind=KIND_FAILED,
                             text=f"The latest platform code was not deployed (still running "
                                  f"{update.old[:7]}): {update.error[:600]}")
             connection.close()
@@ -98,7 +101,7 @@ def run_cycle_command(*, any_time: bool) -> None:
     # Load everything
     settings = load_settings()
     registry = load_registry()
-    connection = state.open_state()
+    connection = open_state()
     now = datetime.now(UTC)
 
     # Run cycle
@@ -135,7 +138,7 @@ def run_cycle_command(*, any_time: bool) -> None:
         lines += queue_late_notices(connection=connection, registry=registry, now=now)
         lines += fire_reminders(connection=connection, registry=registry, now=now)
         for agent in registry.top_agents():
-            if len(state.list_pending_messages(connection=connection, project=agent.name)) > 0:
+            if len(list_pending_messages(connection=connection, project=agent.name)) > 0:
                 start_overseer_process(agent=agent.name)
                 lines.append(f"{agent.name}: started for waiting messages")
     connection.close()
@@ -163,7 +166,7 @@ def run_work_command(project_name: str, worker_name: str | None) -> None:
             names = [worker.name for worker in members]
             raise SystemExit(f"{project_name} has no worker {worker_name!r}; it has {names}.")
         members = [member]
-    connection = state.open_state()
+    connection = open_state()
 
     # Work
     for member in members:
@@ -194,7 +197,7 @@ def run_manage_command(project_name: str) -> None:
     settings = load_settings()
     registry = load_registry()
     entry = find_entry(registry=registry, name=project_name)
-    connection = state.open_state()
+    connection = open_state()
 
     # Manage
     now = datetime.now(UTC)
@@ -223,7 +226,7 @@ def run_oversee_command(agent: str | None = None) -> None:
     if member is None:
         raise SystemExit(f"No top agent named {agent!r}." if agent is not None
                          else "The platform has no overseer.")
-    connection = state.open_state()
+    connection = open_state()
     now = datetime.now(UTC)
     print(f"{now.isoformat(timespec='seconds')} {member.name} starting", flush=True)
     line = run_overseer(settings=settings, connection=connection, registry=registry,
@@ -240,7 +243,7 @@ def run_status_command() -> None:
     # Load everything
     settings = load_settings()
     registry = load_registry()
-    connection = state.open_state()
+    connection = open_state()
     now = datetime.now(UTC)
     start_of_day = get_start_of_day(now=now, dispatcher=registry.dispatcher)
 
@@ -257,7 +260,7 @@ def run_status_command() -> None:
             continue
         board = load_board(settings=settings, board_number=project.board_number, repo=repo)
         for member in [*entry.workers, *entry.shared]:
-            runs_today = state.count_runs_since(
+            runs_today = count_runs_since(
                 connection=connection,
                 project=project.name,
                 since=start_of_day,
@@ -275,7 +278,7 @@ def run_status_command() -> None:
 
     # Recent alerts
     print("\nRecent alerts (newest first):")
-    for row in state.list_alerts(connection=connection, limit=10):
+    for row in list_alerts(connection=connection, limit=10):
         print(f"  {row['created_at']} [{row['kind']}] {row['project']}: {row['text']}")
     connection.close()
 

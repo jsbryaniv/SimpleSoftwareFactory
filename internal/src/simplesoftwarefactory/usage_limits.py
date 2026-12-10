@@ -37,7 +37,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from datetime import datetime, timedelta, UTC
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.alerts import add_alert, list_unsent_alerts
+from simplesoftwarefactory.state.holds import clear_usage_limit, get_usage_limit, mark_usage_limit_waiting
+from simplesoftwarefactory.state.holds import save_usage_limit
+from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.accounts import BILLING_LOCAL, Account
 from simplesoftwarefactory.posts import KIND_USAGE_BACK, KIND_USAGE_LIMIT, PLATFORM_NAME
 
@@ -166,17 +169,17 @@ def check_limit(connection: sqlite3.Connection, account: Account, now: datetime)
     Return until when the account is limited, or None if a run may start. A run held back
     marks the limit as having work waiting. Writes to the state store.
     """
-    limit = state.get_usage_limit(connection=connection, agent=account.name)
+    limit = get_usage_limit(connection=connection, agent=account.name)
     if limit is None or limit.until <= now:
         return None
-    state.mark_usage_limit_waiting(connection=connection, agent=account.name)
+    mark_usage_limit_waiting(connection=connection, agent=account.name)
     return limit.until
 
 
 # Read when an account's current limit started
 def get_limit_since(connection: sqlite3.Connection, account: Account) -> datetime | None:
     """Return when the account's stored limit started, or None if it has none."""
-    limit = state.get_usage_limit(connection=connection, agent=account.name)
+    limit = get_usage_limit(connection=connection, agent=account.name)
     return limit.since if limit is not None else None
 
 
@@ -194,11 +197,11 @@ def record_limit(connection: sqlite3.Connection, account: Account, error: str | 
     """
     key = account.name
     until = get_limit_until(account=account, error=error, now=now, timezone=timezone)
-    stored = state.get_usage_limit(connection=connection, agent=key)
+    stored = get_usage_limit(connection=connection, agent=key)
     if stored is not None and now - stored.until > LIMIT_OVER_AFTER:
-        state.clear_usage_limit(connection=connection, agent=key)
-    new = state.save_usage_limit(connection=connection, agent=key, until=until, error=error)
-    state.mark_usage_limit_waiting(connection=connection, agent=key)
+        clear_usage_limit(connection=connection, agent=key)
+    new = save_usage_limit(connection=connection, agent=key, until=until, error=error)
+    mark_usage_limit_waiting(connection=connection, agent=key)
     if new:
         label = account.describe()
         when = format_reset(until=until, now=now, timezone=timezone)
@@ -211,7 +214,7 @@ def record_limit(connection: sqlite3.Connection, account: Account, error: str | 
                     f"Other accounts keep running.")
         if error:
             text += f"\n> {error.strip()[:300]}"
-        state.add_alert(connection=connection, project=PLATFORM_NAME, kind=KIND_USAGE_LIMIT,
+        add_alert(connection=connection, project=PLATFORM_NAME, kind=KIND_USAGE_LIMIT,
                         text=text)
     return until
 
@@ -227,12 +230,12 @@ def clear_limit(connection: sqlite3.Connection, account: Account) -> bool:
     bool
         True if a limit was ended.
     """
-    limit = state.clear_usage_limit(connection=connection, agent=account.name)
+    limit = clear_usage_limit(connection=connection, agent=account.name)
     if limit is None:
         return False
     if limit.waiting:
         label = account.describe()
-        state.add_alert(connection=connection, project=PLATFORM_NAME, kind=KIND_USAGE_BACK,
+        add_alert(connection=connection, project=PLATFORM_NAME, kind=KIND_USAGE_BACK,
                         text=f"{label} is running again; the work that waited for it has "
                              f"started.")
     return True
@@ -301,14 +304,14 @@ def test_file() -> None:
 
     # In the state: one alert per limit, runs held back until the reset, other backends free
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         assert check_limit(connection=connection, account=claude, now=now) is None
         until = record_limit(connection=connection, account=claude, error=message,
                              now=now, timezone=hermosillo)
         assert until == datetime(2026, 11, 28, 1, 0, tzinfo=UTC)
         record_limit(connection=connection, account=claude, error=message,
                      now=now + timedelta(minutes=5), timezone=hermosillo)
-        alerts = state.list_unsent_alerts(connection=connection)
+        alerts = list_unsent_alerts(connection=connection)
         assert [(row["project"], row["kind"]) for row in alerts] == [
             (PLATFORM_NAME, KIND_USAGE_LIMIT)]
         assert "resets 6:00 PM (America/Hermosillo)" in alerts[0]["text"]
@@ -321,7 +324,7 @@ def test_file() -> None:
         assert check_limit(connection=connection, account=claude, now=until) is None
         assert clear_limit(connection=connection, account=claude)
         assert not clear_limit(connection=connection, account=claude)
-        kinds = [row["kind"] for row in state.list_unsent_alerts(connection=connection)]
+        kinds = [row["kind"] for row in list_unsent_alerts(connection=connection)]
         assert kinds == [KIND_USAGE_LIMIT, KIND_USAGE_BACK]
 
         # A backend limited again right after its reset extends the same limit, quietly
@@ -329,15 +332,15 @@ def test_file() -> None:
                      now=now, timezone=hermosillo)
         record_limit(connection=connection, account=local, error="unreachable",
                      now=now + timedelta(minutes=31), timezone=hermosillo)
-        limit = state.get_usage_limit(connection=connection, agent=local.name)
+        limit = get_usage_limit(connection=connection, agent=local.name)
         assert limit is not None and limit.until == now + timedelta(minutes=61)
-        kinds = [row["kind"] for row in state.list_unsent_alerts(connection=connection)]
+        kinds = [row["kind"] for row in list_unsent_alerts(connection=connection)]
         assert kinds == [KIND_USAGE_LIMIT, KIND_USAGE_BACK, KIND_USAGE_LIMIT]
 
         # A limit long over, with no run since, doesn't silence the next one
         record_limit(connection=connection, account=local, error="unreachable",
                      now=now + timedelta(days=2), timezone=hermosillo)
-        kinds = [row["kind"] for row in state.list_unsent_alerts(connection=connection)]
+        kinds = [row["kind"] for row in list_unsent_alerts(connection=connection)]
         assert kinds == [KIND_USAGE_LIMIT, KIND_USAGE_BACK, KIND_USAGE_LIMIT, KIND_USAGE_LIMIT]
         connection.close()
 

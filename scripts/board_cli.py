@@ -63,7 +63,12 @@ from datetime import datetime, UTC
 from pathlib import Path
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.alerts import add_alert
+from simplesoftwarefactory.state.holds import PAUSE_ALL, clear_pause, is_paused, list_pauses, set_pause
+from simplesoftwarefactory.state.messages import MESSAGE_RELAYED, add_message
+from simplesoftwarefactory.state.reminders import cancel_reminder, get_reminder, list_reminders
+from simplesoftwarefactory.state.sessions import get_live_session, save_session
+from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.settings import load_settings
 from simplesoftwarefactory.git_sync import get_github_repo
 from simplesoftwarefactory.launcher import reset_session
@@ -178,7 +183,7 @@ def run_reminder_command(arguments: argparse.Namespace, registry: Registry, *,
     if registry.overseer is None:
         raise SystemExit("The platform has no overseer to remind.")
     timezone = registry.dispatcher.timezone
-    connection = state.open_state() if db_path is None else state.open_state(db_path=db_path)
+    connection = open_state() if db_path is None else open_state(db_path=db_path)
     try:
         if arguments.command == "remind-overseer":
             try:
@@ -189,18 +194,18 @@ def run_reminder_command(arguments: argparse.Namespace, registry: Registry, *,
                                       agent=os.environ.get(TOP_AGENT_VARIABLE))
             except ValueError as error:
                 raise SystemExit(str(error)) from error
-            reminder = state.get_reminder(connection=connection, reminder_id=number)
+            reminder = get_reminder(connection=connection, reminder_id=number)
             assert reminder is not None
             return f"Set {format_reminder(reminder=reminder, timezone=timezone)}"
         if arguments.command == "reminders":
-            reminders = state.list_reminders(connection=connection, include_done=arguments.all)
+            reminders = list_reminders(connection=connection, include_done=arguments.all)
             if len(reminders) == 0:
                 return "No reminders."
             return "\n".join(format_reminder(reminder=reminder, timezone=timezone)
                              for reminder in reminders)
         if os.environ.get(ROLE_VARIABLE) == ROLE_MANAGER:
             raise SystemExit("Reminders are the overseer's.")
-        if not state.cancel_reminder(connection=connection, reminder_id=arguments.reminder):
+        if not cancel_reminder(connection=connection, reminder_id=arguments.reminder):
             raise SystemExit(f"Reminder #{arguments.reminder} isn't set (or already ended).")
         return f"Cancelled reminder #{arguments.reminder}."
     finally:
@@ -420,27 +425,27 @@ def run_pause_command(connection: sqlite3.Connection, registry: Registry, comman
 
     # What is paused
     if command == "paused":
-        rows = state.list_pauses(connection=connection)
+        rows = list_pauses(connection=connection)
         if len(rows) == 0:
             return "Nothing is paused."
         return "\n".join(
-            f"{'Every project' if row['scope'] == state.PAUSE_ALL else row['scope']}: paused "
+            f"{'Every project' if row['scope'] == PAUSE_ALL else row['scope']}: paused "
             f"since {row['since']}" + (f" ({row['reason']})" if row["reason"] else "")
             for row in rows)
 
     # Pause or resume one project, or all of them
-    scope = state.PAUSE_ALL
+    scope = PAUSE_ALL
     if project_name is not None:
         scope = find_entry(registry=registry, name=project_name).project.name
-    target = "every project" if scope == state.PAUSE_ALL else scope
+    target = "every project" if scope == PAUSE_ALL else scope
     if command == "pause":
-        if state.set_pause(connection=connection, scope=scope, reason=reason):
+        if set_pause(connection=connection, scope=scope, reason=reason):
             return f"Card work paused for {target}."
         return f"Card work was already paused for {target}."
-    if state.clear_pause(connection=connection, scope=scope):
-        still = [row["scope"] for row in state.list_pauses(connection=connection)]
+    if clear_pause(connection=connection, scope=scope):
+        still = [row["scope"] for row in list_pauses(connection=connection)]
         note = ""
-        if state.PAUSE_ALL in still:
+        if PAUSE_ALL in still:
             note = " Every project is still paused, though (resume with no --project)."
         elif project_name is None and len(still) > 0:
             note = f" Still paused on their own: {', '.join(still)}."
@@ -466,7 +471,7 @@ def main() -> None:
     if arguments.command in ("pause", "resume", "paused"):
         if arguments.command != "paused" and os.environ.get(ROLE_VARIABLE) == ROLE_MANAGER:
             raise SystemExit(f"Managers can't {arguments.command} card work; ask the overseer.")
-        connection = state.open_state()
+        connection = open_state()
         try:
             print(run_pause_command(connection=connection, registry=registry,
                                     command=arguments.command, project_name=arguments.project,
@@ -486,7 +491,7 @@ def main() -> None:
 
     # Resetting a worker's session needs only the state store
     if arguments.command == "reset-session":
-        connection = state.open_state()
+        connection = open_state()
         try:
             print(reset_worker_session(connection=connection, entry=entry,
                                        worker=arguments.worker, reason=arguments.reason))
@@ -536,12 +541,12 @@ def main() -> None:
     if arguments.command == "tell-manager":
         sender = os.environ.get(TOP_AGENT_VARIABLE) or (
             registry.overseer.name if registry.overseer is not None else "the overseer")
-        connection = state.open_state()
-        state.add_alert(connection=connection, project=project.name, kind=KIND_RELAYED,
+        connection = open_state()
+        add_alert(connection=connection, project=project.name, kind=KIND_RELAYED,
                         speaker=sender, text=f"For {entry.manager.name}: {arguments.text}")
-        state.add_message(connection=connection, project=project.name,
+        add_message(connection=connection, project=project.name,
                           text=f"From {sender}, relaying for {registry.owner}: {arguments.text}",
-                          kind=state.MESSAGE_RELAYED)
+                          kind=MESSAGE_RELAYED)
         connection.close()
         start_manager_process(project_name=project.name)
         print(f"Relayed to {entry.manager.name} and woke it.")
@@ -549,7 +554,7 @@ def main() -> None:
 
     # Asking the manager: store the question, say so in its channel, and wake it
     if arguments.command == "ask-manager":
-        connection = state.open_state()
+        connection = open_state()
         try:
             question_id = ask_manager(connection=connection, registry=registry, entry=entry,
                                       text=arguments.text, now=datetime.now(UTC), role=role,
@@ -574,7 +579,7 @@ def main() -> None:
         validate_action(action=action)
     except ValueError as error:
         raise SystemExit(str(error)) from error
-    connection = state.open_state()
+    connection = open_state()
     lines, wake = apply_actions(settings=settings, connection=connection,
                                 project_name=project.name, board_number=project.board_number,
                                 repo=repo, actions=[action], roles=get_team_roles(entry=entry))
@@ -641,19 +646,19 @@ def test_file() -> None:
         daily_cap = 1
     """))
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         def pause_command(command: str, project: str | None = None) -> str:
             return run_pause_command(connection=connection, registry=registry_test,
                                      command=command, project_name=project, reason="pruning")
         assert pause_command("paused") == "Nothing is paused."
         assert pause_command("pause") == "Card work paused for every project."
         assert pause_command("pause", "Animal Facts") == "Card work paused for Animal Facts."
-        assert state.is_paused(connection=connection, project="Animal Facts")
+        assert is_paused(connection=connection, project="Animal Facts")
         assert "Every project: paused since" in pause_command("paused")
         assert pause_command("resume", "Animal Facts").endswith("still paused, though "
                                                                "(resume with no --project).")
         assert pause_command("resume") == "Card work resumed for every project."
-        assert not state.is_paused(connection=connection, project="Animal Facts")
+        assert not is_paused(connection=connection, project="Animal Facts")
         assert pause_command("resume") == "Card work wasn't paused for every project."
         try:
             pause_command("pause", "Nowhere")
@@ -705,7 +710,7 @@ def test_file() -> None:
         entries=[], overseer=MemberCheck(name="Overseer", agent="claude_code"), owner="Ada")
     permissions = {"ada-lovelace/site": "read", "grace/tools": "write", "other/repo": "none"}
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         woken: List[str] = []
         lines = check_repo_access(
             settings=settings_check, connection=connection, registry=registry_check,
@@ -740,21 +745,21 @@ def test_file() -> None:
                                              board_number=7, owner="Ada"),
                              active=True, daily_cap=10, manager=manager, workers=[tinker],
                              shared=[soup])
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         for project_name, member in (("Recipe Box", tinker), ("Recipe Box", soup),
                                      ("Animal Facts", soup), ("Recipe Box", manager)):
-            state.save_session(connection=connection, project=project_name,
+            save_session(connection=connection, project=project_name,
                                agent=get_session_key(member=member),
                                session_ref=f"s-{member.name}")
         line = reset_worker_session(connection=connection, entry=entry, worker="tinker",
                                     reason="looping")
         assert "Retired Tinker's session s-Tinker" in line and "looping" in line, line
-        assert state.get_live_session(connection=connection, project="Recipe Box",
+        assert get_live_session(connection=connection, project="Recipe Box",
                                       agent=get_session_key(member=tinker)) is None
         assert "no live session" in reset_worker_session(connection=connection, entry=entry,
                                                          worker="Tinker", reason="again")
         reset_worker_session(connection=connection, entry=entry, worker="SoupCoder", reason="x")
-        assert state.get_live_session(connection=connection, project="Animal Facts",
+        assert get_live_session(connection=connection, project="Animal Facts",
                                       agent=get_session_key(member=soup)) is not None
         for name in ("Keeper", "Nobody"):
             try:
@@ -762,7 +767,7 @@ def test_file() -> None:
                 raise AssertionError(f"Expected {name} to be refused")
             except ValueError as error:
                 assert "not one of Recipe Box's workers" in str(error)
-        assert state.get_live_session(connection=connection, project="Recipe Box",
+        assert get_live_session(connection=connection, project="Recipe Box",
                                       agent=get_session_key(member=manager)) is not None
         connection.close()
 

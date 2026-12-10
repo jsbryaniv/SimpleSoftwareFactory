@@ -36,7 +36,8 @@ if TYPE_CHECKING:
     import sqlite3
     from typing import Any, Callable, Dict, List
     from simplesoftwarefactory.settings import Settings
-    from simplesoftwarefactory.state import PendingFollowUp, RunRecord
+    from simplesoftwarefactory.state.follow_ups import PendingFollowUp
+    from simplesoftwarefactory.state.runs import RunRecord
     from simplesoftwarefactory.agents.base import AgentRunResult
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry
     from simplesoftwarefactory.git_sync import CommitAuthor
@@ -50,7 +51,17 @@ from datetime import datetime, timedelta, UTC
 from dataclasses import dataclass, field, replace
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.alerts import add_alert, has_alert_since, list_unsent_alerts
+from simplesoftwarefactory.state.cards import list_cross_pulls
+from simplesoftwarefactory.state.follow_ups import PendingFollowUp, list_pending_follow_ups, mark_follow_up_filed
+from simplesoftwarefactory.state.holds import is_paused
+from simplesoftwarefactory.state.messages import BROADCAST_START, MESSAGE_ANSWER, MESSAGE_QUESTION, PendingMessage
+from simplesoftwarefactory.state.messages import add_message, get_question_asker, list_pending_messages
+from simplesoftwarefactory.state.messages import mark_messages_consumed
+from simplesoftwarefactory.state.runs import MANAGER_RUN_CARD, OUTCOME_FAILED, OUTCOME_LIMITED, RunFinish, RunRecord
+from simplesoftwarefactory.state.runs import TRIGGER_MESSAGE, TRIGGER_OWN_CARD, finish_run, list_runs, start_run
+from simplesoftwarefactory.state.sessions import get_live_session, retire_session, save_session
+from simplesoftwarefactory.state.store import STATE_HOME, open_state
 from simplesoftwarefactory import usage_limits
 from simplesoftwarefactory.agents import claude_code, qwen_code
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE
@@ -92,7 +103,7 @@ from simplesoftwarefactory.schedule import parse_interval, parse_time
 # ------------------------------------
 
 # Where managers' checkouts live, one folder per project
-MANAGER_DIR = state.STATE_HOME / "simplesoftwarefactory" / "managers"
+MANAGER_DIR = STATE_HOME / "simplesoftwarefactory" / "managers"
 
 # Files exchanged with the manager, relative to its checkout
 MANAGER_OUTCOME_RELATIVE = Path(".cache/agent/manager.json")
@@ -466,7 +477,7 @@ def parse_manager_outcome(payload: Dict[str, Any]) -> ManagerOutcome:
 
 # Say what the overseer gets back for each question a manager run took
 def build_answers(
-    questions: List[state.PendingMessage],
+    questions: List[PendingMessage],
     outcome: ManagerOutcome | None,
     error: str | None,
     manager_name: str,
@@ -479,7 +490,7 @@ def build_answers(
 
     Parameters
     ----------
-    questions : List[state.PendingMessage]
+    questions : List[PendingMessage]
         The overseer's questions the run was given.
     outcome : ManagerOutcome | None
         The run's outcome, or None if it failed.
@@ -652,7 +663,7 @@ def build_manager_prompt(
     base: str,
     *,
     messages: List[str] | None = None,
-    questions: List[state.PendingMessage] | None = None,
+    questions: List[PendingMessage] | None = None,
     overseer: str = "Overseer",
     card: Card | None = None,
     python: str = "python",
@@ -669,7 +680,7 @@ def build_manager_prompt(
     else:
         parts = []
         if len(messages or []) > 0:
-            broadcast = any(message.startswith(state.BROADCAST_START) for message in messages or [])
+            broadcast = any(message.startswith(BROADCAST_START) for message in messages or [])
             parts.append(MESSAGES_TASK.format(
                 messages="\n\n".join(message.strip() for message in messages or []))
                 + (BROADCAST_NOTE.format(owner=owner) if broadcast else ""))
@@ -832,7 +843,7 @@ def _apply_action(
         return f"Owner review {state_word} for #{action['card']}", False
     if kind == "tell_worker":
         target = card(action["card"])
-        state.add_message(connection=connection, project=project_name,
+        add_message(connection=connection, project=project_name,
                           text=f"From {manager_name or 'the project manager'}: {action['text']}",
                           card_item_id=target.item_id)
         return f"Told the worker on #{action['card']}", True
@@ -932,16 +943,16 @@ def send_answers(
     queued = 0
     woken: set[str] = set()
     for number, text, answer in answers:
-        asker = state.get_question_asker(connection=connection, message_id=number) or overseer_name
-        message_id = state.add_message(connection=connection, project=asker, text=text,
-                                       kind=state.MESSAGE_ANSWER, reply_to=number,
+        asker = get_question_asker(connection=connection, message_id=number) or overseer_name
+        message_id = add_message(connection=connection, project=asker, text=text,
+                                       kind=MESSAGE_ANSWER, reply_to=number,
                                        source_ref=f"answer:{number}")
         if message_id is None:
             continue
         queued += 1
         woken.add(asker)
         if answer is not None:
-            state.add_alert(connection=connection, project=entry.project.name,
+            add_alert(connection=connection, project=entry.project.name,
                             kind=KIND_MANAGER_ANSWER,
                             text=f"**Answer to {asker}'s question #{number}**\n{answer}")
 
@@ -969,7 +980,7 @@ def tell_limited(
     until: datetime,
     timezone: str,
     *,
-    messages: List[state.PendingMessage],
+    messages: List[PendingMessage],
     since: datetime | None,
     speaker: str | None = None,
 ) -> bool:
@@ -982,12 +993,12 @@ def tell_limited(
     now = datetime.now(UTC)
     if not any(message.kind is None for message in messages):
         return False
-    if state.has_alert_since(connection=connection, project=project_name,
+    if has_alert_since(connection=connection, project=project_name,
                              kind=KIND_MANAGER_LIMITED, card_item_id=None,
                              since=since if since is not None else now):
         return False
     when = usage_limits.format_reset(until=until, now=now, timezone=timezone)
-    state.add_alert(connection=connection, project=project_name, kind=KIND_MANAGER_LIMITED,
+    add_alert(connection=connection, project=project_name, kind=KIND_MANAGER_LIMITED,
                     speaker=speaker,
                     text=(f"I've hit my usage limit, so I can't answer yet. Your message is "
                           f"saved, and I'll reply once the limit resets at {when}."))
@@ -1036,12 +1047,12 @@ def run_manager(
 
     try:
         # Messages come first; with none, the manager's own next card
-        messages = [message for message in state.list_pending_messages(
+        messages = [message for message in list_pending_messages(
             connection=connection, project=project.name) if message.card_item_id is None]
         repo = get_github_repo(folder=project.folder)
         card = None
         if len(messages) == 0 and repo is not None \
-                and not state.is_paused(connection=connection, project=project.name):
+                and not is_paused(connection=connection, project=project.name):
             board = load_board(settings=settings, board_number=project.board_number, repo=repo)
             card = select_manager_card(board=board, entry=entry, now=datetime.now(UTC),
                                        timezone=dispatcher.timezone)
@@ -1071,23 +1082,23 @@ def run_manager(
             prepared = prepare_branch(folder=folder, branch=base, author=author, token=token)
             problem = prepared.error
             if prepared.rescued and prepared.saved is not None:
-                state.add_alert(connection=connection, project=project.name, kind=KIND_SYNC,
+                add_alert(connection=connection, project=project.name, kind=KIND_SYNC,
                                 text=(f"{entry.manager.name}'s checkout had work GitHub didn't "
                                       f"have, left by an earlier run, so the platform "
                                       f"{prepared.saved}. Nothing was lost; look at that "
                                       f"branch and keep what is worth keeping."))
         if problem is not None or repo is None:
             problem = problem or "the project has no GitHub repo"
-            state.add_alert(connection=connection, project=project.name, kind=KIND_FAILED,
+            add_alert(connection=connection, project=project.name, kind=KIND_FAILED,
                             text=f"The manager could not start: {problem}")
             return f"{project.name}: manager could not start: {problem}"
 
         # Write the digest and build the message
         board = load_board(settings=settings, board_number=project.board_number, repo=repo)
-        runs = [run for run in state.list_runs(connection=connection, project=project.name,
+        runs = [run for run in list_runs(connection=connection, project=project.name,
                                                limit=DIGEST_RUNS * 2)
-                if run.card_item_id != state.MANAGER_RUN_CARD]
-        suggestions = state.list_pending_follow_ups(connection=connection, project=project.name)
+                if run.card_item_id != MANAGER_RUN_CARD]
+        suggestions = list_pending_follow_ups(connection=connection, project=project.name)
         (folder / DIGEST_RELATIVE).parent.mkdir(parents=True, exist_ok=True)
         (folder / DIGEST_RELATIVE).write_text(build_board_digest(
             board=board, runs=runs, suggestions=suggestions,
@@ -1095,10 +1106,10 @@ def run_manager(
         outcome_path = folder / MANAGER_OUTCOME_RELATIVE
         outcome_path.unlink(missing_ok=True)
         questions = [message for message in messages
-                     if message.kind == state.MESSAGE_QUESTION]
+                     if message.kind == MESSAGE_QUESTION]
         prompt = build_manager_prompt(entry=entry, base=base,
                                       messages=[message.text for message in messages
-                                                if message.kind != state.MESSAGE_QUESTION],
+                                                if message.kind != MESSAGE_QUESTION],
                                       questions=questions, overseer=overseer_name or "Overseer",
                                       card=card, python=sys.executable,
                                       due_window_hours=dispatcher.due_window_hours)
@@ -1120,15 +1131,15 @@ def run_manager(
 
         # Run the agent in its own session
         session_key = entry.manager.agent + MANAGER_SESSION_SUFFIX
-        session = state.get_live_session(connection=connection, project=project.name,
+        session = get_live_session(connection=connection, project=project.name,
                                          agent=session_key)
         session_ref = session.session_ref if session is not None else None
-        run_id = state.start_run(connection=connection, project=project.name, agent=session_key,
-                                 card_item_id=state.MANAGER_RUN_CARD,
+        run_id = start_run(connection=connection, project=project.name, agent=session_key,
+                                 card_item_id=MANAGER_RUN_CARD,
                                  card_title=card.title if card is not None else "Manager",
                                  worker=entry.manager.name,
-                                 trigger_kind=(state.TRIGGER_OWN_CARD if card is not None
-                                               else state.TRIGGER_MESSAGE))
+                                 trigger_kind=(TRIGGER_OWN_CARD if card is not None
+                                               else TRIGGER_MESSAGE))
         if entry.manager.agent not in MANAGER_RUNNERS:
             raise ValueError(f"Managers can't run on {entry.manager.agent!r} yet; "
                              f"use one of {list(MANAGER_RUNNERS)}.")
@@ -1138,16 +1149,16 @@ def run_manager(
                                                 compact_at=entry.manager.get_compact_at(),
                                                 model=entry.manager.model, account=account)
         if result.session_lost and session is not None:
-            state.retire_session(connection=connection, session_id=session.session_id,
+            retire_session(connection=connection, session_id=session.session_id,
                                  reason="could not resume")
         elif result.session_ref is not None and result.session_ref != session_ref:
-            state.save_session(connection=connection, project=project.name, agent=session_key,
+            save_session(connection=connection, project=project.name, agent=session_key,
                                session_ref=result.session_ref)
 
         # A usage limit: keep the owner's messages queued (the next cycles retry) and say so once
         if result.limited:
-            state.finish_run(connection=connection, run_id=run_id, finish=state.RunFinish(
-                session_ref=result.session_ref, outcome=state.OUTCOME_LIMITED, summary=None,
+            finish_run(connection=connection, run_id=run_id, finish=RunFinish(
+                session_ref=result.session_ref, outcome=OUTCOME_LIMITED, summary=None,
                 question=None, error=result.error, input_tokens=result.input_tokens,
                 output_tokens=result.output_tokens, cost_usd=result.cost_usd,
                 model=result.model,
@@ -1173,9 +1184,9 @@ def run_manager(
                 outcome = parse_manager_outcome(payload=json.loads(outcome_path.read_text()))
             except (OSError, ValueError) as caught:
                 error = f"Run finished without a valid outcome: {caught}"
-        state.finish_run(connection=connection, run_id=run_id, finish=state.RunFinish(
+        finish_run(connection=connection, run_id=run_id, finish=RunFinish(
             session_ref=result.session_ref,
-            outcome=OUTCOME_REPLIED if outcome is not None else state.OUTCOME_FAILED,
+            outcome=OUTCOME_REPLIED if outcome is not None else OUTCOME_FAILED,
             summary=outcome.reply[:500] if outcome is not None else None,
             question=None, error=error, input_tokens=result.input_tokens,
             output_tokens=result.output_tokens, cost_usd=result.cost_usd,
@@ -1184,7 +1195,7 @@ def run_manager(
             cache_write_tokens=result.cache_write_tokens,
             cache_read_tokens=result.cache_read_tokens,
         ))
-        state.mark_messages_consumed(connection=connection,
+        mark_messages_consumed(connection=connection,
                                      message_ids=[message.message_id for message in messages])
         answers = build_answers(questions=questions, outcome=outcome, error=error,
                                 manager_name=entry.manager.name, project_name=project.name)
@@ -1193,7 +1204,7 @@ def run_manager(
                                          author=author, token=token)
             saved = (f"\n\nMy unfinished changes are on branch `{rescue}`, so nothing is lost."
                      if rescue is not None else "")
-            state.add_alert(connection=connection, project=project.name, kind=KIND_MANAGER_REPLY,
+            add_alert(connection=connection, project=project.name, kind=KIND_MANAGER_REPLY,
                             text=f"Sorry, I couldn't finish that: {error}{saved}")
             send_answers(connection=connection, entry=entry, overseer_name=overseer_name,
                          answers=answers)
@@ -1205,7 +1216,7 @@ def run_manager(
             rescued = f"; leftovers pushed to {rescue}" if rescue is not None else ""
             return f"{project.name}: manager run #{run_id} failed: {error}{rescued}"
         for suggestion in suggestions:
-            state.mark_follow_up_filed(connection=connection,
+            mark_follow_up_filed(connection=connection,
                                        follow_up_id=suggestion.follow_up_id)
 
         # Push its file changes: to the default branch, or as a pull request for the charter
@@ -1228,7 +1239,7 @@ def run_manager(
                                          body=outcome.reply)
                 notes.append(f"The charter change is in [PR #{pull.number}]({pull.url}) for "
                              "you to merge.")
-                state.add_alert(connection=connection, project=project.name, kind=KIND_REVIEW,
+                add_alert(connection=connection, project=project.name, kind=KIND_REVIEW,
                                 text=f"**[Charter change · PR #{pull.number}]({pull.url})**\n"
                                      f"Review and merge it; the full reply is in the PR.")
             elif sync.pushed:
@@ -1240,10 +1251,10 @@ def run_manager(
             reply = f"**{card.title}**\n{reply}"
         if len(notes) > 0:
             reply += "\n\n" + "\n".join(f"• {note}" for note in notes)
-        state.add_alert(connection=connection, project=project.name, kind=KIND_MANAGER_REPLY,
+        add_alert(connection=connection, project=project.name, kind=KIND_MANAGER_REPLY,
                         text=reply)
         if outcome.escalate is not None:
-            state.add_alert(connection=connection, project=project.name, kind=KIND_NEEDS_OWNER,
+            add_alert(connection=connection, project=project.name, kind=KIND_NEEDS_OWNER,
                             text=f"{entry.manager.name} asks: {outcome.escalate}")
 
         # Send the answers to the overseer's questions back to her, and wake her
@@ -1263,7 +1274,7 @@ def run_manager(
 
             # An escalation with no pull request: the card's top line says what the owner is
             # waited on for (with a pull request, its link stays at the top instead)
-            cross_now = state.list_cross_pulls(connection=connection, project=project.name,
+            cross_now = list_cross_pulls(connection=connection, project=project.name,
                                                card_item_id=card.item_id)
             if status_end == STATUS_REVIEW and outcome.escalate is not None \
                     and card.issue is not None and len(card.issue.pulls) == 0 \
@@ -1362,13 +1373,13 @@ def test_file() -> None:
                             open_blockers=[10], labels=["auto-merge"],
                             pulls=[PullRef(number=21, state="OPEN", url="https://x/21")])),
     ]
-    run = state.RunRecord(
+    run = RunRecord(
         run_id=1, project="Content", agent="claude_code", card_item_id="I_1", card_title="Plan",
         session_ref=None, started_at="2026-11-19T23:45:00+00:00", finished_at=None,
         outcome="done", summary="Wrote the plan.", question=None, error=None, input_tokens=None,
         output_tokens=None, cost_usd=None, worker="Writer", model="claude-haiku-5-5",
     )
-    suggestion = state.PendingFollowUp(follow_up_id=1, title="Vendor fonts", why="Offline.",
+    suggestion = PendingFollowUp(follow_up_id=1, title="Vendor fonts", why="Offline.",
                                        card_title="Plan")
     digest = build_board_digest(board=Board(schema=schema, cards=cards), runs=[run],
                                 suggestions=[suggestion], default_worker="Writer")
@@ -1394,7 +1405,7 @@ def test_file() -> None:
     # A broadcast from the owner adds the note on what to do with it
     broadcast_prompt = build_manager_prompt(
         entry=entry, base="main",
-        messages=[f"{state.BROADCAST_START} Use the new style guide."])
+        messages=[f"{BROADCAST_START} Use the new style guide."])
     assert "Use the new style guide." in broadcast_prompt
     assert "goes to every project's manager at once" in broadcast_prompt
     assert "- **Writer** (qwen_code on local, takes unassigned cards): Python tips." in prompt
@@ -1423,8 +1434,8 @@ def test_file() -> None:
                                            "Designer": "worker"}
 
     # The overseer's questions are shown apart from the owner's and her relayed messages
-    question = state.PendingMessage(message_id=12, text="Is the walrus tip ready?",
-                                    card_item_id=None, kind=state.MESSAGE_QUESTION)
+    question = PendingMessage(message_id=12, text="Is the walrus tip ready?",
+                                    card_item_id=None, kind=MESSAGE_QUESTION)
     prompt_mixed = build_manager_prompt(
         entry=entry, base="main", questions=[question],
         messages=["From Overseer, relaying for Ada: push the walrus tip up."])
@@ -1457,16 +1468,16 @@ def test_file() -> None:
     import tempfile
     from simplesoftwarefactory.posts import KIND_MANAGER_ANSWER
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         woken = []
         for _ in range(2):
             send_answers(connection=connection, entry=entry, overseer_name="Overseer",
                          answers=answers, start_overseer=lambda name: woken.append(name))
         assert woken == ["Overseer"]
-        queued = state.list_pending_messages(connection=connection, project="Overseer")
-        assert [(m.kind, m.reply_to) for m in queued] == [(state.MESSAGE_ANSWER, 12),
-                                                          (state.MESSAGE_ANSWER, 13)]
-        posts = [row for row in state.list_unsent_alerts(connection=connection)
+        queued = list_pending_messages(connection=connection, project="Overseer")
+        assert [(m.kind, m.reply_to) for m in queued] == [(MESSAGE_ANSWER, 12),
+                                                          (MESSAGE_ANSWER, 13)]
+        posts = [row for row in list_unsent_alerts(connection=connection)
                  if row["kind"] == KIND_MANAGER_ANSWER]
         assert len(posts) == 1 and posts[0]["project"] == "Garden Planner"
         assert posts[0]["text"] == "**Answer to Overseer's question #12**\nYes: PR #21."
@@ -1475,19 +1486,19 @@ def test_file() -> None:
 
         # A question the secretary asked is answered to the secretary, who is woken, not the
         # overseer
-        secretary_question = state.add_message(connection=connection, project="Garden Planner",
+        secretary_question = add_message(connection=connection, project="Garden Planner",
                                                text="Is the seed order in?",
-                                               kind=state.MESSAGE_QUESTION, asker="Secretary")
+                                               kind=MESSAGE_QUESTION, asker="Secretary")
         woken.clear()
         assert send_answers(connection=connection, entry=entry, overseer_name="Overseer",
                             answers=[(secretary_question, "Is the seed order in?", "Yes.")],
                             start_overseer=lambda name: woken.append(name)) == 1
         assert woken == ["Secretary"]
-        assert [m.reply_to for m in state.list_pending_messages(connection=connection,
+        assert [m.reply_to for m in list_pending_messages(connection=connection,
                                                                 project="Secretary")] == [
             secretary_question]
-        assert state.list_pending_messages(connection=connection, project="Overseer") == [] or \
-            all(m.reply_to != secretary_question for m in state.list_pending_messages(
+        assert list_pending_messages(connection=connection, project="Overseer") == [] or \
+            all(m.reply_to != secretary_question for m in list_pending_messages(
                 connection=connection, project="Overseer"))
         connection.close()
 
@@ -1497,12 +1508,12 @@ def test_file() -> None:
     import tempfile
     from simplesoftwarefactory.posts import KIND_MANAGER_LIMITED
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         reset = datetime.now(UTC) + timedelta(hours=2)
         since = datetime.now(UTC) - timedelta(minutes=1)
-        from_owner = [state.PendingMessage(message_id=1, text="Status?", card_item_id=None)]
-        relayed = [state.PendingMessage(message_id=2, text="Any blockers?", card_item_id=None,
-                                        kind=state.MESSAGE_QUESTION)]
+        from_owner = [PendingMessage(message_id=1, text="Status?", card_item_id=None)]
+        relayed = [PendingMessage(message_id=2, text="Any blockers?", card_item_id=None,
+                                        kind=MESSAGE_QUESTION)]
         assert not tell_limited(connection=connection, project_name="Content", until=reset,
                                 timezone="America/Hermosillo", messages=relayed, since=since)
         for _ in range(2):
@@ -1511,7 +1522,7 @@ def test_file() -> None:
         assert tell_limited(connection=connection, project_name="Overseer", until=reset,
                             timezone="America/Hermosillo", speaker="Overseer", messages=from_owner,
                             since=since)
-        rows = [row for row in state.list_unsent_alerts(connection=connection)
+        rows = [row for row in list_unsent_alerts(connection=connection)
                 if row["kind"] == KIND_MANAGER_LIMITED]
         assert [(row["project"], row["speaker"]) for row in rows] == [("Content", None),
                                                                       ("Overseer", "Overseer")]

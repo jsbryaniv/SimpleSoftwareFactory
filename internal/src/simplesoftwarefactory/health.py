@@ -33,7 +33,9 @@ from datetime import datetime, timedelta, UTC
 import requests
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.alerts import add_alert, list_unsent_alerts
+from simplesoftwarefactory.state.holds import clear_outage, get_outage, mark_outage_alerted, save_outage
+from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.accounts import Account, read_secret
 from simplesoftwarefactory.posts import KIND_MODEL_BACK, KIND_MODEL_DOWN, PLATFORM_NAME
 
@@ -133,18 +135,18 @@ def check_local_servers(
 
         # Up: end any outage, saying so if the owner heard about it
         if problem is None:
-            cleared = state.clear_outage(connection=connection, name=account.name)
+            cleared = clear_outage(connection=connection, name=account.name)
             if cleared is not None:
                 lines.append(f"health: {account.name} answers again")
                 if cleared["alerted"]:
-                    state.add_alert(connection=connection, project=PLATFORM_NAME,
+                    add_alert(connection=connection, project=PLATFORM_NAME,
                                     kind=KIND_MODEL_BACK,
                                     text=f"{account.describe()} answers again.")
             continue
 
         # Down: record it, and ping once it has been down a while
-        state.save_outage(connection=connection, name=account.name, error=problem, now=now)
-        outage = state.get_outage(connection=connection, name=account.name)
+        save_outage(connection=connection, name=account.name, error=problem, now=now)
+        outage = get_outage(connection=connection, name=account.name)
         assert outage is not None
         since = datetime.fromisoformat(outage["since"])
         down_for = now - since
@@ -156,10 +158,10 @@ def check_local_servers(
         if len(reason) > REASON_LENGTH:
             reason = reason[:REASON_LENGTH - 1] + "…"
         minutes = int(down_for.total_seconds() // 60)
-        state.add_alert(connection=connection, project=PLATFORM_NAME, kind=KIND_MODEL_DOWN,
+        add_alert(connection=connection, project=PLATFORM_NAME, kind=KIND_MODEL_DOWN,
                         text=(f"{account.describe()} has been down {minutes} min; workers on it "
                               f"can't run.\n> {reason}"))
-        state.mark_outage_alerted(connection=connection, name=account.name)
+        mark_outage_alerted(connection=connection, name=account.name)
     return lines
 
 
@@ -180,9 +182,9 @@ def test_file() -> None:
     local = get_fallback_account(tool=AGENT_QWEN_CODE)
     mismatch = "Failed to initialize NVML: Driver/library version mismatch"
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         def kinds() -> List[str]:
-            return [row["kind"] for row in state.list_unsent_alerts(connection=connection)]
+            return [row["kind"] for row in list_unsent_alerts(connection=connection)]
         def down(account: Account) -> str | None:
             return "no answer"
         def up(account: Account) -> str | None:
@@ -202,7 +204,7 @@ def test_file() -> None:
         for _ in range(2):
             check_local_servers(connection=connection, accounts=[local], now=later, check=down,
                                 explain=lambda: mismatch, own_server=local.name)
-        alerts = state.list_unsent_alerts(connection=connection)
+        alerts = list_unsent_alerts(connection=connection)
         assert [row["kind"] for row in alerts] == [KIND_MODEL_DOWN]
         assert mismatch in alerts[0]["text"] and "down 31 min" in alerts[0]["text"]
 

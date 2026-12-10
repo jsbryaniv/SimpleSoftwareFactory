@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Dict, List
     from simplesoftwarefactory.board import Board
-    from simplesoftwarefactory.state import RunRecord
+    from simplesoftwarefactory.state.runs import RunRecord
 
 # Regular imports
 import re
@@ -285,7 +285,7 @@ def test_file() -> None:
     """Module-level smoke test."""
 
     # Local imports used only by the test
-    from simplesoftwarefactory.state import RunRecord
+    from simplesoftwarefactory.state.runs import RunRecord
     from simplesoftwarefactory.board import Board, BoardSchema, Card, STATUS_DONE
 
     # Channel names are lowercase and dashed

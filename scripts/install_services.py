@@ -48,7 +48,7 @@ import subprocess
 from pathlib import Path
 
 # Local imports
-from simplesoftwarefactory.state import STATE_HOME
+from simplesoftwarefactory.state.store import STATE_HOME
 from simplesoftwarefactory.settings import CONFIG_DIR, REPO_ROOT
 from simplesoftwarefactory.registry import load_registry
 from simplesoftwarefactory.self_update import SELF_UPDATE_VARIABLE

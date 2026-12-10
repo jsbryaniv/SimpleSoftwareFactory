@@ -26,7 +26,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 # Local imports
-from simplesoftwarefactory import dispatcher, state
+from simplesoftwarefactory import dispatcher
+from simplesoftwarefactory.state.follow_ups import add_follow_ups
+from simplesoftwarefactory.state.holds import set_pause
+from simplesoftwarefactory.state.messages import add_message, list_pending_messages
+from simplesoftwarefactory.state.runs import OUTCOME_CONTEXT_FULL, OUTCOME_FAILED, OUTCOME_LIMITED, OUTCOME_TIMED_OUT
+from simplesoftwarefactory.state.runs import RunFinish, finish_run, start_run
+from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.board import Board, BoardSchema, Card, IssueRef, PullRef
 from simplesoftwarefactory.board import STATUS_BLOCKED, STATUS_IN_PROGRESS, STATUS_TODO
 from simplesoftwarefactory.git_sync import CommitAuthor, PrepareResult, SyncResult
@@ -211,15 +217,15 @@ def _get_outcome_name(scenario: Scenario) -> str:
 
     # Stopped runs first, then the agent's own outcome, then a failure
     if scenario.is_limited:
-        outcome_name = state.OUTCOME_LIMITED
+        outcome_name = OUTCOME_LIMITED
     elif scenario.is_timed_out:
-        outcome_name = state.OUTCOME_TIMED_OUT
+        outcome_name = OUTCOME_TIMED_OUT
     elif scenario.is_context_full:
-        outcome_name = state.OUTCOME_CONTEXT_FULL
+        outcome_name = OUTCOME_CONTEXT_FULL
     elif scenario.outcome is not None:
         outcome_name = scenario.outcome.outcome
     else:
-        outcome_name = state.OUTCOME_FAILED
+        outcome_name = OUTCOME_FAILED
 
     # Return output
     return outcome_name
@@ -255,33 +261,33 @@ def run_scenario(scenario: Scenario) -> Record:
 
     with tempfile.TemporaryDirectory() as folder_text:
         folder     = Path(folder_text)
-        connection = state.open_state(db_path=folder / "state.db")
+        connection = open_state(db_path=folder / "state.db")
 
         # Lay down what happened before the run
         outcome_name = _get_outcome_name(scenario=scenario)
         for _ in range(scenario.n_runs_before):
-            run_id = state.start_run(connection=connection, project=PROJECT_NAME, agent=worker.agent,
+            run_id = start_run(connection=connection, project=PROJECT_NAME, agent=worker.agent,
                                      card_item_id=CARD_ID, card_title=CARD_TITLE, worker=worker.name)
-            state.finish_run(connection=connection, run_id=run_id, finish=state.RunFinish(
+            finish_run(connection=connection, run_id=run_id, finish=RunFinish(
                 session_ref=None, outcome=outcome_name, summary=None, question=None, error=None,
                 input_tokens=None, output_tokens=None, cost_usd=None))
         if scenario.message is not None:
-            state.add_message(connection=connection, project=PROJECT_NAME, text=scenario.message,
+            add_message(connection=connection, project=PROJECT_NAME, text=scenario.message,
                               card_item_id=CARD_ID)
         if scenario.is_paused:
-            state.set_pause(connection=connection, scope=PROJECT_NAME)
+            set_pause(connection=connection, scope=PROJECT_NAME)
 
         # Stand in for the agent: log the run as the launcher would and report the scenario's result
         def run_card(**options: Any) -> RunReport:
             record.is_agent_run = True
-            run_id = state.start_run(connection=connection, project=PROJECT_NAME, agent=worker.agent,
+            run_id = start_run(connection=connection, project=PROJECT_NAME, agent=worker.agent,
                                      card_item_id=CARD_ID, card_title=CARD_TITLE, worker=worker.name)
-            state.finish_run(connection=connection, run_id=run_id, finish=state.RunFinish(
+            finish_run(connection=connection, run_id=run_id, finish=RunFinish(
                 session_ref="s-1", outcome=outcome_name, question=None, error=scenario.error,
                 summary=scenario.outcome.summary if scenario.outcome is not None else None,
                 input_tokens=None, output_tokens=None, cost_usd=None))
             if scenario.outcome is not None and len(scenario.outcome.follow_ups) > 0:
-                state.add_follow_ups(connection=connection, run_id=run_id, project=PROJECT_NAME,
+                add_follow_ups(connection=connection, run_id=run_id, project=PROJECT_NAME,
                                      follow_ups=scenario.outcome.follow_ups)
             return RunReport(run_id=run_id, outcome=scenario.outcome, error=scenario.error, session_ref="s-1",
                              resumed=False, limited=scenario.is_limited, timed_out=scenario.is_timed_out,
@@ -341,7 +347,7 @@ def run_scenario(scenario: Scenario) -> Record:
         # Collect what the run stored
         posts = connection.execute("SELECT kind FROM alerts ORDER BY id").fetchall()
         record.posts = [post["kind"] for post in posts]
-        messages = state.list_pending_messages(connection=connection, project=PROJECT_NAME)
+        messages = list_pending_messages(connection=connection, project=PROJECT_NAME)
         record.manager_messages = len([message for message in messages if message.card_item_id is None])
         connection.close()
 
@@ -388,7 +394,7 @@ def run_review(status: str, pull_state: str, *, feedback: List[str] | None = Non
         record.manager_starts += 1
 
     with tempfile.TemporaryDirectory() as folder_text:
-        connection = state.open_state(db_path=Path(folder_text) / "state.db")
+        connection = open_state(db_path=Path(folder_text) / "state.db")
 
         # Run the pass
         replacements = {
@@ -406,7 +412,7 @@ def run_review(status: str, pull_state: str, *, feedback: List[str] | None = Non
         # Collect what the pass stored
         posts = connection.execute("SELECT kind FROM alerts ORDER BY id").fetchall()
         record.posts = [post["kind"] for post in posts]
-        messages = state.list_pending_messages(connection=connection, project=PROJECT_NAME)
+        messages = list_pending_messages(connection=connection, project=PROJECT_NAME)
         record.manager_messages = len([message for message in messages if message.card_item_id is None])
         record.worker_messages  = len([message for message in messages if message.card_item_id is not None])
         connection.close()

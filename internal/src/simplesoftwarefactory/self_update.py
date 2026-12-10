@@ -38,7 +38,7 @@ from pathlib import Path
 from dataclasses import dataclass
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.store import STATE_HOME
 from simplesoftwarefactory.settings import REPO_ROOT
 
 
@@ -68,11 +68,11 @@ HAS_PYTEST_TIMEOUT_SECONDS = 60
 TEST_TIMEOUT_SECONDS       = 600
 
 # Where the last commit whose tests failed is remembered, so it is reported once
-FAILED_PATH = state.STATE_HOME / "simplesoftwarefactory" / "deploy_failed_commit"
+FAILED_PATH = STATE_HOME / "simplesoftwarefactory" / "deploy_failed_commit"
 
 # Where a commit that could not be tested at all (no test runner, a timeout, a failed install) is
 # remembered, so its problem is reported once. Such a commit is retried each cycle, not skipped.
-PROBLEM_PATH = state.STATE_HOME / "simplesoftwarefactory" / "deploy_problem_commit"
+PROBLEM_PATH = STATE_HOME / "simplesoftwarefactory" / "deploy_problem_commit"
 
 
 # ------------------------------------

@@ -48,7 +48,11 @@ if TYPE_CHECKING:
 from dataclasses import dataclass
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.follow_ups import add_follow_ups, list_follow_up_titles_for_card
+from simplesoftwarefactory.state.runs import OUTCOME_CONTEXT_FULL, OUTCOME_FAILED, OUTCOME_LIMITED, OUTCOME_TIMED_OUT
+from simplesoftwarefactory.state.runs import RunFinish, TRIGGER_CARD, finish_run, list_runs, start_run
+from simplesoftwarefactory.state.sessions import SessionRecord, get_live_session, retire_session, save_session
+from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.agents import claude_code, qwen_code
 from simplesoftwarefactory.task_prompt import build_task_prompt
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, SESSION_PER_CARD
@@ -125,18 +129,18 @@ def _build_finish(
     agent_result: AgentRunResult,
     outcome: Outcome | None,
     error: str | None,
-) -> state.RunFinish:
+) -> RunFinish:
     """Return the run log entry for a finished run."""
 
     # Assemble finish
-    outcome_name = outcome.outcome if outcome is not None else state.OUTCOME_FAILED
+    outcome_name = outcome.outcome if outcome is not None else OUTCOME_FAILED
     if agent_result.limited:
-        outcome_name = state.OUTCOME_LIMITED
+        outcome_name = OUTCOME_LIMITED
     if agent_result.timed_out:
-        outcome_name = state.OUTCOME_TIMED_OUT
+        outcome_name = OUTCOME_TIMED_OUT
     if agent_result.context_full:
-        outcome_name = state.OUTCOME_CONTEXT_FULL
-    finish = state.RunFinish(
+        outcome_name = OUTCOME_CONTEXT_FULL
+    finish = RunFinish(
         session_ref=agent_result.session_ref,
         outcome=outcome_name,
         summary=outcome.summary if outcome is not None else None,
@@ -235,7 +239,7 @@ def run_card(
 
     # Choose session
     session_key = get_session_key(member=member)
-    session = state.get_live_session(
+    session = get_live_session(
         connection=connection,
         project=project.name,
         agent=session_key,
@@ -243,7 +247,7 @@ def run_card(
     fresh = fresh or context_full
     other_card = session is not None and session.card_item_id != card.item_id
     if session is not None and (fresh or (member.session == SESSION_PER_CARD and other_card)):
-        state.retire_session(
+        retire_session(
             connection=connection,
             session_id=session.session_id,
             reason="fresh start requested" if fresh else "new card",
@@ -254,7 +258,7 @@ def run_card(
     # Prepare run
     outcome_path = get_outcome_path(folder=folder)
     outcome_path.unlink(missing_ok=True)
-    known_follow_ups = state.list_follow_up_titles_for_card(
+    known_follow_ups = list_follow_up_titles_for_card(
         connection=connection,
         project=project.name,
         card_item_id=card.item_id,
@@ -282,14 +286,14 @@ def run_card(
         folder=folder,
         context_full=context_full,
     )
-    run_id = state.start_run(
+    run_id = start_run(
         connection=connection,
         project=project.name,
         agent=member.agent,
         card_item_id=card.item_id,
         card_title=card.title,
         worker=member.name,
-        trigger_kind=state.TRIGGER_CARD,
+        trigger_kind=TRIGGER_CARD,
     )
 
     # Run agent
@@ -318,19 +322,19 @@ def run_card(
     # Update sessions (a full session is never resumed, so it is not kept)
     if agent_result.context_full:
         if session is not None:
-            state.retire_session(
+            retire_session(
                 connection=connection,
                 session_id=session.session_id,
                 reason="context full",
             )
     elif agent_result.session_lost and session is not None:
-        state.retire_session(
+        retire_session(
             connection=connection,
             session_id=session.session_id,
             reason="could not resume",
         )
     elif agent_result.session_ref is not None and agent_result.session_ref != session_ref_requested:
-        state.save_session(
+        save_session(
             connection=connection,
             project=project.name,
             agent=session_key,
@@ -340,9 +344,9 @@ def run_card(
 
     # Record run and follow-ups
     finish = _build_finish(agent_result=agent_result, outcome=outcome, error=error)
-    state.finish_run(connection=connection, run_id=run_id, finish=finish)
+    finish_run(connection=connection, run_id=run_id, finish=finish)
     if outcome is not None and len(outcome.follow_ups) > 0:
-        state.add_follow_ups(
+        add_follow_ups(
             connection=connection,
             run_id=run_id,
             project=project.name,
@@ -371,7 +375,7 @@ def reset_session(
     project: Project,
     member: Member,
     reason: str,
-) -> state.SessionRecord | None:
+) -> SessionRecord | None:
     """
     Retire a team member's live session in a project. Writes to the state store.
 
@@ -388,15 +392,15 @@ def reset_session(
 
     Returns
     -------
-    state.SessionRecord | None
+    SessionRecord | None
         The session retired, or None if the member had no live session.
     """
 
     # Find and retire the live session
-    session = state.get_live_session(connection=connection, project=project.name,
+    session = get_live_session(connection=connection, project=project.name,
                                      agent=get_session_key(member=member))
     if session is not None:
-        state.retire_session(connection=connection, session_id=session.session_id, reason=reason)
+        retire_session(connection=connection, session_id=session.session_id, reason=reason)
 
     # Return output
     return session
@@ -453,7 +457,7 @@ def test_file() -> None:
         return fake_agent
 
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         project = Project(
             name="Animal Facts",
             folder=Path(folder),
@@ -480,13 +484,13 @@ def test_file() -> None:
                           folder=Path(folder))
         assert report.outcome is not None and report.outcome.outcome == "progress"
         assert not report.resumed
-        live = state.get_live_session(
+        live = get_live_session(
             connection=connection,
             project="Animal Facts",
             agent=get_session_key(member=member),
         )
         assert live is not None and live.session_ref == "s-1"
-        assert state.list_runs(connection=connection, project="Animal Facts")[0].worker == (
+        assert list_runs(connection=connection, project="Animal Facts")[0].worker == (
             "CodeMonkey")
         assert compact_seen[-1] == 0.7  # Claude Code's default for workers
 
@@ -504,8 +508,8 @@ def test_file() -> None:
         report = run_card(connection=connection, project=project, card=card, member=member,
                           folder=Path(folder))
         assert report.outcome is None and report.error is not None and "outcome" in report.error
-        runs = state.list_runs(connection=connection, project="Animal Facts")
-        assert [run.outcome for run in runs] == [state.OUTCOME_FAILED, "done", "progress"]
+        runs = list_runs(connection=connection, project="Animal Facts")
+        assert [run.outcome for run in runs] == [OUTCOME_FAILED, "done", "progress"]
 
         # Fresh retires the live session before running
         AGENT_RUNNERS[AGENT_CLAUDE_CODE] = make_fake_agent(
@@ -535,7 +539,7 @@ def test_file() -> None:
         report = run_card(connection=connection, project=project, card=card_b, member=member,
                           folder=Path(folder), stopped_after_minutes=180)
         assert report.resumed
-        live_b = state.get_live_session(connection=connection, project="Animal Facts",
+        live_b = get_live_session(connection=connection, project="Animal Facts",
                                         agent=get_session_key(member=member))
         assert live_b is not None and live_b.card_item_id == "I_2"
 
@@ -547,7 +551,7 @@ def test_file() -> None:
         assert not report.resumed and report.session_ref == "s-a2"
 
         # A session from before sessions had cards belongs to none, so it is never resumed
-        state.save_session(connection=connection, project="Animal Facts",
+        save_session(connection=connection, project="Animal Facts",
                            agent=get_session_key(member=member), session_ref="f9c9a6cb")
         report = run_card(connection=connection, project=project, card=card, member=member,
                           folder=Path(folder))
@@ -573,9 +577,9 @@ def test_file() -> None:
         report = run_card(connection=connection, project=project, card=card, member=member,
                           folder=Path(folder))
         assert report.resumed and report.context_full and report.outcome is None
-        assert state.list_runs(connection=connection, project="Animal Facts")[0].outcome == (
-            state.OUTCOME_CONTEXT_FULL)
-        assert state.get_live_session(connection=connection, project="Animal Facts",
+        assert list_runs(connection=connection, project="Animal Facts")[0].outcome == (
+            OUTCOME_CONTEXT_FULL)
+        assert get_live_session(connection=connection, project="Animal Facts",
                                       agent=get_session_key(member=member)) is None
         progress_agent = make_fake_agent(
             outcome_payload={"outcome": "progress", "summary": "Read less."}, session_ref="s-r")
@@ -587,7 +591,7 @@ def test_file() -> None:
             prompts.append((prompt, session_requested))
             return progress_agent(folder, prompt, session_requested, timeout)
         AGENT_RUNNERS[AGENT_CLAUDE_CODE] = retry_agent
-        state.save_session(connection=connection, project="Animal Facts",
+        save_session(connection=connection, project="Animal Facts",
                            agent=get_session_key(member=member), session_ref="s-old",
                            card_item_id=card.item_id)
         report = run_card(connection=connection, project=project, card=card, member=member,
@@ -628,7 +632,7 @@ def test_file() -> None:
         run_card(connection=connection, project=project, card=card, member=haiku,
                  folder=Path(folder))
         assert model_seen[-1] == "haiku"
-        assert state.list_runs(connection=connection, project="Animal Facts")[0].model == "haiku"
+        assert list_runs(connection=connection, project="Animal Facts")[0].model == "haiku"
 
         connection.close()
 
@@ -657,7 +661,7 @@ def test_file() -> None:
             run_git("commit", "-q", "-m", "checks", cwd=work)
             run_git("push", "-q", "origin", "HEAD:main", cwd=work)
             run_git("fetch", "-q", "origin", cwd=work)
-            connection = state.open_state(db_path=root / "state.db")
+            connection = open_state(db_path=root / "state.db")
             ran: list[str] = []
             def fake_check(spec: CheckSpec, folder: Path, request_id: str,
                            slots: int) -> CheckResult:

@@ -44,7 +44,7 @@ A worker:
 5. On done, opens a pull request that closes the card's issue (if none is open yet and the
    branch really changes something, git_sync.has_diff). Each other repo whose branch changed gets
    a pull request too, opened by the platform, linking the card and recorded against it
-   (state.add_cross_pull). A finished card goes to Merge, where its manager merges its pull
+   (add_cross_pull). A finished card goes to Merge, where its manager merges its pull
    requests when they are clean and tested (and a message tells the manager so). Only a card
    labeled owner-review (or review), a worker's review request, or a merge the platform could not
    make waits in Review, with a ping to the owner. A card labeled auto-merge has its own pull
@@ -92,7 +92,7 @@ if TYPE_CHECKING:
     import sqlite3
     from typing import Callable, Dict, List
     from simplesoftwarefactory.settings import Settings
-    from simplesoftwarefactory.state import PendingMessage
+    from simplesoftwarefactory.state.messages import PendingMessage
     from simplesoftwarefactory.projects import Member
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry, Registry
 
@@ -106,7 +106,17 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, UTC
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.alerts import add_alert, has_alert_since, list_unsent_alerts
+from simplesoftwarefactory.state.cards import CrossPull, add_cross_pull, has_repeated, list_cross_pulls, mark_repeated
+from simplesoftwarefactory.state.follow_ups import list_follow_up_titles_for_run
+from simplesoftwarefactory.state.holds import is_paused
+from simplesoftwarefactory.state.messages import add_message, count_messages_since, list_message_refs
+from simplesoftwarefactory.state.messages import list_pending_messages, mark_messages_consumed
+from simplesoftwarefactory.state.runs import MANAGER_RUN_CARD, OUTCOME_CONTEXT_FULL, OUTCOME_FAILED, OUTCOME_LIMITED
+from simplesoftwarefactory.state.runs import OUTCOME_TIMED_OUT, RunFinish, count_runs_since, count_trailing_outcomes
+from simplesoftwarefactory.state.runs import finish_run, get_last_run_for_card, list_runs_between, start_run
+from simplesoftwarefactory.state.store import STATE_HOME, open_state
+from simplesoftwarefactory.state.waiting import clear_waiting, list_waiting_ahead, mark_waiting
 from simplesoftwarefactory.utils.locks import try_lock
 from simplesoftwarefactory.utils.processes import start_background
 from simplesoftwarefactory.settings import REPO_ROOT
@@ -155,7 +165,7 @@ from simplesoftwarefactory import usage_limits
 # ------------------------------------
 
 # Where per-project lock files live, and the run slots' lock files among them
-LOCK_DIR = state.STATE_HOME / "simplesoftwarefactory" / "locks"
+LOCK_DIR = STATE_HOME / "simplesoftwarefactory" / "locks"
 SLOT_PREFIX = "run-slot-"
 
 # A project that has not checked in line for this long lost its place (its worker crashed)
@@ -193,10 +203,10 @@ TIMEOUTS_BEFORE_BLOCKED = 3
 CONTEXT_FULLS_BEFORE_BLOCKED = 2
 
 # Where each worker's copy of its project's repo lives: workers/<project>/<worker>
-WORKERS_DIR = state.STATE_HOME / "simplesoftwarefactory" / "workers"
+WORKERS_DIR = STATE_HOME / "simplesoftwarefactory" / "workers"
 
 # Where worker logs go, and the script a worker runs
-LOG_DIR = state.STATE_HOME / "simplesoftwarefactory" / "logs"
+LOG_DIR = STATE_HOME / "simplesoftwarefactory" / "logs"
 DISPATCH_SCRIPT = REPO_ROOT / "scripts" / "dispatch.py"
 
 # Card status for each outcome (done becomes Done instead when there is nothing to review)
@@ -205,7 +215,7 @@ OUTCOME_TO_STATUS = {
     OUTCOME_PROGRESS:     STATUS_IN_PROGRESS,
     OUTCOME_BLOCKED:      STATUS_BLOCKED,
     OUTCOME_NEEDS_OWNER:   STATUS_IN_PROGRESS,
-    state.OUTCOME_FAILED: STATUS_BLOCKED,
+    OUTCOME_FAILED: STATUS_BLOCKED,
 }
 
 
@@ -398,9 +408,9 @@ def is_context_full_blocked(connection: sqlite3.Connection, project: str,
                             card_item_id: str) -> bool:
     """Return True once CONTEXT_FULLS_BEFORE_BLOCKED runs in a row on the card ran out of
     context; before that, the next run retries the card in a fresh session."""
-    fills = state.count_trailing_outcomes(connection=connection, project=project,
+    fills = count_trailing_outcomes(connection=connection, project=project,
                                           card_item_id=card_item_id,
-                                          outcome=state.OUTCOME_CONTEXT_FULL)
+                                          outcome=OUTCOME_CONTEXT_FULL)
     return fills >= CONTEXT_FULLS_BEFORE_BLOCKED
 
 
@@ -504,7 +514,7 @@ def build_run_commit_message(
     run_id : int
         The run.
     outcome_name : str
-        The agent's outcome, or state.OUTCOME_FAILED, OUTCOME_LIMITED or OUTCOME_TIMED_OUT.
+        The agent's outcome, or OUTCOME_FAILED, OUTCOME_LIMITED or OUTCOME_TIMED_OUT.
     summary : str | None
         The agent's one-line summary, if it reported one.
     error : str | None
@@ -517,12 +527,12 @@ def build_run_commit_message(
     str
         The commit message.
     """
-    if outcome_name == state.OUTCOME_TIMED_OUT:
+    if outcome_name == OUTCOME_TIMED_OUT:
         return (f"{card_title}: work so far (run #{run_id} stopped by the "
                 f"{limit_minutes}-minute time limit)")
-    if outcome_name == state.OUTCOME_LIMITED:
+    if outcome_name == OUTCOME_LIMITED:
         return f"{card_title}: work so far (run #{run_id} hit a usage limit)"
-    if outcome_name == state.OUTCOME_FAILED or summary is None:
+    if outcome_name == OUTCOME_FAILED or summary is None:
         detail = f"\n\n{error.strip()[:500]}" if error else ""
         return f"{card_title}: work so far (run #{run_id} failed){detail}"
     return f"{card_title}: {summary}\n\nRun #{run_id}, outcome {outcome_name}."
@@ -692,7 +702,7 @@ def check_stalls(
     project = entry.project
     last_run_times: Dict[str, datetime | None] = {}
     for card in board.cards:
-        run_last = state.get_last_run_for_card(
+        run_last = get_last_run_for_card(
             connection=connection,
             project=project.name,
             card_item_id=card.item_id,
@@ -712,7 +722,7 @@ def check_stalls(
         stall_hours=dispatcher.stall_hours,
     )
     for card in stalls:
-        if state.has_alert_since(
+        if has_alert_since(
             connection=connection,
             project=project.name,
             kind=KIND_STALLED,
@@ -720,7 +730,7 @@ def check_stalls(
             since=start_of_day,
         ):
             continue
-        state.add_alert(
+        add_alert(
             connection=connection,
             project=project.name,
             kind=KIND_STALLED,
@@ -756,14 +766,14 @@ def check_due_soon(
     reported = []
     start_of_day = get_start_of_day(now=now, dispatcher=dispatcher)
     for card, due in find_due_soon(board=board, now=now, dispatcher=dispatcher):
-        if state.has_alert_since(connection=connection, project=entry.project.name,
+        if has_alert_since(connection=connection, project=entry.project.name,
                                  kind=KIND_DUE, card_item_id=card.item_id, since=start_of_day):
             continue
         number = f" (#{card.issue.number})" if card.issue is not None else ""
         when = "was due" if due <= now else "is due"
         hint = DUE_HINTS.get(card.status or "", "")
         due_text = format_time(moment=due, timezone=dispatcher.timezone)
-        state.add_alert(
+        add_alert(
             connection=connection, project=entry.project.name, kind=KIND_DUE,
             text=(f"{card.title!r}{number} {when} {due_text} but is "
                   f"{card.status or 'not on the board'}. {hint}").strip(),
@@ -806,7 +816,7 @@ def post_morning_summary(
     # Once a day
     project_name = entry.project.name
     start_of_day = get_start_of_day(now=now, dispatcher=dispatcher)
-    if state.has_alert_since(
+    if has_alert_since(
         connection=connection,
         project=project_name,
         kind=KIND_SUMMARY,
@@ -816,13 +826,13 @@ def post_morning_summary(
         return False
 
     # Build from the board and yesterday's runs
-    runs_yesterday = state.list_runs_between(
+    runs_yesterday = list_runs_between(
         connection=connection,
         project=project_name,
         start=start_of_day - timedelta(days=1),
         end=start_of_day,
     )
-    runs_yesterday = [run for run in runs_yesterday if run.card_item_id != state.MANAGER_RUN_CARD]
+    runs_yesterday = [run for run in runs_yesterday if run.card_item_id != MANAGER_RUN_CARD]
     day_label = start_of_day.strftime("%A, %B %-d")
     summary = build_morning_summary(
         project_name=project_name,
@@ -830,7 +840,7 @@ def post_morning_summary(
         runs_yesterday=runs_yesterday,
         day_label=day_label,
     )
-    state.add_alert(connection=connection, project=project_name, kind=KIND_SUMMARY, text=summary)
+    add_alert(connection=connection, project=project_name, kind=KIND_SUMMARY, text=summary)
 
     # Done
     return True
@@ -856,7 +866,7 @@ def move_card_and_post(
     text = f"{card.title}: {card.status} → {status}"
     if pull is not None:
         text += f" · [PR #{pull.number}]({pull.url})"
-    state.add_alert(
+    add_alert(
         connection=connection,
         project=project_name,
         kind=KIND_MOVED,
@@ -1025,7 +1035,7 @@ def check_reviews(
     Move cards whose pull requests have all merged to Done, and those whose pull request was
     closed unmerged (none open) to Blocked; queue new comments on open pull requests for the
     agent. A card's pull requests are its issue's own and those the platform opened in its
-    other repos (state.list_cross_pulls), decided together by decide_review. Writes to GitHub
+    other repos (list_cross_pulls), decided together by decide_review. Writes to GitHub
     and the state store.
     Also queue the worker of the top conflicting pull request (queue_conflict_fix).
 
@@ -1063,7 +1073,7 @@ def check_reviews(
         cross: List[PullRef] = []
         recorded = []
         if card.status != STATUS_DONE:
-            recorded = state.list_cross_pulls(connection=connection, project=project_name,
+            recorded = list_cross_pulls(connection=connection, project=project_name,
                                               card_item_id=card.item_id)
         try:
             for record in recorded:
@@ -1105,7 +1115,7 @@ def check_reviews(
             channel = get_channel_name(project_name=project_name)
             closed = [pull for pull in pulls if pull.state not in (PULL_MERGED, "OPEN")]
             which = f" ({name(closed[-1])})" if len(cross) > 0 and closed else ""
-            state.add_alert(
+            add_alert(
                 connection=connection,
                 project=project_name,
                 kind=KIND_CLOSED,
@@ -1149,7 +1159,7 @@ def check_reviews(
                 where = name(pull_open)
                 heading = f"pull request {where}" if "/" not in where else where
                 for item in status_open.feedback:
-                    message_id = state.add_message(
+                    message_id = add_message(
                         connection=connection,
                         project=project_name,
                         text=f"{item.author} on {heading}: {item.text}",
@@ -1160,7 +1170,7 @@ def check_reviews(
 
                 # A change request the worker hasn't been handed yet: it is the worker's turn
                 if status_open.decision == "changes":
-                    marker = state.add_message(
+                    marker = add_message(
                         connection=connection,
                         project=project_name,
                         text=(f"{entry.project.owner} requested changes on {heading}. Its "
@@ -1187,7 +1197,7 @@ def check_reviews(
                                    status=STATUS_MERGE, pull=open_pulls[-1],
                                    speaker=get_card_member(entry=entry, card=card).name)
                 head = open_pulls[-1]
-                state.add_message(
+                add_message(
                     connection=connection,
                     project=project_name,
                     text=(f"{entry.project.owner} approved {name(head)} for {card.title!r}. It "
@@ -1262,10 +1272,10 @@ def queue_conflict_fix(
     # One at a time: wait while a conflict message is unread, or a queued one still conflicts
     def get_ref(pull: PullRef) -> str:
         return f"{CONFLICT_REF_PREFIX}{pull.number}:{pull.head_oid}"
-    if len(state.list_message_refs(connection=connection, project=project_name,
+    if len(list_message_refs(connection=connection, project=project_name,
                                    ref_prefix=CONFLICT_REF_PREFIX, pending_only=True)) > 0:
         return []
-    queued = set(state.list_message_refs(connection=connection, project=project_name,
+    queued = set(list_message_refs(connection=connection, project=project_name,
                                          ref_prefix=CONFLICT_REF_PREFIX))
     if any(get_ref(pull=pull) in queued for _, pull in conflicting):
         return []
@@ -1273,7 +1283,7 @@ def queue_conflict_fix(
     # Queue the top one's worker
     card, pull = conflicting[0]
     worker = get_card_member(entry=entry, card=card).name
-    message_id = state.add_message(
+    message_id = add_message(
         connection=connection, project=project_name, card_item_id=card.item_id,
         source_ref=get_ref(pull=pull),
         text=(f"Your PR #{pull.number} conflicts with main: merge main in, resolve, run the "
@@ -1288,7 +1298,7 @@ def queue_conflict_fix(
             f"so {worker} is queued to resolve it.")
     if waiting:
         text += f" Also conflicting, waiting their turn: {waiting}."
-    state.add_alert(connection=connection, project=project_name, kind=KIND_CONFLICT,
+    add_alert(connection=connection, project=project_name, kind=KIND_CONFLICT,
                     text=text, card_item_id=card.item_id)
 
     # Return output
@@ -1324,12 +1334,12 @@ def schedule_repeats(
         waiting_to_start = card.status in (STATUS_TODO, STATUS_BACKLOG, None)
         if card.repeat is None or card.issue is None or waiting_to_start:
             continue
-        if state.has_repeated(connection=connection, card_item_id=card.item_id):
+        if has_repeated(connection=connection, card_item_id=card.item_id):
             continue
         next_start = get_next_start(start_text=card.start, repeat_text=card.repeat,
                                     until_text=card.repeat_until, now=now, timezone=timezone)
         if next_start is None:
-            state.mark_repeated(connection=connection, card_item_id=card.item_id,
+            mark_repeated(connection=connection, card_item_id=card.item_id,
                                 next_item_id=None)
             lines.append(f"{entry.project.name}: {card.title!r} doesn't repeat again")
             continue
@@ -1337,7 +1347,7 @@ def schedule_repeats(
         # Make the copy, then remember it before setting its fields (so it is made once)
         item_id = add_issue_card(settings=settings, board=board, repo=repo, title=card.title,
                                  body=card.body, status=STATUS_TODO)
-        state.mark_repeated(connection=connection, card_item_id=card.item_id,
+        mark_repeated(connection=connection, card_item_id=card.item_id,
                             next_item_id=item_id)
         board_new, new = wait_for_card(settings=settings, board_number=entry.project.board_number,
                                        item_id=item_id, repo=repo)
@@ -1354,7 +1364,7 @@ def schedule_repeats(
         for label in card.issue.labels:
             set_label(settings=settings, card=new, label=label, on=True)
         number = new.issue.number if new.issue is not None else "?"
-        state.add_alert(connection=connection, project=entry.project.name, kind=KIND_SCHEDULED,
+        add_alert(connection=connection, project=entry.project.name, kind=KIND_SCHEDULED,
                         text=f"Next {card.title!r} scheduled as #{number}, starting {start_text}.",
                         card_item_id=new.item_id)
         lines.append(f"{entry.project.name}: next {card.title!r} is #{number} at {start_text}")
@@ -1390,7 +1400,7 @@ def push_run_work(
     sync = sync_branch(folder=folder, branch=branch, base=base, message=message, author=author,
                        token=token)
     if sync.error is not None:
-        state.add_alert(connection=connection, project=project_name, kind=KIND_SYNC,
+        add_alert(connection=connection, project=project_name, kind=KIND_SYNC,
                         text=(f"Could not push {branch!r}"
                               + (f" to {repo_name}" if repo_name else "")
                               + f" for {card.title!r}: {sync.error}"),
@@ -1498,7 +1508,7 @@ def link_card_pulls(settings: Settings, connection: sqlite3.Connection, project_
     if card.issue is None:
         return
     urls = [] if own is None else [own.url]
-    for cross in state.list_cross_pulls(connection=connection, project=project_name,
+    for cross in list_cross_pulls(connection=connection, project=project_name,
                                         card_item_id=card.item_id):
         urls.append(cross.url)
     body = set_pull_links(body=card.body, urls=urls)
@@ -1541,7 +1551,7 @@ def decide_review(pulls: List[PullRef], own_repo: str) -> str | None:
 
 # The links a card's top line shows: its pull requests (open first, then merged; closed ones only
 # when there is neither), then those recorded in other repos. Each URL once.
-def get_card_pull_urls(card: Card, cross: List[state.CrossPull]) -> List[str]:
+def get_card_pull_urls(card: Card, cross: List[CrossPull]) -> List[str]:
     """Return the URLs to link at the top of a card, in order, without repeats."""
     pulls = card.issue.pulls if card.issue is not None else []
     open_pulls = [pull for pull in pulls if pull.state == PULL_OPEN]
@@ -1579,8 +1589,8 @@ def link_board_cards(settings: Settings, connection: sqlite3.Connection, project
     List[str]
         One line per card edited, for logs.
     """
-    cross_by_card: Dict[str, List[state.CrossPull]] = {}
-    for record in state.list_cross_pulls(connection=connection, project=project_name):
+    cross_by_card: Dict[str, List[CrossPull]] = {}
+    for record in list_cross_pulls(connection=connection, project=project_name):
         cross_by_card.setdefault(record.card_item_id, []).append(record)
     lines = []
     for card in board.cards:
@@ -1687,14 +1697,14 @@ def wake_manager_for_card(
     # Too many today: ping the owner instead, once
     prefix = f"blocked:{card.item_id}:"
     since = datetime.now(UTC) - WAKE_WINDOW
-    wakes = state.count_messages_since(connection=connection, project=project_name,
+    wakes = count_messages_since(connection=connection, project=project_name,
                                        ref_prefix=prefix, since=since)
     number = f"#{card.issue.number} " if card.issue is not None else ""
     if wakes >= MAX_MANAGER_WAKES:
-        if state.has_alert_since(connection=connection, project=project_name,
+        if has_alert_since(connection=connection, project=project_name,
                                  kind=KIND_NEEDS_OWNER, card_item_id=card.item_id, since=since):
             return ""
-        state.add_alert(connection=connection, project=project_name, kind=KIND_NEEDS_OWNER,
+        add_alert(connection=connection, project=project_name, kind=KIND_NEEDS_OWNER,
                         card_item_id=card.item_id,
                         text=(f"Card {number}{card.title!r} {what}, its {wakes + 1}th problem "
                               f"in a day. {manager} has been woken about it {wakes} times, so "
@@ -1708,7 +1718,7 @@ def wake_manager_for_card(
             f"{details.strip()[:WAKE_DETAIL_CHARS]}\n"
             f"Look at it: fix what you can and move it back for the worker (with tell-worker), "
             f"re-plan or split it, or escalate it.")
-    message_id = state.add_message(connection=connection, project=project_name, text=text,
+    message_id = add_message(connection=connection, project=project_name, text=text,
                                    source_ref=prefix + event_ref)
     if message_id is None:
         return ""
@@ -1754,7 +1764,7 @@ def work_project(
     # Paused card work (board_cli.py pause) starts nothing, however the worker was woken
     project = entry.project
     label = f"{project.name} · {member.name}"
-    if state.is_paused(connection=connection, project=project.name):
+    if is_paused(connection=connection, project=project.name):
         return f"{label}: skipped, card work is paused"
 
     # Take the worker's lock
@@ -1774,16 +1784,16 @@ def work_project(
         # Decide
         board_all = load_board(settings=settings, board_number=project.board_number, repo=repo)
         board = filter_member_board(board=board_all, entry=entry, member=member)
-        runs_today = state.count_runs_since(
+        runs_today = count_runs_since(
             connection=connection,
             project=project.name,
             since=get_start_of_day(now=now, dispatcher=dispatcher),
             worker=member.name,
         )
-        messages = state.list_pending_messages(connection=connection, project=project.name)
+        messages = list_pending_messages(connection=connection, project=project.name)
         waiting = []
         for card_board in board.cards:
-            run_last = state.get_last_run_for_card(connection=connection, project=project.name,
+            run_last = get_last_run_for_card(connection=connection, project=project.name,
                                                    card_item_id=card_board.item_id)
             if run_last is not None and run_last.outcome == OUTCOME_NEEDS_OWNER:
                 waiting.append(card_board.item_id)
@@ -1797,7 +1807,7 @@ def work_project(
             timezone=dispatcher.timezone,
         )
         if decision.card is None:
-            state.clear_waiting(connection=connection, project=line_key)
+            clear_waiting(connection=connection, project=line_key)
             return f"{label}: skipped, {decision.skip_reason}"
         card = decision.card
 
@@ -1825,7 +1835,7 @@ def work_project(
                 move_card_and_post(settings=settings, connection=connection,
                                    project_name=project.name, board=board, card=card,
                                    status=STATUS_BLOCKED, speaker=member.name)
-            state.clear_waiting(connection=connection, project=line_key)
+            clear_waiting(connection=connection, project=line_key)
             names = ", ".join(other_repo for other_repo, _ in missing)
             return f"{label}: {card.title!r} Blocked, the bot needs Write on {names}; " + (
                 "; ".join(asked))
@@ -1835,16 +1845,16 @@ def work_project(
         limited_until = usage_limits.check_limit(connection=connection, account=account,
                                                  now=now)
         if limited_until is not None:
-            state.clear_waiting(connection=connection, project=line_key)
+            clear_waiting(connection=connection, project=line_key)
             when = usage_limits.format_reset(until=limited_until, now=now,
                                              timezone=dispatcher.timezone)
             return f"{label}: skipped, account {account.name} is on a usage limit until {when}"
 
         # Wait for a run slot: a card due soon goes first, earliest due first; then the
         # longest-waiting worker with work (routine work never waits past ROUTINE_MAX_WAIT)
-        state.mark_waiting(connection=connection, project=line_key, now=now,
+        mark_waiting(connection=connection, project=line_key, now=now,
                            due=get_due_soon(card=card, now=now, dispatcher=dispatcher))
-        ahead = state.list_waiting_ahead(connection=connection, project=line_key,
+        ahead = list_waiting_ahead(connection=connection, project=line_key,
                                          seen_since=now - WAITING_STALE, now=now,
                                          routine_max_wait=ROUTINE_MAX_WAIT)
         slots = dispatcher.max_concurrent_runs
@@ -1852,7 +1862,7 @@ def work_project(
             slot_file = try_take_slot(slots=slots)
         if slot_file is None:
             return f"{label}: waiting for a run slot ({len(ahead)} ahead in line)"
-        state.clear_waiting(connection=connection, project=line_key)
+        clear_waiting(connection=connection, project=line_key)
         message_text = None
         if len(decision.messages) > 0:
             message_text = "\n\n".join(message.text for message in decision.messages)
@@ -1869,14 +1879,14 @@ def work_project(
         prepared = prepare_branch(folder=folder, branch=branch, author=author,
                                   token=settings.github_token, base=card.base_branch)
         if prepared.error is not None:
-            if not state.has_alert_since(
+            if not has_alert_since(
                 connection=connection,
                 project=project.name,
                 kind=KIND_SYNC,
                 card_item_id=card.item_id,
                 since=now - timedelta(hours=1),
             ):
-                state.add_alert(
+                add_alert(
                     connection=connection,
                     project=project.name,
                     kind=KIND_SYNC,
@@ -1889,10 +1899,10 @@ def work_project(
             others, problem = prepare_other_repos(settings=settings, folder=folder, card=card,
                                                   project_repo=repo, author=author)
             if problem is not None:
-                if not state.has_alert_since(connection=connection, project=project.name,
+                if not has_alert_since(connection=connection, project=project.name,
                                              kind=KIND_SYNC, card_item_id=card.item_id,
                                              since=now - timedelta(hours=1)):
-                    state.add_alert(connection=connection, project=project.name, kind=KIND_SYNC,
+                    add_alert(connection=connection, project=project.name, kind=KIND_SYNC,
                                     text=(f"Could not get {card.title!r}'s other repo ready, run "
                                           f"skipped: {problem}"),
                                     card_item_id=card.item_id)
@@ -1914,7 +1924,7 @@ def work_project(
             return pushed_notes, failed
         saved_note = f"; {prepared.saved}" if prepared.saved is not None else ""
         if prepared.rescued and prepared.saved is not None:
-            state.add_alert(
+            add_alert(
                 connection=connection, project=project.name, kind=KIND_SYNC,
                 text=(f"{member.name}'s copy of the repo had work GitHub didn't have, outside "
                       f"any card's branch, so the platform {prepared.saved}. Nothing was lost; "
@@ -1937,13 +1947,13 @@ def work_project(
         })
 
         # Run it, handing over the owner's messages (and saying so if the last run was stopped)
-        run_last = state.get_last_run_for_card(connection=connection, project=project.name,
+        run_last = get_last_run_for_card(connection=connection, project=project.name,
                                                card_item_id=card.item_id)
         stopped_after = None
-        if run_last is not None and run_last.outcome == state.OUTCOME_TIMED_OUT:
+        if run_last is not None and run_last.outcome == OUTCOME_TIMED_OUT:
             stopped_after = dispatcher.run_time_limit_minutes
         context_full_last = run_last is not None and \
-            run_last.outcome == state.OUTCOME_CONTEXT_FULL
+            run_last.outcome == OUTCOME_CONTEXT_FULL
         report = run_card(
             connection=connection,
             project=project,
@@ -1969,7 +1979,7 @@ def work_project(
             if prepared.base is not None:
                 message_limited = build_run_commit_message(
                     card_title=card.title, run_id=report.run_id,
-                    outcome_name=state.OUTCOME_LIMITED, summary=None, error=report.error)
+                    outcome_name=OUTCOME_LIMITED, summary=None, error=report.error)
                 sync = push_run_work(
                     connection=connection, project_name=project.name, card=card, folder=folder,
                     branch=branch, base=prepared.base, author=author, token=settings.github_token,
@@ -1987,7 +1997,7 @@ def work_project(
 
         # Stopped by the time limit: keep the work and resume next run, unless it keeps happening
         if report.timed_out:
-            state.mark_messages_consumed(
+            mark_messages_consumed(
                 connection=connection,
                 message_ids=[message.message_id for message in decision.messages],
             )
@@ -1995,7 +2005,7 @@ def work_project(
             if prepared.base is not None:
                 message_stopped = build_run_commit_message(
                     card_title=card.title, run_id=report.run_id,
-                    outcome_name=state.OUTCOME_TIMED_OUT, summary=None, error=None,
+                    outcome_name=OUTCOME_TIMED_OUT, summary=None, error=None,
                     limit_minutes=dispatcher.run_time_limit_minutes)
                 sync = push_run_work(
                     connection=connection, project_name=project.name, card=card, folder=folder,
@@ -2004,9 +2014,9 @@ def work_project(
                 )
                 pushed = f"; pushed {branch}" if sync.pushed else ""
                 pushed += "".join(f"; {note}" for note in push_others(message_stopped)[0])
-            stops = state.count_trailing_outcomes(connection=connection, project=project.name,
+            stops = count_trailing_outcomes(connection=connection, project=project.name,
                                                   card_item_id=card.item_id,
-                                                  outcome=state.OUTCOME_TIMED_OUT)
+                                                  outcome=OUTCOME_TIMED_OUT)
             if stops >= TIMEOUTS_BEFORE_BLOCKED:
                 card_now = Card(item_id=card.item_id, title=card.title, body=card.body,
                                 status=STATUS_IN_PROGRESS, done_when=card.done_when,
@@ -2014,7 +2024,7 @@ def work_project(
                 move_card_and_post(settings=settings, connection=connection,
                                    project_name=project.name, board=board, card=card_now,
                                    status=STATUS_BLOCKED, speaker=member.name)
-                state.add_alert(
+                add_alert(
                     connection=connection, project=project.name, kind=KIND_BLOCKED,
                     text=(f"{card.title!r} was stopped by the {dispatcher.run_time_limit_minutes}"
                           f"-minute time limit {stops} runs in a row, so it is Blocked. Its work "
@@ -2030,7 +2040,7 @@ def work_project(
                     details="Its work is pushed; something in it probably never finishes.")
                 woke = f"; {woke}" if woke else ""
                 return f"{label}: {card.title!r} timed out {stops} times, Blocked{pushed}{woke}"
-            state.add_alert(
+            add_alert(
                 connection=connection, project=project.name, kind=KIND_STOPPED,
                 text=(f"{member.name}'s run on {card.title!r} was stopped by the "
                       f"{dispatcher.run_time_limit_minutes}-minute time limit. Its work is kept, "
@@ -2041,7 +2051,7 @@ def work_project(
 
         # Out of context: keep the work and retry once in a fresh session, then block
         if report.context_full:
-            state.mark_messages_consumed(
+            mark_messages_consumed(
                 connection=connection,
                 message_ids=[message.message_id for message in decision.messages],
             )
@@ -2064,7 +2074,7 @@ def work_project(
                 move_card_and_post(settings=settings, connection=connection,
                                    project_name=project.name, board=board, card=card_now,
                                    status=STATUS_BLOCKED, speaker=member.name)
-                state.add_alert(
+                add_alert(
                     connection=connection, project=project.name, kind=KIND_BLOCKED,
                     text=(f"{member.name} ran out of model context on {card.title!r} twice in a "
                           f"row, the second time in a fresh session told to read less, so it is "
@@ -2082,7 +2092,7 @@ def work_project(
                              f"is pushed. {report.error or ''}").strip())
                 woke = f"; {woke}" if woke else ""
                 return f"{label}: {card.title!r} ran out of context twice, Blocked{pushed}{woke}"
-            state.add_alert(
+            add_alert(
                 connection=connection, project=project.name, kind=KIND_STOPPED,
                 text=(f"{member.name}'s run on {card.title!r} ran out of model context. Its work "
                       f"is kept, and the next run retries once in a fresh session, starting "
@@ -2091,11 +2101,11 @@ def work_project(
             )
             return f"{label}: {card.title!r} ran out of context, retried fresh next{pushed}"
 
-        state.mark_messages_consumed(
+        mark_messages_consumed(
             connection=connection,
             message_ids=[message.message_id for message in decision.messages],
         )
-        outcome_name = state.OUTCOME_FAILED
+        outcome_name = OUTCOME_FAILED
         if report.outcome is not None:
             outcome_name = report.outcome.outcome
         status_new = OUTCOME_TO_STATUS[outcome_name]
@@ -2134,7 +2144,7 @@ def work_project(
             if pull is None and outcome_name == OUTCOME_DONE and changed \
                     and status_new == STATUS_REVIEW:
                 body = build_pull_body(outcome=report.outcome)
-                suggestions = state.list_follow_up_titles_for_run(connection=connection,
+                suggestions = list_follow_up_titles_for_run(connection=connection,
                                                                   run_id=report.run_id)
                 if len(suggestions) > 0:
                     body += "\n\n**Suggested follow-ups** (for the project's manager):\n"
@@ -2148,7 +2158,7 @@ def work_project(
                     pull_opened = True
                     notes.append(f"opened pull request #{pull.number}")
                 except GitHubApiError as error:
-                    state.add_alert(
+                    add_alert(
                         connection=connection,
                         project=project.name,
                         kind=KIND_SYNC,
@@ -2163,7 +2173,7 @@ def work_project(
         cross_pulls: List[PullRef] = []
         cross_opened = False
         if outcome_name == OUTCOME_DONE and status_new == STATUS_REVIEW:
-            suggestions = state.list_follow_up_titles_for_run(connection=connection,
+            suggestions = list_follow_up_titles_for_run(connection=connection,
                                                               run_id=report.run_id)
             for other in others:
                 cross = find_branch_pull(settings=settings, repo=other.repo, branch=other.branch)
@@ -2178,7 +2188,7 @@ def work_project(
                         cross_opened = True
                         notes.append(f"opened {other.repo}#{cross.number}")
                     except GitHubApiError as error:
-                        state.add_alert(connection=connection, project=project.name,
+                        add_alert(connection=connection, project=project.name,
                                         kind=KIND_SYNC, card_item_id=card.item_id,
                                         text=(f"Could not open a pull request in {other.repo} "
                                               f"for {card.title!r}: {error}"))
@@ -2186,7 +2196,7 @@ def work_project(
                         continue
                 if cross is not None:
                     cross = replace(cross, repo=other.repo)
-                    state.add_cross_pull(connection=connection, project=project.name,
+                    add_cross_pull(connection=connection, project=project.name,
                                          card_item_id=card.item_id, repo=other.repo,
                                          number=cross.number, url=cross.url)
                     cross_pulls.append(cross)
@@ -2197,7 +2207,7 @@ def work_project(
                 link_card_pulls(settings=settings, connection=connection,
                                 project_name=project.name, card=card, own=pull)
             except GitHubApiError as error:
-                state.add_alert(connection=connection, project=project.name, kind=KIND_SYNC,
+                add_alert(connection=connection, project=project.name, kind=KIND_SYNC,
                                 card_item_id=card.item_id,
                                 text=f"Could not link the pull requests on {card.title!r}: {error}")
 
@@ -2226,7 +2236,7 @@ def work_project(
         finished = get_finished_status(status_new=status_new, outcome_name=outcome_name,
                                        owner_review=owner_review, merge_error=merge_error)
         if finished == STATUS_MERGE and status_new != STATUS_MERGE:
-            state.add_message(
+            add_message(
                 connection=connection, project=project.name,
                 text=(f"{card.title!r} is finished and in Merge: merge it when it is clean and its "
                       f"tests pass. Its pull requests are at the top of the card."),
@@ -2239,7 +2249,7 @@ def work_project(
             comment_on_pull(settings=settings, repo=repo, number=pull.number,
                             body=format_reply(report=report, pull=None))
         elif message_text is not None:
-            state.add_alert(
+            add_alert(
                 connection=connection,
                 project=project.name,
                 kind=KIND_REPLY,
@@ -2268,7 +2278,7 @@ def work_project(
                                   merge_error=merge_error, cross_pulls=cross_pulls,
                                   to_review=status_new == STATUS_REVIEW)
         if ping is not None:
-            state.add_alert(connection=connection, project=project.name, kind=ping[0],
+            add_alert(connection=connection, project=project.name, kind=ping[0],
                             text=ping[1], card_item_id=card.item_id)
 
         # A failed run or a Blocked card: the manager hears about it now
@@ -2282,15 +2292,15 @@ def work_project(
                 notes.append(woke)
         if report.outcome is not None and report.outcome.outcome == OUTCOME_NEEDS_OWNER:
             number = f"#{card.issue.number} " if card.issue is not None else ""
-            state.add_alert(connection=connection, project=project.name, kind=KIND_QUESTION,
+            add_alert(connection=connection, project=project.name, kind=KIND_QUESTION,
                             text=f"Question on {number}{card.title}: {report.outcome.question}",
                             card_item_id=card.item_id, speaker=member.name)
-            state.add_message(connection=connection, project=project.name,
+            add_message(connection=connection, project=project.name,
                               text=(f"{member.name} asks, on card {number}{card.title!r}:"
                                     f" {report.outcome.question}\n(Its summary: "
                                     f"{report.outcome.summary})"))
             notes.append(f"asked {entry.manager.name} a question")
-        suggested = state.list_follow_up_titles_for_run(connection=connection,
+        suggested = list_follow_up_titles_for_run(connection=connection,
                                                         run_id=report.run_id)
         if len(suggested) > 0:
             notes.append(f"suggested {len(suggested)} follow-up(s) for the manager")
@@ -2428,7 +2438,7 @@ def run_cycle(
         name = entry.project.name
 
         # Discord messages waiting: wake the manager, for any project
-        messages = state.list_pending_messages(connection=connection, project=name)
+        messages = list_pending_messages(connection=connection, project=name)
         if any(message.card_item_id is None for message in messages):
             start_manager(name)
             lines.append(f"{name}: manager started for waiting messages")
@@ -2458,7 +2468,7 @@ def run_cycle(
             lines.append(f"{name}: could not schedule a repeating card: {error}")
 
         # Paused (board_cli.py pause): no card work, and nothing reported as stalled for it
-        if state.is_paused(connection=connection, project=name):
+        if is_paused(connection=connection, project=name):
             lines.append(f"{name}: paused, no card work")
             continue
 
@@ -2512,7 +2522,7 @@ def test_file() -> None:
     # Local imports used only by the test
     from simplesoftwarefactory.board import BoardSchema, IssueRef, STATUS_TODO
     from simplesoftwarefactory.registry import DispatcherSettings
-    from simplesoftwarefactory.state import PendingMessage
+    from simplesoftwarefactory.state.messages import PendingMessage
 
     # Build a board from (title, status) pairs
     def make_board(cards: List[tuple[str, str]]) -> Board:
@@ -2672,19 +2682,19 @@ def test_file() -> None:
     # A run out of context is retried once (fresh) before the card is blocked
     import tempfile
     with tempfile.TemporaryDirectory() as folder_text:
-        connection = state.open_state(db_path=Path(folder_text) / "state.db")
+        connection = open_state(db_path=Path(folder_text) / "state.db")
         def log_run(outcome: str) -> None:
-            run_id = state.start_run(connection=connection, project="P", agent="qwen_code",
+            run_id = start_run(connection=connection, project="P", agent="qwen_code",
                                      card_item_id="I_1", card_title="Card", worker="Tinker")
-            state.finish_run(connection=connection, run_id=run_id, finish=state.RunFinish(
+            finish_run(connection=connection, run_id=run_id, finish=RunFinish(
                 session_ref=None, outcome=outcome, summary=None, question=None,
                 error="Context full", input_tokens=None, output_tokens=None, cost_usd=0.0))
-        log_run(outcome=state.OUTCOME_CONTEXT_FULL)
+        log_run(outcome=OUTCOME_CONTEXT_FULL)
         assert not is_context_full_blocked(connection=connection, project="P", card_item_id="I_1")
-        log_run(outcome=state.OUTCOME_CONTEXT_FULL)
+        log_run(outcome=OUTCOME_CONTEXT_FULL)
         assert is_context_full_blocked(connection=connection, project="P", card_item_id="I_1")
         log_run(outcome=OUTCOME_PROGRESS)
-        log_run(outcome=state.OUTCOME_CONTEXT_FULL)
+        log_run(outcome=OUTCOME_CONTEXT_FULL)
         assert not is_context_full_blocked(connection=connection, project="P", card_item_id="I_1")
         connection.close()
 
@@ -2722,20 +2732,20 @@ def test_file() -> None:
     # The criterion: with one slot, the project whose card is due tomorrow runs before a
     # routine project that waited longer; without deadlines, the longest waiting goes first
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         routine = due_card("Daily fact", STATUS_TODO, None)
-        state.mark_waiting(connection=connection, project="Routine/Worker",
+        mark_waiting(connection=connection, project="Routine/Worker",
                            now=now - timedelta(hours=1),
                            due=get_due_soon(card=routine, now=now, dispatcher=dispatcher))
-        state.mark_waiting(connection=connection, project="Deadline/Mason", now=now,
+        mark_waiting(connection=connection, project="Deadline/Mason", now=now,
                            due=get_due_soon(card=soon, now=now, dispatcher=dispatcher))
-        state.mark_waiting(connection=connection, project="Routine/Worker", now=now)
+        mark_waiting(connection=connection, project="Routine/Worker", now=now)
         def ahead_of(line_key: str) -> List[str]:
-            return state.list_waiting_ahead(connection=connection, project=line_key,
+            return list_waiting_ahead(connection=connection, project=line_key,
                                             seen_since=now - WAITING_STALE, now=now,
                                             routine_max_wait=ROUTINE_MAX_WAIT)
         assert ahead_of("Deadline/Mason") == [] and ahead_of("Routine/Worker") == ["Deadline/Mason"]
-        state.mark_waiting(connection=connection, project="Deadline/Mason", now=now,
+        mark_waiting(connection=connection, project="Deadline/Mason", now=now,
                            due=get_due_soon(card=later, now=now, dispatcher=dispatcher))
         assert ahead_of("Routine/Worker") == [] and ahead_of("Deadline/Mason") == ["Routine/Worker"]
 
@@ -2758,7 +2768,7 @@ def test_file() -> None:
                               now=real, dispatcher=dispatcher) == ["Overdue", "Ship"]
         assert check_due_soon(connection=connection, entry=entry_due, board=board_real,
                               now=real, dispatcher=dispatcher) == []
-        texts = {row["text"] for row in state.list_unsent_alerts(connection=connection)
+        texts = {row["text"] for row in list_unsent_alerts(connection=connection)
                  if row["kind"] == KIND_DUE}
         assert (f"'Ship' is due {ship_due} but is To Do. Move it to the top of To Do so its "
                 f"worker takes it next.") in texts
@@ -2770,13 +2780,13 @@ def test_file() -> None:
                                             summary="Wrote it.", error=None)
     assert message_done == "Day 2: Wrote it.\n\nRun #7, outcome done."
     message_failed = build_run_commit_message(card_title="Day 2", run_id=7, summary=None,
-                                              outcome_name=state.OUTCOME_FAILED, error="Crashed")
+                                              outcome_name=OUTCOME_FAILED, error="Crashed")
     assert message_failed == "Day 2: work so far (run #7 failed)\n\nCrashed"
     assert build_run_commit_message(card_title="Day 2", run_id=7, summary=None, error="x",
-                                    outcome_name=state.OUTCOME_LIMITED) == (
+                                    outcome_name=OUTCOME_LIMITED) == (
         "Day 2: work so far (run #7 hit a usage limit)")
     assert "180-minute time limit" in build_run_commit_message(
-        card_title="Day 2", run_id=7, outcome_name=state.OUTCOME_TIMED_OUT, summary=None,
+        card_title="Day 2", run_id=7, outcome_name=OUTCOME_TIMED_OUT, summary=None,
         error=None, limit_minutes=180)
 
     # A failed or limited run's work reaches the card's branch on GitHub; a failed push alerts
@@ -2795,11 +2805,11 @@ def test_file() -> None:
             _git(folder=work, arguments=["add", "-A"])
             _git(folder=work, arguments=[*identity, "commit", "-q", "-m", "init"])
             _git(folder=work, arguments=["push", "-q", "origin", "HEAD:main"])
-            connection = state.open_state(db_path=root / "state.db")
+            connection = open_state(db_path=root / "state.db")
             card = Card(item_id="I_1", title="Day 2", body="", status=STATUS_IN_PROGRESS,
                         done_when="x")
-            for outcome_name, file_name in ((state.OUTCOME_FAILED, "failed.md"),
-                                            (state.OUTCOME_LIMITED, "limited.md")):
+            for outcome_name, file_name in ((OUTCOME_FAILED, "failed.md"),
+                                            (OUTCOME_LIMITED, "limited.md")):
                 assert prepare_branch(folder=work, branch="card/1-day-2",
                                       author=author).error is None
                 (work / file_name).write_text("Half done\n")
@@ -2817,7 +2827,7 @@ def test_file() -> None:
                        arguments=["log", "--format=%s", "card/1-day-2"]).stdout
             assert "Day 2: work so far (run #1 failed)" in log
             assert "Day 2: work so far (run #1 hit a usage limit)" in log
-            assert state.list_unsent_alerts(connection=connection) == []
+            assert list_unsent_alerts(connection=connection) == []
             _git(folder=work, arguments=["remote", "set-url", "--push", "origin",
                                          str(root / "missing.git")])
             (work / "more.md").write_text("More\n")
@@ -2825,7 +2835,7 @@ def test_file() -> None:
                                  folder=work, branch="card/1-day-2", base="main",
                                  author=author, token=None, message="x")
             assert not sync.pushed and sync.error is not None
-            alerts = state.list_unsent_alerts(connection=connection)
+            alerts = list_unsent_alerts(connection=connection)
             assert [row["kind"] for row in alerts] == [KIND_SYNC]
             connection.close()
     finally:
@@ -2844,7 +2854,7 @@ def test_file() -> None:
     assert build_wake_details(report=blocked, notes=["push FAILED", "pushed x"]) == (
         "Run #120. Outcome: blocked. Summary: Needs the API key. Platform: push FAILED")
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         started: List[str] = []
         card_fact = replace(board_team.cards[0], status=STATUS_BLOCKED)
         def wake(event: str, card_now: Card = card_fact) -> str:
@@ -2853,7 +2863,7 @@ def test_file() -> None:
                                          start_manager=started.append)
         assert wake("run-119") == "woke Zookeeper" and started == ["Animal Facts"]
         assert wake("run-119") == "" and len(started) == 1
-        message = state.list_pending_messages(connection=connection, project="Animal Facts")[0]
+        message = list_pending_messages(connection=connection, project="Animal Facts")[0]
         assert message.text.startswith("Platform: card 'Fact' (CodeMonkey) failed, and is "
                                        "Blocked.\nRun #119. Error: Run finished")
         assert "move it back for the worker" in message.text
@@ -2862,7 +2872,7 @@ def test_file() -> None:
         assert wake("run-121") == "woke Zookeeper" and wake("run-122") == "woke Zookeeper"
         assert wake("run-123").startswith("pinged Ada") and wake("run-124") == ""
         assert len(started) == MAX_MANAGER_WAKES
-        pings = [row for row in state.list_unsent_alerts(connection=connection)
+        pings = [row for row in list_unsent_alerts(connection=connection)
                  if row["kind"] == KIND_NEEDS_OWNER]
         assert len(pings) == 1 and "it is yours now" in pings[0]["text"]
 
@@ -2969,8 +2979,8 @@ def test_file() -> None:
     # The card's own and other-repo pull requests are linked at the top of its issue once; a
     # second call with the issue already linked edits nothing
     with tempfile.TemporaryDirectory() as link_root:
-        link_db = state.open_state(db_path=Path(link_root) / "state.db")
-        state.add_cross_pull(connection=link_db, project="animal-facts", card_item_id="I_16",
+        link_db = open_state(db_path=Path(link_root) / "state.db")
+        add_cross_pull(connection=link_db, project="animal-facts", card_item_id="I_16",
                              repo=site, number=9, url="https://x/9")
         edits: list[str] = []
         saved_edit = globals()["edit_card"]
@@ -2997,7 +3007,7 @@ def test_file() -> None:
     closed_pull = PullRef(number=7, state="CLOSED", url="https://x/7", repo=top_repo)
     merged_pull = PullRef(number=6, state=PULL_MERGED, url="https://x/6", repo=top_repo)
     open_pull = PullRef(number=5, state="OPEN", url="https://x/5", repo=top_repo)
-    site_record = state.CrossPull(project="Animal Facts", card_item_id="T_review_pr",
+    site_record = CrossPull(project="Animal Facts", card_item_id="T_review_pr",
                                   repo="grace/site", number=9, url="https://x/9")
     review_pr = Card(item_id="T_review_pr", title="Opened by hand", body="Write it.",
                      status=STATUS_REVIEW, done_when="x",
@@ -3031,8 +3041,8 @@ def test_file() -> None:
                                                                                   body))
     try:
         with tempfile.TemporaryDirectory() as folder_top:
-            db_top = state.open_state(db_path=Path(folder_top) / "state.db")
-            state.add_cross_pull(connection=db_top, project="Animal Facts",
+            db_top = open_state(db_path=Path(folder_top) / "state.db")
+            add_cross_pull(connection=db_top, project="Animal Facts",
                                  card_item_id="T_review_pr", repo="grace/site", number=9,
                                  url="https://x/9")
             lines_top = link_board_cards(settings=None, connection=db_top,
@@ -3112,8 +3122,8 @@ def test_file() -> None:
             assert other.folder == worker / ".repos" / "ada-lovelace" / "site"
             assert (other.branch, other.base) == ("chess/card/16-site-pr", "master")
             assert git_cross(folder=worker, arguments=["status", "--porcelain"]).stdout == ""
-            connection = state.open_state(db_path=root / "state.db")
-            for outcome_name, file_name in ((state.OUTCOME_FAILED, "half.html"),
+            connection = open_state(db_path=root / "state.db")
+            for outcome_name, file_name in ((OUTCOME_FAILED, "half.html"),
                                             (OUTCOME_DONE, "chess.html")):
                 (other.folder / file_name).write_text("<p>Chess</p>\n")
                 sync = push_run_work(
@@ -3152,11 +3162,11 @@ def test_file() -> None:
     def conflict_board(*cards: Card) -> Board:
         return Board(schema=board_team.schema, cards=list(cards))
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         def queue(board_now: Board) -> List[str]:
             return queue_conflict_fix(connection=connection, entry=entry_team, board=board_now)
         def pending() -> List[PendingMessage]:
-            return state.list_pending_messages(connection=connection, project="Animal Facts")
+            return list_pending_messages(connection=connection, project="Animal Facts")
 
         # Nothing conflicts, or GitHub hasn't worked it out yet: nothing is queued
         assert queue(conflict_board(review_card(1, MERGEABLE_CLEAN))) == []
@@ -3173,14 +3183,14 @@ def test_file() -> None:
         messages = pending()
         assert [message.card_item_id for message in messages] == ["I_1"]
         assert messages[0].text.startswith("Your PR #31 conflicts with main: merge main in")
-        alerts = [row for row in state.list_unsent_alerts(connection=connection)
+        alerts = [row for row in list_unsent_alerts(connection=connection)
                   if row["kind"] == KIND_CONFLICT]
         assert len(alerts) == 1 and "Zookeeper" in alerts[0]["text"]
         assert "waiting their turn: #32, #33" in alerts[0]["text"]
 
         # Already queued: nothing more, while unread and after its worker has taken it
         assert queue(conflict_board(*cards)) == [] and len(pending()) == 1
-        state.mark_messages_consumed(connection=connection,
+        mark_messages_consumed(connection=connection,
                                      message_ids=[message.message_id for message in pending()])
         assert queue(conflict_board(*cards)) == [] and pending() == []
 
@@ -3197,7 +3207,7 @@ def test_file() -> None:
         assert lines == ["Animal Facts: PR #32 conflicts with main, CodeMonkey queued "
                          "(#33 waiting)"], lines
         assert [message.card_item_id for message in pending()] == ["I_2"]
-        state.mark_messages_consumed(connection=connection,
+        mark_messages_consumed(connection=connection,
                                      message_ids=[message.message_id for message in pending()])
         assert queue(conflict_board(cards[1], cards[2])) == []
 
@@ -3261,7 +3271,7 @@ def test_file() -> None:
     globals()["link_board_cards"] = lambda settings, connection, project_name, board, owner: []
     try:
         with tempfile.TemporaryDirectory() as folder:
-            connection = state.open_state(db_path=PathReview(folder) / "state.db")
+            connection = open_state(db_path=PathReview(folder) / "state.db")
             settings_review = SettingsReview(github_token="t", board_owner="o")
 
             # Runs check_reviews on a card in the given status, with the given review
@@ -3276,7 +3286,7 @@ def test_file() -> None:
             waiting = PullStatus(feedback=[], decision=None)
             assert run(STATUS_REVIEW, approved) == [(STATUS_REVIEW, STATUS_MERGE)]
             queued = [message.text for message in
-                      state.list_pending_messages(connection=connection, project="P")]
+                      list_pending_messages(connection=connection, project="P")]
             assert any("is in Merge" in text for text in queued)
             changes = PullStatus(feedback=[], decision="changes", changes_ref="R9")
             assert run(STATUS_REVIEW, changes) == [(STATUS_REVIEW, STATUS_IN_PROGRESS)]

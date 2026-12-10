@@ -53,7 +53,7 @@ from pathlib import Path
 from dataclasses import dataclass, field, asdict
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.store import STATE_HOME
 from simplesoftwarefactory.agents.claude_code import PACKAGE_DOMAINS
 from simplesoftwarefactory.utils.locks import try_lock_slot, wait_for_lock
 
@@ -86,7 +86,7 @@ CHECKS_NETWORK  = "ssf-checks"
 PROXY_CONTAINER = "ssf-checks-proxy"
 PROXY_PORT      = 8888
 PROXY_URL       = f"http://{PROXY_CONTAINER}:{PROXY_PORT}"
-PROXY_DIR       = state.STATE_HOME / "simplesoftwarefactory" / "checks-proxy"
+PROXY_DIR       = STATE_HOME / "simplesoftwarefactory" / "checks-proxy"
 PROXY_FILTER    = "filter"         # The combined allowlist the proxy reads, in PROXY_DIR
 PROXY_RUNNING   = "running"        # One file per running check with its domains, in PROXY_DIR
 
@@ -116,7 +116,7 @@ DEFAULT_TIMEOUT_MINUTES = 15
 MAX_TIMEOUT_MINUTES     = 60
 
 # Check slots across the platform: lock files, like the dispatcher's run slots
-SLOT_DIR = state.STATE_HOME / "simplesoftwarefactory" / "check-slots"
+SLOT_DIR = STATE_HOME / "simplesoftwarefactory" / "check-slots"
 DEFAULT_MAX_CHECKS = 2
 
 # Lines of output a result carries, how often the watcher looks for requests, in seconds, and

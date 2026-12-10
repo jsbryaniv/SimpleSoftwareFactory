@@ -52,7 +52,19 @@ from zoneinfo import ZoneInfo
 from datetime import date, datetime, timedelta, UTC
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.alerts import add_alert, list_alerts, list_unsent_alerts
+from simplesoftwarefactory.state.holds import PAUSE_ALL, list_pauses
+from simplesoftwarefactory.state.messages import MESSAGE_ANSWER, MESSAGE_QUESTION, MESSAGE_RELAYED, MESSAGE_REMINDER
+from simplesoftwarefactory.state.messages import OpenQuestion, PendingMessage, add_message, count_questions_since
+from simplesoftwarefactory.state.messages import get_question_asker, list_open_questions, list_pending_messages
+from simplesoftwarefactory.state.messages import mark_messages_consumed
+from simplesoftwarefactory.state.reminders import Reminder, add_reminder, cancel_reminder, get_reminder
+from simplesoftwarefactory.state.reminders import list_due_reminders, list_reminders, mark_reminder_fired
+from simplesoftwarefactory.state.runs import MANAGER_RUN_CARD, OUTCOME_FAILED, OUTCOME_LIMITED, RunFinish, RunRecord
+from simplesoftwarefactory.state.runs import TRIGGER_DAILY, TRIGGER_MESSAGE, TRIGGER_MONTHLY, TRIGGER_REMINDER
+from simplesoftwarefactory.state.runs import finish_run, list_runs, start_run
+from simplesoftwarefactory.state.sessions import get_live_session, retire_session, save_session
+from simplesoftwarefactory.state.store import STATE_HOME, open_state
 from simplesoftwarefactory import usage_limits
 from simplesoftwarefactory.settings import REPO_ROOT
 from simplesoftwarefactory.outcome import OutcomeError
@@ -74,7 +86,7 @@ from simplesoftwarefactory.schedule import format_time, get_next_start, parse_in
 # ------------------------------------
 
 # Her folder, her notes, the digest and her outcome file
-OVERSEER_DIR     = state.STATE_HOME / "simplesoftwarefactory" / "overseer"
+OVERSEER_DIR     = STATE_HOME / "simplesoftwarefactory" / "overseer"
 NOTES_RELATIVE   = Path("notes.md")
 DIGEST_RELATIVE  = Path("digest.md")
 OUTCOME_RELATIVE = Path(".cache/agent/overseer.json")
@@ -289,9 +301,9 @@ def format_age(then: str, now: datetime) -> str:
     return f"{minutes // 60} hours"
 
 # Describe one project for the digest
-def format_project(entry: ProjectEntry, board: Board | None, runs: List[state.RunRecord],
+def format_project(entry: ProjectEntry, board: Board | None, runs: List[RunRecord],
                    manager_posts: List[str], *,
-                   open_questions: List[state.OpenQuestion] | None = None,
+                   open_questions: List[OpenQuestion] | None = None,
                    now: datetime | None = None) -> str:
     """
     Return one project's part of the digest: its team, cards by status, recent runs and its
@@ -303,11 +315,11 @@ def format_project(entry: ProjectEntry, board: Board | None, runs: List[state.Ru
         The project.
     board : Board | None
         Its cards, or None if its board could not be read.
-    runs : List[state.RunRecord]
+    runs : List[RunRecord]
         Its recent runs, newest first.
     manager_posts : List[str]
         Its manager's recent messages, newest first.
-    open_questions : List[state.OpenQuestion] | None
+    open_questions : List[OpenQuestion] | None
         Her questions its manager hasn't taken yet, oldest first.
     now : datetime | None
         The time, for the questions' ages.
@@ -431,14 +443,14 @@ def write_digest(settings: Settings, connection: sqlite3.Connection, registry: R
     # One section per project, active ones first
     since = (now - timedelta(hours=DIGEST_RUN_HOURS)).astimezone(UTC).isoformat()
     parts = [f"# Every project · {now.astimezone(UTC).isoformat(timespec='minutes')} UTC", ""]
-    pauses = state.list_pauses(connection=connection)
+    pauses = list_pauses(connection=connection)
     if len(pauses) > 0:
         parts += ["## Card work paused", ""]
-        parts += [f"- {'Every project' if row['scope'] == state.PAUSE_ALL else row['scope']}, "
+        parts += [f"- {'Every project' if row['scope'] == PAUSE_ALL else row['scope']}, "
                   f"since {row['since']}" + (f": {row['reason']}" if row["reason"] else "")
                   for row in pauses]
         parts.append("")
-    reminders = state.list_reminders(connection=connection)
+    reminders = list_reminders(connection=connection)
     if len(reminders) > 0:
         parts += ["## Your reminders", ""]
         parts += [f"- {format_reminder(reminder=reminder, timezone=registry.dispatcher.timezone)}"
@@ -453,11 +465,11 @@ def write_digest(settings: Settings, connection: sqlite3.Connection, registry: R
                                    repo=repo)
             except (OSError, ValueError, RuntimeError):
                 board = None
-        runs = [run for run in state.list_runs(connection=connection, project=entry.project.name,
+        runs = [run for run in list_runs(connection=connection, project=entry.project.name,
                                                limit=40) if run.started_at >= since]
-        posts = [row["text"] for row in state.list_alerts(connection=connection, limit=200)
+        posts = [row["text"] for row in list_alerts(connection=connection, limit=200)
                  if row["project"] == entry.project.name and row["kind"] == KIND_MANAGER_REPLY]
-        questions = state.list_open_questions(connection=connection, project=entry.project.name)
+        questions = list_open_questions(connection=connection, project=entry.project.name)
         parts.append(format_project(entry=entry, board=board, runs=runs,
                                     manager_posts=posts[:DIGEST_MANAGER_POSTS],
                                     open_questions=questions, now=now))
@@ -468,16 +480,16 @@ def write_digest(settings: Settings, connection: sqlite3.Connection, registry: R
 
 
 # What started an overseer run, from the messages it works on
-def overseer_trigger(messages: List[state.PendingMessage]) -> str:
+def overseer_trigger(messages: List[PendingMessage]) -> str:
     """Say what started an overseer run from the messages it works on: the daily update, a due
     reminder, or else a message (the owner's or a manager's answer)."""
     if any(message.text == DAILY_UPDATE_TEXT for message in messages):
-        return state.TRIGGER_DAILY
+        return TRIGGER_DAILY
     if any(message.text == MONTHLY_REVIEW_TEXT for message in messages):
-        return state.TRIGGER_MONTHLY
-    if any(message.kind == state.MESSAGE_REMINDER for message in messages):
-        return state.TRIGGER_REMINDER
-    return state.TRIGGER_MESSAGE
+        return TRIGGER_MONTHLY
+    if any(message.kind == MESSAGE_REMINDER for message in messages):
+        return TRIGGER_REMINDER
+    return TRIGGER_MESSAGE
 
 
 # Run the overseer on its waiting messages
@@ -510,9 +522,9 @@ def hand_over(connection: sqlite3.Connection, registry: Registry, member: Member
         return False
     if member.name == registry.overseer.name:
         return False
-    message_id = state.add_message(connection=connection, project=registry.overseer.name,
+    message_id = add_message(connection=connection, project=registry.overseer.name,
                                    text=f"From {member.name}, handing over: {outcome.handoff}",
-                                   kind=state.MESSAGE_RELAYED,
+                                   kind=MESSAGE_RELAYED,
                                    source_ref=f"handoff:{member.name}:{run_id}")
     return message_id is not None
 
@@ -541,7 +553,7 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
 
     try:
         # Anything to answer?
-        messages = state.list_pending_messages(connection=connection, project=member.name)
+        messages = list_pending_messages(connection=connection, project=member.name)
         if len(messages) == 0:
             return f"{member.name}: no messages"
 
@@ -571,8 +583,8 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
         outcome_path = folder / OUTCOME_RELATIVE
         outcome_path.unlink(missing_ok=True)
         answers = [message.text for message in messages
-                   if message.kind == state.MESSAGE_ANSWER]
-        others = [message.text for message in messages if message.kind != state.MESSAGE_ANSWER]
+                   if message.kind == MESSAGE_ANSWER]
+        others = [message.text for message in messages if message.kind != MESSAGE_ANSWER]
         is_overseer = member.name == (registry.overseer.name if registry.overseer else "")
         prompt = build_overseer_prompt(name=member.name, owner=registry.owner,
                                        python=sys.executable, messages=others, answers=answers,
@@ -602,11 +614,11 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
             raise ValueError(f"The overseer can't run on {member.agent!r} yet; "
                              f"use one of {list(MANAGER_RUNNERS)}.")
         session_key = session_key_for(registry=registry, member=member)
-        session = state.get_live_session(connection=connection, project=member.name,
+        session = get_live_session(connection=connection, project=member.name,
                                          agent=session_key)
         session_ref = session.session_ref if session is not None else None
-        run_id = state.start_run(connection=connection, project=member.name, agent=session_key,
-                                 card_item_id=state.MANAGER_RUN_CARD, card_title="Overseer",
+        run_id = start_run(connection=connection, project=member.name, agent=session_key,
+                                 card_item_id=MANAGER_RUN_CARD, card_title="Overseer",
                                  worker=member.name, trigger_kind=overseer_trigger(messages))
         result = MANAGER_RUNNERS[member.agent](folder, prompt, session_ref,
                                                  registry.dispatcher.run_time_limit_minutes * 60.0,
@@ -615,16 +627,16 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
                                                  compact_at=member.get_compact_at(),
                                                  model=member.model, account=account)
         if result.session_lost and session is not None:
-            state.retire_session(connection=connection, session_id=session.session_id,
+            retire_session(connection=connection, session_id=session.session_id,
                                  reason="could not resume")
         elif result.session_ref is not None and result.session_ref != session_ref:
-            state.save_session(connection=connection, project=member.name, agent=session_key,
+            save_session(connection=connection, project=member.name, agent=session_key,
                                session_ref=result.session_ref)
 
         # A usage limit: keep the messages queued and say so now and then
         if result.limited:
-            state.finish_run(connection=connection, run_id=run_id, finish=state.RunFinish(
-                session_ref=result.session_ref, outcome=state.OUTCOME_LIMITED, summary=None,
+            finish_run(connection=connection, run_id=run_id, finish=RunFinish(
+                session_ref=result.session_ref, outcome=OUTCOME_LIMITED, summary=None,
                 question=None, error=result.error, input_tokens=result.input_tokens,
                 output_tokens=result.output_tokens, cost_usd=result.cost_usd,
                 model=result.model,
@@ -650,9 +662,9 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
                 outcome = parse_manager_outcome(payload=json.loads(outcome_path.read_text()))
             except (OSError, ValueError, OutcomeError) as caught:
                 error = f"Run finished without a valid outcome: {caught}"
-        state.finish_run(connection=connection, run_id=run_id, finish=state.RunFinish(
+        finish_run(connection=connection, run_id=run_id, finish=RunFinish(
             session_ref=result.session_ref,
-            outcome=OUTCOME_REPLIED if outcome is not None else state.OUTCOME_FAILED,
+            outcome=OUTCOME_REPLIED if outcome is not None else OUTCOME_FAILED,
             summary=outcome.reply[:500] if outcome is not None else None,
             question=None, error=error, input_tokens=result.input_tokens,
             output_tokens=result.output_tokens, cost_usd=result.cost_usd,
@@ -661,22 +673,22 @@ def run_overseer(settings: Settings, connection: sqlite3.Connection, registry: R
             cache_write_tokens=result.cache_write_tokens,
             cache_read_tokens=result.cache_read_tokens,
         ))
-        state.mark_messages_consumed(connection=connection,
+        mark_messages_consumed(connection=connection,
                                      message_ids=[message.message_id for message in messages])
 
         # Post the reply, and ping the owner for an escalation
         if outcome is None:
-            state.add_alert(connection=connection, project=member.name,
+            add_alert(connection=connection, project=member.name,
                             kind=KIND_OVERSEER_REPLY, speaker=member.name,
                             text=f"Sorry, I couldn't finish that: {error}")
             return f"{member.name}: run #{run_id} failed: {error}"
-        state.add_alert(connection=connection, project=member.name, kind=KIND_OVERSEER_REPLY,
+        add_alert(connection=connection, project=member.name, kind=KIND_OVERSEER_REPLY,
                         speaker=member.name, text=outcome.reply)
         # The secretary's hand-over goes to the overseer (never the other way: no back-and-forth)
         hand_over(connection=connection, registry=registry, member=member, outcome=outcome,
                   run_id=run_id)
         if outcome.escalate is not None:
-            state.add_alert(connection=connection, project=member.name, kind=KIND_NEEDS_OWNER,
+            add_alert(connection=connection, project=member.name, kind=KIND_NEEDS_OWNER,
                             text=f"{member.name} asks: {outcome.escalate}")
         return f"{member.name}: run #{run_id} replied"
 
@@ -693,7 +705,7 @@ def request_daily_update(connection: sqlite3.Connection, registry: Registry,
     if target is None:
         return False
     local = now.astimezone(ZoneInfo(registry.dispatcher.timezone))
-    message_id = state.add_message(connection=connection, project=target.name,
+    message_id = add_message(connection=connection, project=target.name,
                                    text=DAILY_UPDATE_TEXT,
                                    source_ref=DAILY_UPDATE_REF.format(date=local.date()))
     return message_id is not None
@@ -720,14 +732,14 @@ def request_monthly_review(connection: sqlite3.Connection, registry: Registry,
     if local.date() != first_workday(year=local.year, month=local.month):
         return False
     month = f"{local.year:04d}-{local.month:02d}"
-    message_id = state.add_message(connection=connection, project=registry.overseer.name,
+    message_id = add_message(connection=connection, project=registry.overseer.name,
                                    text=MONTHLY_REVIEW_TEXT,
                                    source_ref=MONTHLY_REVIEW_REF.format(month=month))
     return message_id is not None
 
 
 # Describe a reminder in one line
-def format_reminder(reminder: state.Reminder, timezone: str) -> str:
+def format_reminder(reminder: Reminder, timezone: str) -> str:
     """Return a reminder as one line: number, when next, how often, until when, and text."""
     parts = [f"#{reminder.reminder_id}"]
     if reminder.cancelled_at is not None:
@@ -813,7 +825,7 @@ def set_reminder(connection: sqlite3.Connection, text: str, at_text: str,
             raise ValueError("--until is before --at.")
 
     # Store it
-    return state.add_reminder(connection=connection, text=text.strip(), at=at,
+    return add_reminder(connection=connection, text=text.strip(), at=at,
                               every=every_text.strip() if interval is not None and every_text
                               else None, until=until, agent=agent)
 
@@ -839,14 +851,14 @@ def fire_reminders(connection: sqlite3.Connection, registry: Registry,
     # Each due reminder, once
     timezone = registry.dispatcher.timezone
     lines = []
-    for reminder in state.list_due_reminders(connection=connection, now=now):
+    for reminder in list_due_reminders(connection=connection, now=now):
         if reminder.next_at is None:
             continue
         overseer = registry.top_agent_named(reminder.agent) or registry.overseer
         due = format_time(moment=reminder.next_at, timezone=timezone)
         how_often = f", every {reminder.every}" if reminder.every is not None else ""
-        state.add_message(connection=connection, project=overseer.name,
-                          kind=state.MESSAGE_REMINDER,
+        add_message(connection=connection, project=overseer.name,
+                          kind=MESSAGE_REMINDER,
                           source_ref=f"reminder:{reminder.reminder_id}:{reminder.next_at.isoformat()}",
                           text=(f"Reminder #{reminder.reminder_id} (due {due}{how_often}): "
                                 f"{reminder.text}"))
@@ -854,7 +866,7 @@ def fire_reminders(connection: sqlite3.Connection, registry: Registry,
                  if reminder.until is not None else None)
         next_at = get_next_start(start_text=due, repeat_text=reminder.every, until_text=until,
                                  now=now, timezone=timezone)
-        state.mark_reminder_fired(connection=connection, reminder_id=reminder.reminder_id,
+        mark_reminder_fired(connection=connection, reminder_id=reminder.reminder_id,
                                   next_at=next_at)
         lines.append(f"{overseer.name}: reminder #{reminder.reminder_id} fired"
                      + ("" if next_at is not None else ", done"))
@@ -917,11 +929,11 @@ def ask_manager(connection: sqlite3.Connection, registry: Registry, entry: Proje
         raise ValueError("The question is empty.")
 
     # Check the limits
-    waiting = state.list_open_questions(connection=connection, project=project)
+    waiting = list_open_questions(connection=connection, project=project)
     if len(waiting) >= MAX_OPEN_QUESTIONS:
         raise ValueError(f"{manager} hasn't answered your question #{waiting[0].message_id} yet; "
                          f"wait for its answer before asking another.")
-    asked = state.count_questions_since(connection=connection, project=project,
+    asked = count_questions_since(connection=connection, project=project,
                                         since=now - timedelta(days=1))
     if asked >= QUESTIONS_PER_DAY:
         raise ValueError(f"You have asked {manager} {asked} questions in the last 24 hours, the "
@@ -930,11 +942,11 @@ def ask_manager(connection: sqlite3.Connection, registry: Registry, entry: Proje
 
     # Store the question and say so in the project's channel
     who = asker if asker is not None else registry.overseer.name
-    question_id = state.add_message(connection=connection, project=project, text=text.strip(),
-                                    kind=state.MESSAGE_QUESTION, asker=who)
+    question_id = add_message(connection=connection, project=project, text=text.strip(),
+                                    kind=MESSAGE_QUESTION, asker=who)
     if question_id is None:
         raise ValueError("The question could not be stored.")
-    state.add_alert(connection=connection, project=project, kind=KIND_ASKED, speaker=who,
+    add_alert(connection=connection, project=project, kind=KIND_ASKED, speaker=who,
                     text=f"Question for {manager} (#{question_id}): {text.strip()}")
 
     # Return output
@@ -964,25 +976,25 @@ def queue_late_notices(connection: sqlite3.Connection, registry: Registry,
     # One notice per late question
     lines = []
     entries = {entry.project.name: entry for entry in registry.entries}
-    for question in state.list_open_questions(connection=connection):
+    for question in list_open_questions(connection=connection):
         received = datetime.fromisoformat(question.received_at)
         if now - received < QUESTION_LATE_AFTER:
             continue
         entry = entries.get(question.project)
         manager = entry.manager.name if entry is not None else "The manager"
-        runs = [run for run in state.list_runs(connection=connection, project=question.project,
+        runs = [run for run in list_runs(connection=connection, project=question.project,
                                                limit=20)
-                if run.card_item_id == state.MANAGER_RUN_CARD]
+                if run.card_item_id == MANAGER_RUN_CARD]
         reason = ""
-        if len(runs) > 0 and runs[0].outcome == state.OUTCOME_LIMITED:
+        if len(runs) > 0 and runs[0].outcome == OUTCOME_LIMITED:
             reason = " (its last run hit the usage limit)"
         asker = question.asker or registry.overseer.name
         text = (f"{manager} ({question.project}) hasn't answered {asker}'s question "
                 f"#{question.message_id} (\"{question.text.strip()[:QUESTION_QUOTE_CHARS]}\") "
                 f"yet, asked {format_age(then=question.received_at, now=now)} ago{reason}. "
                 f"Its answer will still come to {asker}.")
-        message_id = state.add_message(connection=connection, project=overseer.name, text=text,
-                                       kind=state.MESSAGE_ANSWER, reply_to=question.message_id,
+        message_id = add_message(connection=connection, project=overseer.name, text=text,
+                                       kind=MESSAGE_ANSWER, reply_to=question.message_id,
                                        source_ref=f"late:{question.message_id}")
         if message_id is not None:
             lines.append(f"{overseer.name}: told question #{question.message_id} is late")
@@ -1049,7 +1061,7 @@ def test_file() -> None:
     assert "Zookeeper (Animal Facts) answers ...: Yes." in prompt_answers
 
     # The digest lists her open questions with their age
-    asked = state.OpenQuestion(message_id=12, project="Animal Facts", text="Ready?",
+    asked = OpenQuestion(message_id=12, project="Animal Facts", text="Ready?",
                                received_at="2026-11-25T13:20:00+00:00")
     text_open = format_project(entry=entry, board=None, runs=[], manager_posts=[],
                                open_questions=[asked],
@@ -1064,7 +1076,7 @@ def test_file() -> None:
     registry = Registry(dispatcher=dispatcher, entries=[entry],
                         overseer=Member(name="Overseer", agent=AGENT_CLAUDE_CODE))
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         now = datetime(2026, 11, 25, 14, 0, tzinfo=UTC)
         assert request_daily_update(connection=connection, registry=registry, now=now)
         assert not request_daily_update(connection=connection, registry=registry,
@@ -1087,7 +1099,7 @@ def test_file() -> None:
         assert not monthly_queued(2027, 5, 1) and not monthly_queued(2027, 5, 2)
         assert monthly_queued(2027, 5, 3) and not monthly_queued(2027, 5, 3)
         assert not monthly_queued(2027, 8, 1) and monthly_queued(2027, 8, 2)
-        monthly_texts = [message.text for message in state.list_pending_messages(
+        monthly_texts = [message.text for message in list_pending_messages(
             connection=connection, project="Overseer") if message.text == MONTHLY_REVIEW_TEXT]
         assert len(monthly_texts) == 3
         connection.close()
@@ -1104,16 +1116,16 @@ def test_file() -> None:
     registry_two = Registry(dispatcher=dispatcher, entries=[entry, other],
                             overseer=Member(name="Overseer", agent=AGENT_CLAUDE_CODE))
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         now = datetime.now(UTC)
         question_id = ask_manager(connection=connection, registry=registry_two, entry=entry,
                                   text=" Is the tip ready? ", now=now, role=ROLE_OVERSEER,
                                   no_ask=False)
-        pending_messages = state.list_pending_messages(connection=connection,
+        pending_messages = list_pending_messages(connection=connection,
                                                        project="Animal Facts")
         assert [(m.message_id, m.text, m.kind) for m in pending_messages] == [
-            (question_id, "Is the tip ready?", state.MESSAGE_QUESTION)]
-        alerts = state.list_unsent_alerts(connection=connection)
+            (question_id, "Is the tip ready?", MESSAGE_QUESTION)]
+        alerts = list_unsent_alerts(connection=connection)
         assert [(row["kind"], row["speaker"], row["text"]) for row in alerts] == [
             (KIND_ASKED, "Overseer", f"Question for Zookeeper (#{question_id}): Is the tip ready?")]
 
@@ -1145,14 +1157,14 @@ def test_file() -> None:
 
         # Once answered, the next question may be asked, up to five a day
         for _ in range(QUESTIONS_PER_DAY - 1):
-            open_ids = [q.message_id for q in state.list_open_questions(
+            open_ids = [q.message_id for q in list_open_questions(
                 connection=connection, project="Animal Facts")]
-            state.mark_messages_consumed(connection=connection, message_ids=open_ids)
+            mark_messages_consumed(connection=connection, message_ids=open_ids)
             ask_manager(connection=connection, registry=registry_two, entry=entry, text="More?",
                         now=now, role=None, no_ask=False)
-        open_ids = [q.message_id for q in state.list_open_questions(connection=connection,
+        open_ids = [q.message_id for q in list_open_questions(connection=connection,
                                                                     project="Animal Facts")]
-        state.mark_messages_consumed(connection=connection, message_ids=open_ids)
+        mark_messages_consumed(connection=connection, message_ids=open_ids)
         try:
             ask_manager(connection=connection, registry=registry_two, entry=entry,
                         text="Sixth?", now=now, role=None, no_ask=False)
@@ -1163,18 +1175,18 @@ def test_file() -> None:
         # A manager that doesn't answer: one late notice per question, after an hour, saying
         # when it is on its usage limit
         assert queue_late_notices(connection=connection, registry=registry_two, now=now) == []
-        run_id = state.start_run(connection=connection, project="Kids Books",
-                                 agent="claude_code:manager", card_item_id=state.MANAGER_RUN_CARD,
+        run_id = start_run(connection=connection, project="Kids Books",
+                                 agent="claude_code:manager", card_item_id=MANAGER_RUN_CARD,
                                  card_title="Manager", worker="Librarian")
-        state.finish_run(connection=connection, run_id=run_id, finish=state.RunFinish(
-            session_ref=None, outcome=state.OUTCOME_LIMITED, summary=None, question=None,
+        finish_run(connection=connection, run_id=run_id, finish=RunFinish(
+            session_ref=None, outcome=OUTCOME_LIMITED, summary=None, question=None,
             error=None, input_tokens=None, output_tokens=None, cost_usd=None))
         later = now + timedelta(hours=2)
         assert len(queue_late_notices(connection=connection, registry=registry_two,
                                       now=later)) == 1
         assert queue_late_notices(connection=connection, registry=registry_two, now=later) == []
-        notices = state.list_pending_messages(connection=connection, project="Overseer")
-        assert len(notices) == 1 and notices[0].kind == state.MESSAGE_ANSWER
+        notices = list_pending_messages(connection=connection, project="Overseer")
+        assert len(notices) == 1 and notices[0].kind == MESSAGE_ANSWER
         assert notices[0].text.startswith(
             "Librarian (Kids Books) hasn't answered Overseer's question")
         assert "(its last run hit the usage limit)" in notices[0].text
@@ -1183,7 +1195,7 @@ def test_file() -> None:
     # Reminders: set with checks, fired once in the first cycle after they are due
     hermosillo = "America/Hermosillo"
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         now = datetime(2026, 11, 28, 20, 0, tzinfo=UTC)  # 1 pm in Hermosillo
         bad: List[tuple[str, str | None, str | None, str | None]] = [
             ("tomorrow", None, None, None),
@@ -1220,11 +1232,11 @@ def test_file() -> None:
             f"Overseer: reminder #{once} fired, done"]
         assert fire_reminders(connection=connection, registry=registry,
                               now=after + timedelta(minutes=15)) == []
-        queued = state.list_pending_messages(connection=connection, project="Overseer")
+        queued = list_pending_messages(connection=connection, project="Overseer")
         assert [(m.kind, m.text) for m in queued] == [(
-            state.MESSAGE_REMINDER,
+            MESSAGE_REMINDER,
             f"Reminder #{once} (due 2026-11-28T14:30:00-07:00): Merge the site PR")]
-        state.mark_messages_consumed(connection=connection,
+        mark_messages_consumed(connection=connection,
                                      message_ids=[m.message_id for m in queued])
 
         # A repeating one, every 6 hours until an end; a missed stretch fires once, not twice
@@ -1234,18 +1246,18 @@ def test_file() -> None:
                              role=None)
         fire_at = datetime(2026, 11, 29, 2, 0, tzinfo=UTC)  # 7 pm in Hermosillo
         assert len(fire_reminders(connection=connection, registry=registry, now=fire_at)) == 1
-        reminder = state.get_reminder(connection=connection, reminder_id=every)
+        reminder = get_reminder(connection=connection, reminder_id=every)
         assert reminder is not None and reminder.next_at == datetime(2026, 11, 29, 8, 0,
                                                                      tzinfo=UTC)
         missed = datetime(2026, 11, 29, 14, 30, tzinfo=UTC)  # 7:30 am: 1 am and 7 am missed
         assert len(fire_reminders(connection=connection, registry=registry, now=missed)) == 1
-        reminder = state.get_reminder(connection=connection, reminder_id=every)
+        reminder = get_reminder(connection=connection, reminder_id=every)
         assert reminder is not None and reminder.next_at == datetime(2026, 11, 29, 20, 0,
                                                                      tzinfo=UTC)
         last = datetime(2026, 11, 29, 20, 0, tzinfo=UTC)  # 1 pm, its end: the last time
         assert fire_reminders(connection=connection, registry=registry, now=last) == [
             f"Overseer: reminder #{every} fired, done"]
-        texts = [m.text for m in state.list_pending_messages(connection=connection,
+        texts = [m.text for m in list_pending_messages(connection=connection,
                                                              project="Overseer")]
         assert len(texts) == 3 and texts[0].startswith(f"Reminder #{every} (due ")
         assert ", every 6h): Check Recipe Box" in texts[0]
@@ -1254,12 +1266,12 @@ def test_file() -> None:
         stop = set_reminder(connection=connection, text="Nightly look", at_text="now",
                             every_text="1d", until_text=None, now=last, timezone=hermosillo,
                             role=None)
-        assert state.cancel_reminder(connection=connection, reminder_id=stop)
+        assert cancel_reminder(connection=connection, reminder_id=stop)
         assert fire_reminders(connection=connection, registry=registry,
                               now=last + timedelta(days=3)) == []
-        assert state.list_reminders(connection=connection) == []
+        assert list_reminders(connection=connection) == []
         listed = [format_reminder(reminder=r, timezone=hermosillo)
-                  for r in state.list_reminders(connection=connection, include_done=True)]
+                  for r in list_reminders(connection=connection, include_done=True)]
         assert listed[0] == f"#{stop} · cancelled · every 1d · Nightly look"
         assert listed[-1] == f"#{once} · done · Merge the site PR"
 
@@ -1267,7 +1279,7 @@ def test_file() -> None:
         soon = set_reminder(connection=connection, text="Standup check", now=last,
                             at_text="2026-11-30T07:00:00-07:00", every_text="1w",
                             until_text=None, timezone=hermosillo, role=None)
-        line = format_reminder(reminder=state.list_reminders(connection=connection)[0],
+        line = format_reminder(reminder=list_reminders(connection=connection)[0],
                                timezone=hermosillo)
         assert line == f"#{soon} · next 2026-11-30T07:00:00-07:00 · every 1w · Standup check"
 
@@ -1278,13 +1290,13 @@ def test_file() -> None:
         connection.close()
 
     # A run is classed by what it works on: the daily update, a reminder, else a message
-    def pending(text: str, kind: str | None) -> state.PendingMessage:
-        return state.PendingMessage(message_id=1, text=text, card_item_id=None, kind=kind)
-    assert overseer_trigger([pending("Hi", None)]) == state.TRIGGER_MESSAGE
-    assert overseer_trigger([pending("Hi", state.MESSAGE_ANSWER)]) == state.TRIGGER_MESSAGE
-    assert overseer_trigger([pending("Due", state.MESSAGE_REMINDER)]) == state.TRIGGER_REMINDER
-    assert overseer_trigger([pending(DAILY_UPDATE_TEXT, None)]) == state.TRIGGER_DAILY
-    assert overseer_trigger([pending(MONTHLY_REVIEW_TEXT, None)]) == state.TRIGGER_MONTHLY
+    def pending(text: str, kind: str | None) -> PendingMessage:
+        return PendingMessage(message_id=1, text=text, card_item_id=None, kind=kind)
+    assert overseer_trigger([pending("Hi", None)]) == TRIGGER_MESSAGE
+    assert overseer_trigger([pending("Hi", MESSAGE_ANSWER)]) == TRIGGER_MESSAGE
+    assert overseer_trigger([pending("Due", MESSAGE_REMINDER)]) == TRIGGER_REMINDER
+    assert overseer_trigger([pending(DAILY_UPDATE_TEXT, None)]) == TRIGGER_DAILY
+    assert overseer_trigger([pending(MONTHLY_REVIEW_TEXT, None)]) == TRIGGER_MONTHLY
 
     # The secretary is a second top agent: her own session, folder, daily update, reminders and
     # questions; the overseer's stay as they were; a hand-over goes from the secretary to her only
@@ -1301,7 +1313,7 @@ def test_file() -> None:
     assert top_agent_folder(registry=registry_pair, member=secretary_member) == (
         OVERSEER_DIR.parent / "secretary")
     with tempfile_secretary.TemporaryDirectory() as folder_secretary:
-        connection = state.open_state(db_path=Path(folder_secretary) / "state.db")
+        connection = open_state(db_path=Path(folder_secretary) / "state.db")
         now_secretary = datetime.now(UTC)
 
         # The daily update goes to the secretary, once a day, and not to the overseer
@@ -1309,43 +1321,43 @@ def test_file() -> None:
                                     now=now_secretary)
         assert not request_daily_update(connection=connection, registry=registry_pair,
                                         now=now_secretary)
-        secretary_queue = state.list_pending_messages(connection=connection, project="Secretary")
+        secretary_queue = list_pending_messages(connection=connection, project="Secretary")
         assert [m.text for m in secretary_queue] == [DAILY_UPDATE_TEXT]
-        assert state.list_pending_messages(connection=connection, project="Overseer") == []
+        assert list_pending_messages(connection=connection, project="Overseer") == []
 
         # A reminder fires to the top agent that set it; one with no agent goes to the overseer
-        state.add_reminder(connection=connection, text="Pay the rent",
+        add_reminder(connection=connection, text="Pay the rent",
                            at=now_secretary - timedelta(minutes=1), agent="Secretary")
-        state.add_reminder(connection=connection, text="Check the mail",
+        add_reminder(connection=connection, text="Check the mail",
                            at=now_secretary - timedelta(minutes=1))
         fired = fire_reminders(connection=connection, registry=registry_pair, now=now_secretary)
         assert len(fired) == 2
-        reminded = [m.text.split(": ", 1)[1] for m in state.list_pending_messages(
-            connection=connection, project="Secretary") if m.kind == state.MESSAGE_REMINDER]
+        reminded = [m.text.split(": ", 1)[1] for m in list_pending_messages(
+            connection=connection, project="Secretary") if m.kind == MESSAGE_REMINDER]
         assert reminded == ["Pay the rent"]
-        assert [m.text.split(": ", 1)[1] for m in state.list_pending_messages(
-            connection=connection, project="Overseer") if m.kind == state.MESSAGE_REMINDER] == [
+        assert [m.text.split(": ", 1)[1] for m in list_pending_messages(
+            connection=connection, project="Overseer") if m.kind == MESSAGE_REMINDER] == [
             "Check the mail"]
 
         # A question the secretary asks is hers to be answered, and the overseer's count is hers too
         question = ask_manager(connection=connection, registry=registry_pair, entry=entry,
                                text="Is the seed order in?", now=now_secretary, role=None,
                                no_ask=False, asker="Secretary")
-        assert state.list_open_questions(connection=connection)[0].asker == "Secretary"
-        assert state.get_question_asker(connection=connection, message_id=question) == "Secretary"
+        assert list_open_questions(connection=connection)[0].asker == "Secretary"
+        assert get_question_asker(connection=connection, message_id=question) == "Secretary"
         connection.close()
 
     # A hand-over is the secretary's to make: it reaches the overseer, once; the overseer's own is
     # ignored; no hand-over, nothing
     with tempfile_secretary.TemporaryDirectory() as folder_handoff:
-        connection = state.open_state(db_path=Path(folder_handoff) / "state.db")
+        connection = open_state(db_path=Path(folder_handoff) / "state.db")
         handed = ManagerOutcome(reply="Passing it on.", escalate=None,
                                 handoff="The Acme invoice needs a decision.")
         assert hand_over(connection=connection, registry=registry_pair, member=secretary_member,
                          outcome=handed, run_id=5)
         assert not hand_over(connection=connection, registry=registry_pair,
                              member=secretary_member, outcome=handed, run_id=5)
-        overseer_queue = state.list_pending_messages(connection=connection, project="Overseer")
+        overseer_queue = list_pending_messages(connection=connection, project="Overseer")
         assert [m.text for m in overseer_queue] == [
             "From Secretary, handing over: The Acme invoice needs a decision."]
         assert not hand_over(connection=connection, registry=registry_pair, member=overseer_member,

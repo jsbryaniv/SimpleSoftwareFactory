@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from dotenv import dotenv_values
 
 # Local imports
-from simplesoftwarefactory.state import STATE_HOME
+from simplesoftwarefactory.state.store import STATE_HOME
 from simplesoftwarefactory.utils.locks import try_lock, try_lock_slot
 from simplesoftwarefactory.settings import ENV_PATH
 from simplesoftwarefactory.local_model import DEFAULT_PORT, MODEL_CONTAINER, MODEL_NAME, ModelServer

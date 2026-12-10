@@ -37,7 +37,9 @@ from pathlib import Path
 from dataclasses import dataclass
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.runs import MANAGER_RUN_CARD, OUTCOME_LIMITED, RunFinish, TRIGGER_CARD, TRIGGER_DAILY
+from simplesoftwarefactory.state.runs import TRIGGER_MESSAGE, finish_run, start_run
+from simplesoftwarefactory.state.store import DEFAULT_DB_PATH, open_state
 from simplesoftwarefactory.projects import ROLE_MANAGER, ROLE_OVERSEER, ROLE_WORKER
 
 
@@ -102,7 +104,7 @@ class Totals:
     def add(self, row: sqlite3.Row) -> None:
         """Add one row of the runs table."""
         self.runs += 1
-        self.limited += 1 if row["outcome"] == state.OUTCOME_LIMITED else 0
+        self.limited += 1 if row["outcome"] == OUTCOME_LIMITED else 0
         self.input_tokens += row["input_tokens"] or 0
         if str(row["agent"]).startswith("claude_code"):
             self.claude_input_tokens += row["input_tokens"] or 0
@@ -144,7 +146,7 @@ class TranscriptTotals:
 # Say which role a run belongs to
 def role_of(row: sqlite3.Row) -> str:
     """Return the role of a run: a worker's card run, or a manager's or the overseer's run."""
-    if row["card_item_id"] != state.MANAGER_RUN_CARD:
+    if row["card_item_id"] != MANAGER_RUN_CARD:
         return ROLE_WORKER
     if row["card_title"] == OVERSEER_TITLE:
         return ROLE_OVERSEER
@@ -285,7 +287,7 @@ def open_read_only(db_path: Path) -> sqlite3.Connection:
 def main() -> None:
     """Entrypoint for this script."""
     parser = argparse.ArgumentParser(description="Break usage down by role and trigger.")
-    parser.add_argument("--db", type=Path, default=state.DEFAULT_DB_PATH,
+    parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH,
                         help="State database to read.")
     parser.add_argument("--since", help="First date to include, YYYY-MM-DD.")
     parser.add_argument("--until", help="Date to stop before, YYYY-MM-DD (not included).")
@@ -315,28 +317,28 @@ def test_file() -> None:
 
     with tempfile.TemporaryDirectory() as folder_text:
         folder = Path(folder_text)
-        connection = state.open_state(db_path=folder / "state.db")
+        connection = open_state(db_path=folder / "state.db")
 
         # A worker run, a manager run, and an overseer run; the worker's session has two runs
         def finish(agent: str, card: str, title: str, worker: str, session: str, total: float,
                    trigger: str, tokens: Tuple[int, int, int, int]) -> None:
-            run_id = state.start_run(connection=connection, project="P", agent=agent,
+            run_id = start_run(connection=connection, project="P", agent=agent,
                                      card_item_id=card, card_title=title, worker=worker,
                                      trigger_kind=trigger)
-            state.finish_run(connection=connection, run_id=run_id, finish=state.RunFinish(
+            finish_run(connection=connection, run_id=run_id, finish=RunFinish(
                 session_ref=session, outcome="done", summary=None, question=None, error=None,
                 input_tokens=tokens[0], output_tokens=tokens[1], cost_usd=total, model=None,
                 fresh_input_tokens=tokens[2], cache_write_tokens=tokens[3],
                 cache_read_tokens=tokens[0] - tokens[2] - tokens[3]))
-        finish("claude_code:W", "I_1", "Card", "W", "w-1", 1.0, state.TRIGGER_CARD,
+        finish("claude_code:W", "I_1", "Card", "W", "w-1", 1.0, TRIGGER_CARD,
                (100, 10, 10, 20))
-        finish("claude_code:W", "I_1", "Card", "W", "w-1", 3.0, state.TRIGGER_CARD,
+        finish("claude_code:W", "I_1", "Card", "W", "w-1", 3.0, TRIGGER_CARD,
                (200, 20, 20, 30))
-        finish("claude_code:M", state.MANAGER_RUN_CARD, "Manager", "M", "m-1", 2.0,
-               state.TRIGGER_MESSAGE, (50, 5, 5, 0))
-        finish("claude_code:O", state.MANAGER_RUN_CARD, OVERSEER_TITLE, "O", "o-1", 0.5,
-               state.TRIGGER_DAILY, (40, 4, 4, 0))
-        finish("qwen_code", "I_2", "Card", "Q", "q-1", 0.0, state.TRIGGER_CARD, (1000, 0, 1000, 0))
+        finish("claude_code:M", MANAGER_RUN_CARD, "Manager", "M", "m-1", 2.0,
+               TRIGGER_MESSAGE, (50, 5, 5, 0))
+        finish("claude_code:O", MANAGER_RUN_CARD, OVERSEER_TITLE, "O", "o-1", 0.5,
+               TRIGGER_DAILY, (40, 4, 4, 0))
+        finish("qwen_code", "I_2", "Card", "Q", "q-1", 0.0, TRIGGER_CARD, (1000, 0, 1000, 0))
         by_role, by_trigger = summarize_runs(connection=connection)
         read_only = open_read_only(db_path=folder / "state.db")
         assert summarize_runs(connection=read_only) == (by_role, by_trigger)
@@ -350,7 +352,7 @@ def test_file() -> None:
         assert by_role[ROLE_WORKER].input_tokens == 1300
         assert by_role[ROLE_WORKER].claude_input_tokens == 300  # The Qwen run is not Claude's
         assert by_role[ROLE_WORKER].breakdown_runs == 3
-        assert (by_trigger[state.TRIGGER_CARD].runs, by_trigger[state.TRIGGER_DAILY].runs) == (3, 1)
+        assert (by_trigger[TRIGGER_CARD].runs, by_trigger[TRIGGER_DAILY].runs) == (3, 1)
 
         # A date window keeps the runs started in it (and nothing before it)
         later, _ = summarize_runs(connection=connection, since="2999-01-01")

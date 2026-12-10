@@ -16,7 +16,7 @@ Usage:
 from __future__ import annotations
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.settings import load_discord_token, load_settings
 from simplesoftwarefactory.discord_bridge import Bridge
 from simplesoftwarefactory.dispatcher import start_manager_process, start_worker_process
@@ -33,7 +33,7 @@ def main() -> None:
 
     # Load everything
     token = load_discord_token()
-    connection = state.open_state()
+    connection = open_state()
 
     # Run the bot until stopped
     bridge = Bridge(connection=connection, start_worker=start_worker_process,

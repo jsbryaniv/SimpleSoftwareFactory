@@ -37,7 +37,9 @@ import subprocess
 from zoneinfo import ZoneInfo
 
 # Local imports
-from simplesoftwarefactory import state
+from simplesoftwarefactory.state.alerts import add_alert, has_alert_mentioning_since, list_unsent_alerts
+from simplesoftwarefactory.state.messages import add_message, list_pending_messages
+from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.settings import REPO_ROOT
 from simplesoftwarefactory.github_api import GitHubApiError, run_rest
 
@@ -316,7 +318,7 @@ def request_access(
                 f"{number}(\"{card_title}\") needs Write there. It's {registry.owner}'s repo, "
                 f"so grant it with `{sys.executable} {GRANT_SCRIPT} --repo {repo}`, tell "
                 f"{registry.owner} you did{move}.")
-        message_id = state.add_message(connection=connection, project=overseer.name, text=text,
+        message_id = add_message(connection=connection, project=overseer.name, text=text,
                                        source_ref=f"access:{repo.lower()}:{day}")
         if message_id is None:
             return f"already asked {overseer.name} today to grant Write on {repo}"
@@ -328,10 +330,10 @@ def request_access(
 
     # Anyone else's: the owner is pinged
     start_of_day = get_start_of_day(now=now, timezone=registry.dispatcher.timezone)
-    if state.has_alert_mentioning_since(connection=connection, project=project_name,
+    if has_alert_mentioning_since(connection=connection, project=project_name,
                                         kind=KIND_ACCESS, text=repo, since=start_of_day):
         return f"already pinged {registry.owner} today about Write on {repo}"
-    state.add_alert(connection=connection, project=project_name, kind=KIND_ACCESS,
+    add_alert(connection=connection, project=project_name, kind=KIND_ACCESS,
                     card_item_id=card_item_id,
                     text=(f"{project_name} card {number}needs the bot to have Write on {repo} "
                           f"(it has {permission}). Invite {bot_login}, or change the card."))
@@ -432,7 +434,7 @@ def test_file() -> None:
     registry = Registry(dispatcher=dispatcher, entries=[], overseer=overseer_member, owner="Ada")
     now = Datetime.now(UTC)
     with tempfile.TemporaryDirectory() as folder:
-        connection = state.open_state(db_path=Path(folder) / "state.db")
+        connection = open_state(db_path=Path(folder) / "state.db")
         woken: List[str] = []
         def ask(repo: str, registry_now: Registry = registry) -> str:
             return request_access(connection=connection, registry=registry_now,
@@ -442,12 +444,12 @@ def test_file() -> None:
                                   start_overseer=lambda name: woken.append(name))
         assert ask("ada-lovelace/site") == "asked Overseer to grant Write on ada-lovelace/site"
         assert ask("ada-lovelace/site").startswith("already asked") and woken == ["Overseer"]
-        message = state.list_pending_messages(connection=connection, project="Overseer")[0]
+        message = list_pending_messages(connection=connection, project="Overseer")[0]
         assert "grant_access.py --repo ada-lovelace/site" in message.text
         assert 'move 16 --status "To Do"' in message.text
         assert ask("someone/else") == "pinged Ada: the bot needs Write on someone/else"
         assert ask("someone/else").startswith("already pinged")
-        alerts = [row for row in state.list_unsent_alerts(connection=connection)
+        alerts = [row for row in list_unsent_alerts(connection=connection)
                   if row["kind"] == KIND_ACCESS]
         assert len(alerts) == 1 and "Invite bot" in alerts[0]["text"]
         assert alerts[0]["card_item_id"] == "I_16"
