@@ -121,6 +121,7 @@ from simplesoftwarefactory.pull_requests import comment_on_pull, fetch_pull_stat
 from simplesoftwarefactory.pull_requests import merge_pull, open_pull_request
 from simplesoftwarefactory.pull_requests import fetch_pull_state
 from simplesoftwarefactory.board import Board, Card, PullRef, edit_card, set_pull_links
+from simplesoftwarefactory.board import set_top_line, get_top_line, PULL_OPEN
 from simplesoftwarefactory.board import get_card_branch, get_open_pull
 from simplesoftwarefactory.board import is_auto_merge, get_cross_branch, close_issue_done
 from simplesoftwarefactory.board import load_board, move_card, select_next_card
@@ -560,6 +561,55 @@ def try_lock_project(project_name: str) -> IO[str] | None:
 
     # Return output
     return lock_file
+
+
+# Take the lock that the review passes share (the cycle's and the sync's), without waiting
+def try_lock_reviews() -> IO[str] | None:
+    """
+    Take the reviews lock if it is free, so the cycle's review pass and a sync never run at once.
+    Returns the open lock file to keep while reviewing, or None if another pass has the lock (the
+    next pass will look again).
+    """
+    LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    lock_file = open(LOCK_DIR / "reviews.lock", "w")
+    try:
+        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock_file.close()
+        return None
+    return lock_file
+
+
+# Review every active project's pull requests and board links now, without starting any worker
+def sync_reviews(settings: Settings, connection: sqlite3.Connection,
+                 registry: Registry) -> List[str]:
+    """
+    Run check_reviews (merges, closes, feedback, approvals, and every card's top line) for each
+    active project, under the reviews lock. Starts no worker, does no self-update. Writes to
+    GitHub and the state store.
+
+    Returns
+    -------
+    List[str]
+        One line per change, for logs; one line if another pass holds the lock.
+    """
+    lock_file = try_lock_reviews()
+    if lock_file is None:
+        return ["reviews skipped: another review pass is running"]
+    try:
+        bot_login = fetch_commit_author(settings=settings).name
+        lines: List[str] = []
+        for entry in registry.entries:
+            repo = get_github_repo(folder=entry.project.folder) if entry.active else None
+            if not entry.active or repo is None:
+                continue
+            board = load_board(settings=settings, board_number=entry.project.board_number,
+                               repo=repo)
+            lines += check_reviews(settings=settings, connection=connection, entry=entry,
+                                   board=board, bot_login=bot_login)
+        return lines
+    finally:
+        lock_file.close()
 
 
 # Count the run slots no worker holds right now
@@ -1005,9 +1055,13 @@ def check_reviews(
         One line per change, for logs.
     """
 
-    # Check each issue card with a pull request, its own or one in another repo
+    # Each card's top line first, from the board as loaded (before this pass moves any card): its
+    # pull requests, or what the owner is waited on for
     project_name = entry.project.name
-    lines = []
+    lines = link_board_cards(settings=settings, connection=connection, project_name=project_name,
+                             board=board, owner=entry.project.owner)
+
+    # Check each issue card with a pull request, its own or one in another repo
     for card in board.cards:
         if card.issue is None:
             continue
@@ -1489,6 +1543,72 @@ def decide_review(pulls: List[PullRef], own_repo: str) -> str | None:
     if all(state_now == "merged" for state_now in states):
         return "merged"
     return "closed"
+
+
+# The links a card's top line shows: its pull requests (open first, then merged; closed ones only
+# when there is neither), then those recorded in other repos. Each URL once.
+def get_card_pull_urls(card: Card, cross: List[state.CrossPull]) -> List[str]:
+    """Return the URLs to link at the top of a card, in order, without repeats."""
+    pulls = card.issue.pulls if card.issue is not None else []
+    open_pulls = [pull for pull in pulls if pull.state == PULL_OPEN]
+    merged = [pull for pull in pulls if pull.state == PULL_MERGED]
+    others = [pull for pull in pulls if pull.state not in (PULL_OPEN, PULL_MERGED)]
+    ordered = open_pulls + merged + (others if len(open_pulls) + len(merged) == 0 else [])
+    urls = [pull.url for pull in ordered] + [record.url for record in cross]
+    return list(dict.fromkeys(urls))
+
+
+# Keep every Review, Merge and In Progress card's top line right: the pull requests to look at,
+# or, for a Review card with none, what the owner is waited on for
+def link_board_cards(settings: Settings, connection: sqlite3.Connection, project_name: str,
+                     board: Board, owner: str) -> List[str]:
+    """
+    Write each board card's top line (set_pull_links, or a "Waiting on" line for a Review card
+    with no pull request), whoever opened its pull requests and whenever. A line already right is
+    left alone, so repeated passes don't edit anything. Writes to GitHub.
+
+    Parameters
+    ----------
+    settings : Settings
+        Bot token.
+    connection : sqlite3.Connection
+        Open state database, where the other-repo pull requests are recorded.
+    project_name : str
+        The project.
+    board : Board
+        The project's board.
+    owner : str
+        The person the platform waits on (the project's owner).
+
+    Returns
+    -------
+    List[str]
+        One line per card edited, for logs.
+    """
+    cross_by_card: Dict[str, List[state.CrossPull]] = {}
+    for record in state.list_cross_pulls(connection=connection, project=project_name):
+        cross_by_card.setdefault(record.card_item_id, []).append(record)
+    lines = []
+    for card in board.cards:
+        if card.issue is None or card.status not in (STATUS_REVIEW, STATUS_MERGE,
+                                                     STATUS_IN_PROGRESS):
+            continue
+        urls = get_card_pull_urls(card=card, cross=cross_by_card.get(card.item_id, []))
+        if len(urls) > 0:
+            body = set_pull_links(body=card.body, urls=urls)
+        elif card.status == STATUS_REVIEW:
+            if get_top_line(body=card.body).startswith("**Waiting on "):
+                continue
+            url = f"https://github.com/{card.issue.repo}/issues/{card.issue.number}"
+            body = set_top_line(body=card.body, line=f"**Waiting on {owner}: no pull request "
+                                                     f"yet, check the card** {url}")
+        else:
+            continue
+        if body.replace("\r\n", "\n").rstrip() == card.body.replace("\r\n", "\n").rstrip():
+            continue
+        edit_card(settings=settings, card=card, title=None, body=body)
+        lines.append(f"{project_name}: {card.title!r} top line set")
+    return lines
 
 
 # The review of a card's open pull requests as a whole: "changes" if any has changes requested,
@@ -2304,9 +2424,17 @@ def run_cycle(
             continue
         board = load_board(settings=settings, board_number=entry.project.board_number, repo=repo)
 
-        # Pull requests: merges, closes, new feedback
-        lines += check_reviews(settings=settings, connection=connection, entry=entry,
-                               board=board, bot_login=bot_login)
+        # Pull requests: merges, closes, new feedback (and the cards' top lines), under the reviews
+        # lock the sync shares; a pass skipped while a sync runs is done by the sync
+        review_lock = try_lock_reviews()
+        if review_lock is None:
+            lines.append(f"{entry.project.name}: reviews skipped, a sync is running")
+        else:
+            try:
+                lines += check_reviews(settings=settings, connection=connection, entry=entry,
+                                       board=board, bot_login=bot_login)
+            finally:
+                review_lock.close()
 
         # Repeating cards: the next copy of each one picked up
         try:
@@ -2830,6 +2958,97 @@ def test_file() -> None:
             globals()["edit_card"] = saved_edit
         link_db.close()
 
+    # Every board card's top line: its pull requests (from GitHub's links and other repos), or a
+    # waiting line for a Review card with none; a card already right is not edited, so a second
+    # pass changes nothing
+    top_repo = "grace/facts"
+    def top_issue(number: int, pulls: List[PullRef]) -> IssueRef:
+        return IssueRef(node_id=f"N{number}", number=number, repo=top_repo, state="OPEN",
+                        pulls=pulls)
+    closed_pull = PullRef(number=7, state="CLOSED", url="https://x/7", repo=top_repo)
+    merged_pull = PullRef(number=6, state=PULL_MERGED, url="https://x/6", repo=top_repo)
+    open_pull = PullRef(number=5, state="OPEN", url="https://x/5", repo=top_repo)
+    site_record = state.CrossPull(project="Animal Facts", card_item_id="T_review_pr",
+                                  repo="grace/site", number=9, url="https://x/9")
+    review_pr = Card(item_id="T_review_pr", title="Opened by hand", body="Write it.",
+                     status=STATUS_REVIEW, done_when="x",
+                     issue=top_issue(1, [closed_pull, merged_pull, open_pull]))
+    assert get_card_pull_urls(card=review_pr, cross=[site_record]) == [
+        "https://x/5", "https://x/6", "https://x/9"]
+    assert get_card_pull_urls(card=replace(review_pr, issue=top_issue(1, [closed_pull])),
+                              cross=[]) == ["https://x/7"]
+    assert get_card_pull_urls(card=replace(review_pr, issue=top_issue(1, [])), cross=[]) == []
+
+    top_schema = BoardSchema(project_id="P", title="Animal Facts", status_field_id="F",
+                             status_option_ids={})
+    top_cards = [
+        review_pr,
+        Card(item_id="T_review_none", title="No PR", body="Write it.", status=STATUS_REVIEW,
+             done_when="x", issue=top_issue(2, [])),
+        Card(item_id="T_review_stale", title="Stale PR line", body="**Pull request: https://x/0**"
+             "\n\nWrite it.", status=STATUS_REVIEW, done_when="x", issue=top_issue(3, [])),
+        Card(item_id="T_review_waiting", title="Escalated", body="**Waiting on Shep: which "
+             "bridge?** https://x/q\n\nWrite it.", status=STATUS_REVIEW, done_when="x",
+             issue=top_issue(4, [])),
+        Card(item_id="T_progress", title="Working", body="Write it.", status=STATUS_IN_PROGRESS,
+             done_when="x", issue=top_issue(5, [])),
+        Card(item_id="T_done", title="Done", body="Write it.", status=STATUS_DONE, done_when="x",
+             issue=top_issue(6, [])),
+    ]
+    top_board = Board(schema=top_schema, cards=top_cards)
+    top_edits: list = []
+    saved_top_edit = globals()["edit_card"]
+    globals()["edit_card"] = lambda settings, card, title, body: top_edits.append((card.item_id,
+                                                                                  body))
+    try:
+        with tempfile.TemporaryDirectory() as folder_top:
+            db_top = state.open_state(db_path=Path(folder_top) / "state.db")
+            state.add_cross_pull(connection=db_top, project="Animal Facts",
+                                 card_item_id="T_review_pr", repo="grace/site", number=9,
+                                 url="https://x/9")
+            lines_top = link_board_cards(settings=None, connection=db_top,
+                                         project_name="Animal Facts", board=top_board,
+                                         owner="Shep")
+            edited_top = dict(top_edits)
+            assert set(edited_top) == {"T_review_pr", "T_review_none", "T_review_stale"}
+            assert len(lines_top) == 3 and len(top_edits) == 3
+            assert edited_top["T_review_pr"] == (
+                "**Pull requests: https://x/5 · https://x/6 · https://x/9**\n\nWrite it.")
+            assert edited_top["T_review_none"].startswith(
+                "**Waiting on Shep: no pull request yet, check the card** "
+                "https://github.com/grace/facts/issues/2\n\nWrite it.")
+            assert edited_top["T_review_stale"].startswith("**Waiting on Shep:")
+            assert "https://x/0" not in edited_top["T_review_stale"]
+
+            # A second pass over the edited board edits nothing
+            again = Board(schema=top_schema, cards=[
+                replace(card, body=edited_top.get(card.item_id, card.body)) for card in top_cards])
+            link_board_cards(settings=None, connection=db_top, project_name="Animal Facts",
+                             board=again, owner="Shep")
+            assert len(top_edits) == 3
+            db_top.close()
+    finally:
+        globals()["edit_card"] = saved_top_edit
+
+    # The reviews lock is taken by one pass at a time; a sync that finds it held says so and does
+    # nothing (no GitHub call, so no settings needed)
+    with tempfile.TemporaryDirectory() as folder_reviews_lock:
+        lock_dir_saved_reviews = globals()["LOCK_DIR"]
+        globals()["LOCK_DIR"] = Path(folder_reviews_lock)
+        try:
+            held_reviews = try_lock_reviews()
+            assert held_reviews is not None and try_lock_reviews() is None
+            held_reviews.close()
+            free_reviews = try_lock_reviews()
+            assert free_reviews is not None
+            free_reviews.close()
+            held_reviews = try_lock_reviews()
+            assert sync_reviews(settings=None, connection=None, registry=None) == [
+                "reviews skipped: another review pass is running"]
+            held_reviews.close()
+        finally:
+            globals()["LOCK_DIR"] = lock_dir_saved_reviews
+
     # The other repo is cloned into .repos on first use, kept out of the project's repo,
     # reused after, and its work is pushed on its own prefixed branch for a done and a failed
     # run; a missing repo is an error
@@ -3002,10 +3221,12 @@ def test_file() -> None:
     real_fetch = globals()["fetch_pull_status"]
     real_move = globals()["move_card_and_post"]
     real_conflicts = globals()["queue_conflict_fix"]
+    real_links = globals()["link_board_cards"]
     globals()["fetch_pull_status"] = lambda settings, repo, number, ignore_login: reply["status"]
     globals()["move_card_and_post"] = lambda settings, connection, project_name, board, card, \
         status, **kwargs: moved.append((card.status, status))
     globals()["queue_conflict_fix"] = lambda connection, entry, board: []
+    globals()["link_board_cards"] = lambda settings, connection, project_name, board, owner: []
     try:
         with tempfile.TemporaryDirectory() as folder:
             connection = state.open_state(db_path=PathReview(folder) / "state.db")
@@ -3040,6 +3261,7 @@ def test_file() -> None:
         globals()["fetch_pull_status"] = real_fetch
         globals()["move_card_and_post"] = real_move
         globals()["queue_conflict_fix"] = real_conflicts
+        globals()["link_board_cards"] = real_links
 
     # Done
     print(f"All tests passed for {__file__}")

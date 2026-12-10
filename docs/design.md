@@ -38,14 +38,20 @@ Discord only when something needs you. There is no agent deciding when to work: 
    card's issue, and moves the card to Review; needs_owner also goes to Review, blocked or a failed
    run to Blocked, and progress stays In Progress. Whenever it opens a pull request, the card's
    description gets a first line linking its pull requests (`**Pull request: <url>**`, or
-   `**Pull requests: <url> · <url>**` for several), so the card shows where to review. It logs the
-   run and posts to Discord.
+   `**Pull requests: <url> · <url>**` for several), so the card shows where to review. Every
+   review pass keeps that line right for each Review, Merge and In Progress card, whoever opened
+   its pull requests (any pull request GitHub links to the issue, such as "Closes #N"). A Review
+   card with no pull request gets `**Waiting on <owner>: <what>** <link>` at its top instead, and
+   an escalation writes its question there. It logs the run and posts to Discord.
 7. **Review.** Merging the pull request moves the card to Done. Your comments on it wake the
    worker on the same card and branch, and its revision updates the pull request. Approving it
    moves the card to Merge, the manager's queue, and requesting changes moves it back to In
    Progress. Closing it unmerged moves the card to Blocked and pings you. A pull request that
    conflicts with its base is queued for its worker to merge the base in and resolve, one at a
-   time, top of the board first.
+   time, top of the board first. The board is live: a sync runs every 2 minutes (the
+   `ssf-sync` timer, `dispatch.py sync`), so an approval, merge, close or change request moves its
+   card within about 2 minutes. The sync starts no worker. It and the cycle's review pass share a
+   lock, so they never run at once.
 
 Workers never touch the board. All board changes go through the dispatcher or the manager, so the
 board stays accurate even if a run crashes.
