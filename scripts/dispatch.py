@@ -10,6 +10,7 @@ Worker output goes to one log file per project under the state directory.
 
 Usage:
     python scripts/dispatch.py cycle                  # what the timer runs
+    python scripts/dispatch.py sync                   # what the sync timer runs: reviews only
     python scripts/dispatch.py cycle --any-time       # ignore working hours (manual runs)
     python scripts/dispatch.py work --project "Animal Facts"   # its workers, in the foreground
     python scripts/dispatch.py work --project "Animal Facts" --worker CodeMonkey
@@ -34,7 +35,7 @@ from simplesoftwarefactory.git_sync import get_github_repo
 from simplesoftwarefactory.settings import load_settings
 from simplesoftwarefactory.registry import find_entry, find_member, load_registry
 from simplesoftwarefactory.dispatcher import decide_work, filter_member_board, get_start_of_day
-from simplesoftwarefactory.dispatcher import run_cycle
+from simplesoftwarefactory.dispatcher import run_cycle, sync_reviews
 from simplesoftwarefactory.dispatcher import start_manager_process, start_worker_process
 from simplesoftwarefactory.dispatcher import is_working_hours, start_overseer_process
 from simplesoftwarefactory.overseer import queue_late_notices, request_daily_update
@@ -53,6 +54,19 @@ from simplesoftwarefactory.accounts import list_local_accounts
 # ------------------------------------
 # --- Commands
 # ------------------------------------
+
+# Review pull requests and board links now (the timer's sync): no worker, no self-update
+def run_sync_command() -> None:
+    """Run the review pass for every active project now, printing what changed."""
+    settings = load_settings()
+    registry = load_registry()
+    connection = state.open_state()
+    now = datetime.now(UTC)
+    lines = sync_reviews(settings=settings, connection=connection, registry=registry)
+    connection.close()
+    for line in lines:
+        print(f"{now.isoformat(timespec='seconds')} {line}")
+
 
 # Run one cycle
 def run_cycle_command(*, any_time: bool) -> None:
@@ -285,6 +299,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser_cycle = commands.add_parser("cycle", help="Start a worker for each active project.")
     parser_cycle.add_argument("--any-time", action="store_true", help="Ignore working hours.")
 
+    # sync
+    commands.add_parser("sync", help="Review pull requests and board links now (no worker).")
+
     # work
     parser_work = commands.add_parser("work", help="Run a project's next card(s) now.")
     parser_work.add_argument("--project", required=True, help="Project name from projects.toml.")
@@ -318,6 +335,8 @@ def main() -> None:
     # Run command
     if arguments.command == "cycle":
         run_cycle_command(any_time=arguments.any_time)
+    if arguments.command == "sync":
+        run_sync_command()
     if arguments.command == "work":
         run_work_command(project_name=arguments.project, worker_name=arguments.worker)
     if arguments.command == "manage":

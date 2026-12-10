@@ -84,9 +84,10 @@ It says what is wrong and how to fix it. Projects come in step 6, so a project c
 sudo loginctl enable-linger $USER     # keep them running when you are logged out
 ```
 
-This installs systemd user services: the dispatcher's timer (a cycle every 15 minutes), the
-Discord bridge, a SearXNG search server for local workers, the checks proxy, and the local model
-server if `platform.toml` has one. Their names start with `ssf-`. Check them with
+This installs systemd user services: the dispatcher's timer (a cycle every 15 minutes), the board
+sync timer (`ssf-sync`, every 2 minutes, which keeps pull request approvals and merges on the
+board quickly), the Discord bridge, a SearXNG search server for local workers, the checks proxy,
+and the local model server if `platform.toml` has one. Their names start with `ssf-`. Check them with
 `systemctl --user list-timers`, `journalctl --user -u ssf-discord` and
 `.venv/bin/python scripts/dispatch.py status`. The bot makes its Discord channels on its first
 connection.

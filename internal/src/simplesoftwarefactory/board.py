@@ -1167,28 +1167,43 @@ def edit_card(settings: Settings, card: Card, *, title: str | None, body: str | 
                  token=settings.github_token, body=fields)
 
 
-# The line at the top of a card's description that links its pull requests
-PULL_LINK_PATTERN = re.compile(r"^\*\*Pull requests?: .*\*\*$")
+# The managed line at the top of a card's description: the pull requests to look at, or the
+# owner's wait (a card in Review with no pull request)
+TOP_LINE_PATTERN = re.compile(r"^\*\*(?:Pull requests?: |Waiting on ).*$")
 
 
-# Put a link to a card's pull requests at the top of its description
-def set_pull_links(body: str, urls: List[str]) -> str:
+# Put one managed line at the top of a card's description
+def set_top_line(body: str, line: str) -> str:
     """
-    Return the description with one line at its top linking the pull requests, replacing a line
-    already there (the platform's or a hand-written one in the same format), so repeating the
-    call doesn't stack lines. With no URLs the description is returned unchanged.
+    Return the description with `line` as its first line, replacing a managed line already there
+    (the platform's or a hand-written one in the same format), so repeating the call doesn't stack
+    lines. The rest of the description follows after a blank line.
     """
-    if len(urls) == 0:
-        return body
-    label = "Pull request" if len(urls) == 1 else "Pull requests"
-    line = f"**{label}: {' · '.join(urls)}**"
-    lines = body.split("\n")
-    if PULL_LINK_PATTERN.match(lines[0].strip()):
+    lines = body.replace("\r\n", "\n").split("\n")
+    if TOP_LINE_PATTERN.match(lines[0].strip()):
         lines = lines[1:]
     while len(lines) > 0 and lines[0].strip() == "":
         lines = lines[1:]
     rest = "\n".join(lines).rstrip()
     return line if rest == "" else f"{line}\n\n{rest}"
+
+
+# Read a card's first line, without its line ending or surrounding spaces
+def get_top_line(body: str) -> str:
+    """Return the description's first line, stripped ("" for an empty description)."""
+    return body.replace("\r\n", "\n").split("\n")[0].strip()
+
+
+# Put a link to a card's pull requests at the top of its description
+def set_pull_links(body: str, urls: List[str]) -> str:
+    """
+    Return the description with one line at its top linking the pull requests (set_top_line).
+    With no URLs the description is returned unchanged.
+    """
+    if len(urls) == 0:
+        return body
+    label = "Pull request" if len(urls) == 1 else "Pull requests"
+    return set_top_line(body, f"**{label}: {' · '.join(urls)}**")
 
 
 # Set a card's Done when

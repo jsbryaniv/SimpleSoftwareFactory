@@ -77,7 +77,7 @@ from simplesoftwarefactory.board import SCHEDULE_FIELDS
 from simplesoftwarefactory.board import FIELD_REPOS
 from simplesoftwarefactory.board import FIELD_DUE
 from simplesoftwarefactory.board import LABEL_REVIEW, STATUS_BLOCKED, STATUS_IN_PROGRESS
-from simplesoftwarefactory.board import STATUS_REVIEW
+from simplesoftwarefactory.board import STATUS_REVIEW, set_top_line
 from simplesoftwarefactory.board import STATUS_MERGE
 from simplesoftwarefactory.dispatcher import fetch_commit_author, move_card_and_post
 from simplesoftwarefactory.dispatcher import try_lock_project
@@ -196,6 +196,9 @@ the project's bot (`gh` and git push work). Use them to get things done rather t
   and `git push` yourself; anything you leave is pushed for you after the run. Keep `{roadmap}`
   current with the milestones and decisions you and {owner} make. To change `{charter}`, push a
   branch and open a pull request for {owner} with `gh pr create`: never change it on `{base}`.
+- **Open a pull request** for {owner} with `gh pr create` (a charter change, or work for a board
+  card): for a board card, put `Closes #N` in its body (N the card's issue number), so the card
+  links the pull request.
 - **Verify a build or tests yourself:** run the project's checks with `{run_check} --check NAME
   [--ref card/12-...]`; `--list` shows them. Projects declare their checks in
   `project/checks.toml`. You own that file: add a check on `{base}` when a card needs a real
@@ -276,7 +279,8 @@ it needs (install a package, fetch a file, push it to {base}), then pass the ans
 
 Escalate to {owner} only what is {owner}'s to decide: spending money, publishing or posting,
 accounts, the charter, or a direction or taste call you can't infer from the charter and the
-roadmap. To escalate, move the card to Review and put one short question for {owner} in "escalate".
+roadmap. To escalate, move the card to Review and put one short question for {owner} in "escalate";
+the platform writes it at the top of the card.
 
 # Finish
 
@@ -333,8 +337,9 @@ CARD_TASK = """\
 
 {body}
 
-When you finish, your reply says what you did; the card then goes to Done (to Review instead if
-{owner} asked to review it, or if you escalate)."""
+When you finish, your reply says what you did. A standup, review or other post is done once it is
+posted, so the card goes to Done. It goes to Review only if {owner} asked to review it, or if you
+escalate; the platform then writes what {owner} must look at at the top of the card."""
 
 
 # ------------------------------------
@@ -930,6 +935,15 @@ def send_answers(
     return queued
 
 
+# The top line of a card waiting on the owner's answer: the question in one line, then the link
+def get_question_line(question: str, owner: str, link: str) -> str:
+    """Return "**Waiting on <owner>: <question>** <link>", with the question on one line and
+    cut to 120 characters."""
+    text = " ".join(question.split())
+    reason = text if len(text) <= 120 else text[:117] + "..."
+    return f"**Waiting on {owner}: {reason}** {link}"
+
+
 # Tell the owner, in the channel they wrote in, that their message waits for a usage limit
 def tell_limited(
     connection: sqlite3.Connection,
@@ -1229,6 +1243,22 @@ def run_manager(
                                speaker=entry.manager.name)
             notes.append(f"card {card.title!r} -> {status_end}")
 
+            # An escalation with no pull request: the card's top line says what the owner is
+            # waited on for (with a pull request, its link stays at the top instead)
+            cross_now = state.list_cross_pulls(connection=connection, project=project.name,
+                                               card_item_id=card.item_id)
+            if status_end == STATUS_REVIEW and outcome.escalate is not None \
+                    and card.issue is not None and len(card.issue.pulls) == 0 \
+                    and len(cross_now) == 0:
+                link = f"https://github.com/{card.issue.repo}/issues/{card.issue.number}"
+                try:
+                    edit_card(settings=settings, card=card, title=None,
+                              body=set_top_line(card.body, get_question_line(
+                                  question=outcome.escalate, owner=entry.project.owner,
+                                  link=link)))
+                except GitHubApiError as error:
+                    notes.append(f"could not write the question on the card: {error}")
+
         # Summarize
         summary = f"{project.name}: manager run #{run_id} replied"
         summary += "; escalated" if outcome.escalate is not None else ""
@@ -1362,6 +1392,13 @@ def test_file() -> None:
         pass
     assert 'board_cli.py --project "Garden Planner" tell-worker' in prompt
     assert "reset it with `reset-session --worker NAME`" in prompt
+    assert "`Closes #N`" in prompt
+
+    # An escalation's top line: the question on one line, cut to 120 characters, then the link
+    assert get_question_line(question="Which\nbridge?", owner="Shep",
+                             link="https://x/1") == "**Waiting on Shep: Which bridge?** https://x/1"
+    long_question = get_question_line(question="word " * 60, owner="Shep", link="L")
+    assert long_question.endswith("...** L") and len(long_question.split("**")[1]) < 140
     assert 'run_check.py --project "Garden Planner" --check NAME' in prompt
     assert "project/checks.toml" in prompt
     assert get_team_roles(entry=entry) == {"Editor": "manager", "Writer": "worker",
@@ -1505,7 +1542,7 @@ def test_file() -> None:
                      status="To Do", done_when="Seven cards exist.", worker="Editor")
     prompt_card = build_manager_prompt(entry=entry, base="main", card=card_task)
     assert "# Your card: Plan the week" in prompt_card and "Make seven cards." in prompt_card
-    assert "# Messages" not in prompt_card
+    assert "# Messages" not in prompt_card and "is done once it is" in prompt_card
 
     # Done
     print(f"All tests passed for {__file__}")

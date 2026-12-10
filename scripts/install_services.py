@@ -5,6 +5,8 @@ Install Services
 Installs the platform on a Linux machine as systemd user units:
 - a timer that runs `scripts/dispatch.py cycle` every 15 minutes. The dispatcher itself
   decides whether it is inside working hours, so the timer can fire around the clock.
+- a sync timer (`ssf-sync`) that runs `scripts/dispatch.py sync` every 2 minutes: the review pass
+  only, no worker and no self-update, so the board follows pull request changes quickly.
 - the Discord bridge (`scripts/discord_bridge.py`), always running and restarted if it exits.
 - the local model server, if platform.toml has a [model_server] (local_model.py): its image in
   Docker serving the model on the GPU, around the clock. It listens on localhost, and on the
@@ -63,6 +65,7 @@ from simplesoftwarefactory.checks import PROXY_IMAGE, write_proxy_config
 
 # Unit names and location
 UNIT_NAME = "ssf-dispatch"
+SYNC_UNIT_NAME = "ssf-sync"
 BRIDGE_UNIT_NAME = "ssf-discord"
 LLM_UNIT_NAME = "ssf-local-model"
 SPEECH_UNIT_NAME = "ssf-speech"
@@ -112,6 +115,34 @@ RestartSec=10
 
 [Install]
 WantedBy=default.target
+"""
+
+# Sync timer: every 2 minutes, all day, so an approval or merge shows on the board within about
+# 2 minutes. It runs only the review pass (dispatch.py sync): no worker, no self-update.
+SYNC_TIMER_TEMPLATE = """\
+[Unit]
+Description=SimpleSoftwareFactory board sync, every 2 minutes
+
+[Timer]
+OnCalendar=*:0/2
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+"""
+
+# Sync service unit: one review pass
+SYNC_SERVICE_TEMPLATE = """\
+[Unit]
+Description=SimpleSoftwareFactory board sync
+
+[Service]
+Type=oneshot
+WorkingDirectory={repo_root}
+Environment=PATH={path}
+Environment=SSF_CONFIG={config_dir}
+ExecStart={python} {repo_root}/scripts/dispatch.py sync
+KillMode=process
 """
 
 # The line that turns on self-update in the cycle's unit ([dispatcher] self_update)
@@ -275,6 +306,12 @@ def install(*, print_only: bool) -> None:
         self_update=SELF_UPDATE_LINE if registry.dispatcher.self_update else "",
     )
     timer = TIMER_TEMPLATE
+    sync_service = SYNC_SERVICE_TEMPLATE.format(
+        repo_root=REPO_ROOT,
+        path=build_service_path(),
+        config_dir=CONFIG_DIR,
+        python=sys.executable,
+    )
     bridge = BRIDGE_TEMPLATE.format(
         repo_root=REPO_ROOT,
         path=build_service_path(),
@@ -308,6 +345,8 @@ def install(*, print_only: bool) -> None:
     # Print only
     if print_only:
         print(f"# {UNIT_NAME}.service\n{service}\n# {UNIT_NAME}.timer\n{timer}")
+        print(f"# {SYNC_UNIT_NAME}.service\n{sync_service}\n# {SYNC_UNIT_NAME}.timer\n"
+              f"{SYNC_TIMER_TEMPLATE}")
         print(f"# {BRIDGE_UNIT_NAME}.service\n{bridge}")
         if llm is not None:
             print(f"# {LLM_UNIT_NAME}.service\n{llm}")
@@ -325,6 +364,8 @@ def install(*, print_only: bool) -> None:
     UNIT_DIR.mkdir(parents=True, exist_ok=True)
     (UNIT_DIR / f"{UNIT_NAME}.service").write_text(service)
     (UNIT_DIR / f"{UNIT_NAME}.timer").write_text(timer)
+    (UNIT_DIR / f"{SYNC_UNIT_NAME}.service").write_text(sync_service)
+    (UNIT_DIR / f"{SYNC_UNIT_NAME}.timer").write_text(SYNC_TIMER_TEMPLATE)
     (UNIT_DIR / f"{BRIDGE_UNIT_NAME}.service").write_text(bridge)
     llm_path = UNIT_DIR / f"{LLM_UNIT_NAME}.service"
     llm_changed = llm is not None and (not llm_path.exists() or llm_path.read_text() != llm)
@@ -351,6 +392,8 @@ def install(*, print_only: bool) -> None:
     # Reload and start
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
     subprocess.run(["systemctl", "--user", "enable", "--now", f"{UNIT_NAME}.timer"], check=True)
+    subprocess.run(["systemctl", "--user", "enable", "--now", f"{SYNC_UNIT_NAME}.timer"],
+                   check=True)
     subprocess.run(["systemctl", "--user", "enable", f"{BRIDGE_UNIT_NAME}.service"], check=True)
     subprocess.run(["systemctl", "--user", "restart", f"{BRIDGE_UNIT_NAME}.service"], check=True)
     if llm is not None:
@@ -424,6 +467,12 @@ def test_file() -> None:
     speaking = SPEECH_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py")
     assert "ExecStart=py /r/scripts/speech_server.py" in speaking and "Restart=always" in speaking
     assert SPEECH_UNIT_NAME == "ssf-speech"
+
+    # The sync unit runs only the review pass, on its own timer every 2 minutes, never self-update
+    syncing = SYNC_SERVICE_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c",
+                                           python="py")
+    assert "ExecStart=py /r/scripts/dispatch.py sync" in syncing and "SELF_UPDATE" not in syncing
+    assert "OnCalendar=*:0/2" in SYNC_TIMER_TEMPLATE and SYNC_UNIT_NAME == "ssf-sync"
 
     # Done
     print(f"All tests passed for {__file__}")
