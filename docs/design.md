@@ -256,6 +256,7 @@ Every member:
 | Manager | `manager.py`: each project's planning agent. |
 | Overseer | `overseer.py`: the agent above the managers. |
 | Discord bridge | `discord_bridge.py`: the only code that talks to Discord. |
+| Speech | `speech.py`: local voice on this machine. A voice note is transcribed (Whisper) and passed on as `(voice) <text>`; a reply to one is also read aloud (Piper). Off without a `[voice]` table. |
 | Checks runner | `checks.py`: a project's declared builds and tests, in locked-down containers. |
 | State store | `state.py`: local SQLite for sessions, the run log, the message queue and usage. |
 

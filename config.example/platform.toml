@@ -49,6 +49,16 @@ max_concurrent_runs = 1              # Most workers running at once, across all 
 # arguments = "-ngl 99 --parallel 1 -fa on --jinja"
 # port = 8000
 
+# Optional: voice notes (speech.py). Whisper transcribes a voice message and Piper speaks the reply,
+# both on this machine; scripts/install_services.py runs the speech server as ssf-speech. Install
+# with internal[voice] and download a Piper voice first (docs/setup.md).
+# [voice]
+# port = 8190                        # The speech server, on 127.0.0.1
+# whisper_model = "small"            # small on the CPU, or large-v3-turbo on a GPU with room to spare
+# whisper_device = "cpu"             # or "cuda"
+# whisper_compute = "int8"           # or "int8_float16" on the GPU
+# tts_model = ""                     # The Piper voice's .onnx file; empty for no spoken replies
+
 # Optional: accounts beyond the built-in ones (claude-subscription, qwen-plus, and the model
 # server above). Secrets stay in .env; the account names the variable that holds them.
 # [accounts.team-claude]

@@ -126,6 +126,31 @@ config.example/), download its model file into `model_dir`, set `[defaults] work
 context window your GPU holds (load the server with a candidate `context`, check `nvidia-smi`,
 leave some headroom).
 
+## Optional: voice notes
+
+Send a Discord voice message to an agent (in #overseer, #secretary or a project channel) and it
+is transcribed on this machine with Whisper, handed to the agent as `(voice) <words>`, and the
+reply comes back as text with a spoken clip made here with Piper (the first part of a long reply).
+No speech leaves the machine, and no paid speech API is used.
+
+1. Install the voice packages on this machine: `.venv/bin/pip install -e "internal[voice]"`.
+2. Get a Piper voice (an `.onnx` file and its `.json`) from the Piper voices on Hugging Face,
+   and put its path in `tts_model`. Without a `tts_model` you still get transcription, but no
+   spoken replies.
+3. Add a `[voice]` table to `platform.toml` (see `config.example/`), for example
+   `whisper_model = "small"`, `whisper_device = "cpu"`, `whisper_compute = "int8"`, and
+   `tts_model = "/home/you/voices/en_US-lessac-medium.onnx"`. `large-v3-turbo` on the GPU
+   (`whisper_device = "cuda"`, `whisper_compute = "int8_float16"`) is better if the GPU has the
+   room beside the local model server: check `nvidia-smi` with the model server running.
+4. Rerun `scripts/install_services.py`. It starts `ssf-speech`, a local server on
+   `127.0.0.1:<port>` (8190 by default). Check it with `curl http://127.0.0.1:8190/health`.
+
+If a voice note can't be transcribed, the bridge says so in the channel and asks for it to be
+typed. Without a `[voice]` table, voice notes get the same message.
+
+To try it: send a short voice note to #overseer. The Overseer's reply should appear as text with a
+voice clip attached, and `journalctl --user -u ssf-speech` should show nothing but the requests.
+
 ## Optional: updating itself
 
 With `self_update = true` under `[dispatcher]`, each cycle brings the code up to date with its

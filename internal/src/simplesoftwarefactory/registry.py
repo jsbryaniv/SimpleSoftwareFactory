@@ -35,6 +35,9 @@ platform.toml:
     [model_server]                       # Optional: a local model server (local_model.py)
     ...
 
+    [voice]                              # Optional: voice notes in, spoken replies out (speech.py)
+    whisper_model = "small"              # Also tts_model = "<path to a Piper .onnx voice>"
+
     [accounts.acme-claude]               # Optional: accounts beyond the built-in ones
     ...
 
@@ -100,6 +103,7 @@ from dataclasses import dataclass, field
 # Local imports
 from simplesoftwarefactory.settings import CONFIG_DIR, PLATFORM_PATH, PROJECTS_PATH
 from simplesoftwarefactory.local_model import ModelServer, parse_model_server
+from simplesoftwarefactory.speech import VoiceSettings, parse_voice
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, AGENTS, Member
 from simplesoftwarefactory.projects import Project
 from simplesoftwarefactory.projects import SESSION_LONG, SESSION_PER_CARD
@@ -116,7 +120,7 @@ from simplesoftwarefactory.accounts import Account, parse_accounts, resolve_acco
 
 # What each config file may hold
 PLATFORM_KEYS = ("owner", "overseer", "secretary", "shared_workers", "github", "dispatcher",
-                 "defaults", "model_server", "accounts")
+                 "defaults", "model_server", "voice", "accounts")
 PROJECTS_KEYS = ("projects",)
 
 # A team's defaults: Claude manages; workers run on [defaults] worker_agent, else Claude Code
@@ -245,6 +249,7 @@ class Registry:
     accounts     : Dict[str, Account] = field(default_factory=dict)
     owner        : str = "the owner"
     model_server : ModelServer | None = None
+    voice        : VoiceSettings | None = None
     worker_agent : str = AGENT_CLAUDE_CODE
     board_number : int = 0
 
@@ -459,6 +464,8 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
     model_server = None
     if "model_server" in document:
         model_server = parse_model_server(section=document["model_server"])
+    # Voice notes, off without a [voice] table
+    voice = parse_voice(section=document["voice"]) if "voice" in document else None
     accounts = parse_accounts(tables=document.get("accounts", {}), server=model_server)
 
     # Read what spans every project
@@ -517,7 +524,7 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
     # Assemble registry
     registry = Registry(dispatcher=dispatcher, entries=entries, overseer=overseer,
                         secretary=secretary, accounts=accounts, owner=owner,
-                        model_server=model_server,
+                        model_server=model_server, voice=voice,
                         worker_agent=worker_agent, board_number=int(github["board"]))
 
     # Return output
@@ -670,6 +677,15 @@ def test_file() -> None:
               "model_file": "m.gguf", "context": 131072}
     document_local = {**document, "model_server": server,
                       "defaults": {"worker_agent": "qwen_code"}}
+    # Voice is off without a [voice] table, and read from one (a bad port is refused)
+    assert parse_registry(document=document).voice is None
+    voiced = parse_registry(document={**document, "voice": {"whisper_model": "medium"}})
+    assert voiced.voice is not None and voiced.voice.whisper_model == "medium"
+    try:
+        parse_registry(document={**document, "voice": {"port": 80}})
+        raise AssertionError("Expected a bad [voice] port to be refused")
+    except ValueError:
+        pass
     registry_local = parse_registry(document=document_local)
     worker_local = registry_local.entries[0].workers[0]
     assert (worker_local.agent, worker_local.get_account().name) == (AGENT_QWEN_CODE, "gpu-box")
@@ -695,6 +711,14 @@ def test_file() -> None:
     platform_only = {key: value for key, value in document.items() if key != "projects"}
     assert merge_config(platform=platform_only, projects={"projects": document["projects"]}
                         ) == document
+
+    # A real platform.toml with a [voice] table is read through merge_config, as load_registry
+    # reads it, and into the registry (a bug here made every such platform.toml unreadable)
+    voice_platform = {**platform_only, **tomllib.loads(
+        '[voice]\nport = 8191\nwhisper_model = "small"\n')}
+    merged_voice = merge_config(platform=voice_platform,
+                                projects={"projects": document["projects"]})
+    assert parse_registry(document=merged_voice).voice.port == 8191
 
     # A named team, with a worker defined in a file whose instructions sit beside it
     import tempfile
