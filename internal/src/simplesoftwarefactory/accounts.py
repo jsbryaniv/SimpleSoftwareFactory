@@ -54,7 +54,6 @@ if TYPE_CHECKING:
 # Regular imports
 import os
 import time
-import fcntl
 from pathlib import Path
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -62,6 +61,7 @@ from dotenv import dotenv_values
 
 # Local imports
 from simplesoftwarefactory.state import STATE_HOME
+from simplesoftwarefactory.utils.locks import try_lock, try_lock_slot
 from simplesoftwarefactory.settings import ENV_PATH
 from simplesoftwarefactory.local_model import DEFAULT_PORT, MODEL_CONTAINER, MODEL_NAME, ModelServer
 
@@ -448,21 +448,15 @@ def hold_account_slot(account: Account, *, lock_dir: Path = LOCK_DIR,
     if account.max_runs is None:
         yield
         return
-    lock_dir.mkdir(parents=True, exist_ok=True)
-    while True:
-        for index in range(account.max_runs):
-            lock_file = open(lock_dir / f"account-{account.name}-{index}.lock", "w")
-            try:
-                fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                lock_file.close()
-                continue
-            try:
-                yield
-            finally:
-                lock_file.close()
-            return
-        time.sleep(poll_seconds)
+    lock_file = None
+    while lock_file is None:
+        lock_file = try_lock_slot(folder=lock_dir, prefix=f"account-{account.name}-", n_slots=account.max_runs)
+        if lock_file is None:
+            time.sleep(poll_seconds)
+    try:
+        yield
+    finally:
+        lock_file.close()
 
 
 # ------------------------------------
@@ -564,12 +558,10 @@ def test_file() -> None:
         lock_dir = Path(lock_text)
         slot_path = lock_dir / f"account-{ACCOUNT_QWEN_PLUS}-0.lock"
         def slot_is_free() -> bool:
-            with open(slot_path, "a") as probe:
-                try:
-                    fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    return True
-                except BlockingIOError:
-                    return False
+            probe = try_lock(path=slot_path)
+            if probe is not None:
+                probe.close()
+            return probe is not None
         with hold_account_slot(plus, lock_dir=lock_dir):
             assert not slot_is_free()
         assert slot_is_free()

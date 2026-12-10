@@ -99,8 +99,6 @@ if TYPE_CHECKING:
 # Regular imports
 import os
 import sys
-import fcntl
-import subprocess
 from typing import IO
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -109,6 +107,8 @@ from datetime import datetime, timedelta, UTC
 
 # Local imports
 from simplesoftwarefactory import state
+from simplesoftwarefactory.utils.locks import try_lock
+from simplesoftwarefactory.utils.processes import start_background
 from simplesoftwarefactory.settings import REPO_ROOT
 from simplesoftwarefactory.launcher import RunReport, run_card
 from simplesoftwarefactory.github_api import GitHubApiError, run_graphql, run_rest
@@ -550,17 +550,9 @@ def try_lock_project(project_name: str) -> IO[str] | None:
         The open lock file to keep while working, or None if another run holds the lock.
     """
 
-    # Open lock file
-    LOCK_DIR.mkdir(parents=True, exist_ok=True)
-    lock_path = LOCK_DIR / f"{normalize_title(title=project_name).replace(' ', '-')}.lock"
-    lock_file = open(lock_path, "w")
-
     # Take lock without waiting
-    try:
-        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        lock_file.close()
-        return None
+    lock_path = LOCK_DIR / f"{normalize_title(title=project_name).replace(' ', '-')}.lock"
+    lock_file = try_lock(path=lock_path)
 
     # Return output
     return lock_file
@@ -573,14 +565,7 @@ def try_lock_reviews() -> IO[str] | None:
     Returns the open lock file to keep while reviewing, or None if another pass has the lock (the
     next pass will look again).
     """
-    LOCK_DIR.mkdir(parents=True, exist_ok=True)
-    lock_file = open(LOCK_DIR / "reviews.lock", "w")
-    try:
-        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        lock_file.close()
-        return None
-    return lock_file
+    return try_lock(path=LOCK_DIR / "reviews.lock")
 
 
 # Review every active project's pull requests and board links now, without starting any worker
@@ -2326,19 +2311,12 @@ def work_project(
 def _start_dispatch_process(command: str, project_name: str, *extra: str) -> None:
     """Start a detached dispatch.py process for a project, logging to the project's log file."""
 
-    # Open log file
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    log_path = LOG_DIR / f"{project_name.lower().replace(' ', '-')}.log"
-    log_file = open(log_path, "a")
-
     # Start detached process
-    subprocess.Popen(
-        [sys.executable, str(DISPATCH_SCRIPT), command, "--project", project_name, *extra],
-        stdout=log_file,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
+    log_path = LOG_DIR / f"{project_name.lower().replace(' ', '-')}.log"
+    start_background(
+        command=[sys.executable, str(DISPATCH_SCRIPT), command, "--project", project_name, *extra],
+        log_path=log_path,
     )
-    log_file.close()
 
     # Done
     return
@@ -2357,13 +2335,10 @@ def start_worker_process(project_name: str) -> None:
 def start_overseer_process(agent: str | None = None) -> None:
     """Start `dispatch.py oversee` for a top agent (the overseer, or the secretary by name; None
     means the overseer) in its own process, logging to the overseer's log file."""
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    log_file = open(LOG_DIR / "overseer.log", "a")
     command = [sys.executable, str(DISPATCH_SCRIPT), "oversee"]
     if agent is not None:
         command += ["--agent", agent]
-    subprocess.Popen(command, stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True)
-    log_file.close()
+    start_background(command=command, log_path=LOG_DIR / "overseer.log")
     return
 
 

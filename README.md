@@ -82,7 +82,7 @@ Mostly, though, you talk to the managers in Discord and review pull requests.
 - `internal/src/simplesoftwarefactory/`: the Python package
 - `scripts/`: the commands above, each a thin entry point
 - `config.example/`: a sample config folder
-- `docs/`: the design, the setup guide, and the SoupCoder style guide the code follows
+- `docs/`: the design, the setup guide, and the plans
 
 ## Development
 
@@ -92,7 +92,7 @@ ruff check --config internal/pyproject.toml internal scripts
 pyright -p internal
 ```
 
-Issues and pull requests are welcome. The code follows the SoupCoder guide in `docs/soupcoder/`,
+Issues and pull requests are welcome. The code follows the [SoupCoder](https://github.com/jsbryaniv/SoupCoder) style guide,
 and every module ends with a `test_file()` that runs offline.
 
 ## License

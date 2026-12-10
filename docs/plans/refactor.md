@@ -97,12 +97,12 @@ Each milestone leaves the code it touched in its final style. Check a box when i
 
 ### 1. Foundations
 
-- [ ] `utils/function_router.py`, as in the motif.
-- [ ] Portable file locks and process control in `utils/`, replacing direct `fcntl` and
+- [x] `utils/function_router.py`, as in the motif.
+- [x] Portable file locks and process control in `utils/`, replacing direct `fcntl` and
       process-group calls.
 - [ ] `types/`: the shared types, moved out of the GitHub board module and the accounts module.
 - [ ] `state/` split into modules, with a schema version and ordered migrations.
-- [ ] `docs/soupcoder/` deleted; the README and contributor notes point at the public guide.
+- [x] `docs/soupcoder/` deleted; the README and contributor notes point at the public guide.
 
 **Done when** only `utils/` touches OS-specific calls, and the new state code opens an existing
 database without changes.

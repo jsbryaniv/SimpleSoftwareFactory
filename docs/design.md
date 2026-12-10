@@ -268,7 +268,7 @@ SimpleSoftwareFactory/
 ├── docs/
 │   ├── design.md           # this file
 │   ├── setup.md            # setting it up from scratch
-│   └── soupcoder/          # the code style guide
+│   └── plans/              # plans for work in progress
 ├── scripts/                # entry points: setup, doctor, dispatcher, board CLI, Discord bridge
 └── internal/               # the Python package
     ├── pyproject.toml

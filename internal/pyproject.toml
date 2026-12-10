@@ -38,13 +38,82 @@ line-length = 120
 cache-dir = ".cache/ruff"  # Resolved from where Ruff runs: the repo root
 target-version = "py312"
 
+# Enable exactly the codes the SoupCoder guide's check lines name
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP"]
-ignore = [
-    "UP006",  # House style prefers List / Dict from typing over list / dict
-    "UP035",  # Same reason: allow importing List / Dict from typing
-    "I001",   # Imports follow the style guide's grouping, not isort's
+preview                = true    # needed for E251
+explicit-preview-rules = true    # only the preview rules named below
+select = [
+    "F",                                # baseline bug checks
+    "E501", "E251", "COM812",           # ch2 layout
+    "N801", "N802", "N806",             # ch2 casing
+    "I002", "ICN001",                   # ch4 imports
+    "D100", "D101", "D103",             # ch4-6 docstrings present
+    "ANN",                              # ch5-7 annotations
+    "B006", "RUF008",                   # ch5-6 mutable defaults
+    "UP007", "UP045",                   # ch7 X | None
+    "E722", "S110", "BLE001", "B904",   # ch8 errors
+    "TC004",                            # ch4, ch7 runtime typing imports
+    "PLW0603",                          # ch11 mutable globals
 ]
+
+# Let the fixed typing imports go unused
+[tool.ruff.lint.pyflakes]
+allowed-unused-imports = [
+    "typing.Any", "typing.Callable", "typing.Dict", "typing.Iterable", "typing.Iterator",
+    "typing.List", "typing.Sequence", "typing.Set", "typing.Tuple",
+]
+
+# Require the future import in every file
+[tool.ruff.lint.isort]
+required-imports = ["from __future__ import annotations"]
+
+# Code not yet rewritten to the guide keeps the checks it was written under. Remove a file from this list when it is
+# rewritten (docs/plans/refactor.md)
+[tool.ruff.lint.per-file-ignores]
+"internal/src/simplesoftwarefactory/__init__.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/accounts.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/agents/__init__.py"         = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/agents/base.py"             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/agents/check_client.py"     = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/agents/claude_code.py"      = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/agents/qwen_code.py"        = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/agents/qwen_code_search.py" = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/board.py"                   = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/checks.py"                  = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/config_sync.py"             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/discord_bridge.py"          = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/dispatcher.py"              = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/dispatcher_scenarios.py"    = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/git_sync.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/github_api.py"              = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/health.py"                  = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/launcher.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/local_model.py"             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/manager.py"                 = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/outcome.py"                 = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/overseer.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/posts.py"                   = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/projects.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/pull_requests.py"           = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/registry.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/repo_access.py"             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/schedule.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/self_update.py"             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/settings.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/state.py"                   = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/task_prompt.py"             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"internal/src/simplesoftwarefactory/usage_limits.py"            = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"scripts/board_cli.py"                                          = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"scripts/discord_bridge.py"                                     = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"scripts/dispatch.py"                                           = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"scripts/doctor.py"                                             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"scripts/grant_access.py"                                       = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"scripts/install_review_labels.py"                              = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"scripts/install_services.py"                                   = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"scripts/new_project.py"                                        = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"scripts/run_check.py"                                          = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"scripts/setup.py"                                              = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
+"scripts/usage_report.py"                                       = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
 
 
 # ------------------------------------

@@ -45,7 +45,6 @@ import re
 import json
 import time
 import uuid
-import fcntl
 import shutil
 import tomllib
 import threading
@@ -56,6 +55,7 @@ from dataclasses import dataclass, field, asdict
 # Local imports
 from simplesoftwarefactory import state
 from simplesoftwarefactory.agents.claude_code import PACKAGE_DOMAINS
+from simplesoftwarefactory.utils.locks import try_lock_slot, wait_for_lock
 
 
 # ------------------------------------
@@ -369,8 +369,9 @@ def _update_proxy(check_id: str, domains: List[str] | None, *, docker: str,
     filter, and tell the proxy to reload it (SIGUSR1). Several workers may do this at once."""
     running = proxy_dir / PROXY_RUNNING
     running.mkdir(parents=True, exist_ok=True)
-    with open(proxy_dir / "filter.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    lock = wait_for_lock(path=proxy_dir / "filter.lock")
+    assert lock is not None  # No deadline: the wait ends only with the lock
+    with lock:
         mine = running / check_id
         if domains is None:
             mine.unlink(missing_ok=True)
@@ -391,17 +392,10 @@ def take_check_slot(slots: int, deadline: float, *, slot_dir: Path = SLOT_DIR,
                     ) -> IO[str] | None:
     """Return the open lock file of a free check slot (held until closed), waiting for one
     until the deadline (time.monotonic()), or None if none freed."""
-    slot_dir.mkdir(parents=True, exist_ok=True)
     while True:
-        for index in range(slots):
-            slot_file = open(slot_dir / f"slot-{index}.lock", "w")
-            try:
-                fcntl.flock(slot_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return slot_file
-            except BlockingIOError:
-                slot_file.close()
-        if time.monotonic() >= deadline:
-            return None
+        slot_file = try_lock_slot(folder=slot_dir, prefix="slot-", n_slots=slots)
+        if slot_file is not None or time.monotonic() >= deadline:
+            return slot_file
         time.sleep(WATCH_SECONDS)
 
 
