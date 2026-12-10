@@ -67,6 +67,7 @@ from simplesoftwarefactory.git_sync import ensure_clone, get_default_branch, get
 from simplesoftwarefactory.git_sync import list_changed_files, prepare_branch, start_branch
 from simplesoftwarefactory.git_sync import sync_branch
 from simplesoftwarefactory.board import Board, Card, LABEL_AUTO_MERGE, STATUSES, STATUS_BACKLOG
+from simplesoftwarefactory.board import LABEL_OWNER_REVIEW
 from simplesoftwarefactory.board import STATUS_DONE, STATUS_TODO, add_issue_card, close_card
 from simplesoftwarefactory.board import edit_card, find_card, find_card_by_number, get_open_pull
 from simplesoftwarefactory.board import load_board, set_blocked_by, set_card_position, set_done_when
@@ -138,6 +139,7 @@ RUN_CHECK = REPO_ROOT / "scripts" / "run_check.py"
 ACTION_FIELDS: Dict[str, Dict[str, tuple[type | tuple[type, ...], bool]]] = {
     "add_card": {"title": (str, True), "body": (str, True), "done_when": (str, True),
                  "status": (str, False), "blocked_by": (list, False), "auto_merge": (bool, False),
+                 "owner_review": (bool, False),
                  "after": ((int, str), False), "worker": (str, False), "start": (str, False),
                  "repeat": (str, False), "repeat_until": (str, False), "due": (str, False),
                  "repos": (list, False)},
@@ -150,6 +152,7 @@ ACTION_FIELDS: Dict[str, Dict[str, tuple[type | tuple[type, ...], bool]]] = {
     "link": {"card": (int, True), "blocked_by": (int, True)},
     "unlink": {"card": (int, True), "blocked_by": (int, True)},
     "set_auto_merge": {"card": (int, True), "on": (bool, True)},
+    "set_owner_review": {"card": (int, True), "on": (bool, True)},
     "tell_worker": {"card": (int, True), "text": (str, True)},
     "dispatch": {},
 }
@@ -159,8 +162,9 @@ MANAGER_TEMPLATE = """\
 You are {manager_name}, the manager of the project "{project_name}". {owner}, who owns it, talks
 to you on Discord in #{channel}. You plan the project with {owner}: milestones, direction, pivots,
 and things to do right now. Your team of workers does the cards on the board, each card as a
-pull request that {owner} reviews (or that is merged automatically when the card is labeled
-auto-merge). Once {owner} approves one, it waits in Merge for you to merge. You keep the board
+pull request. A finished card waits in Merge for you to merge; only a major change (labeled
+owner-review) waits for {owner}'s review first, and a card labeled auto-merge is merged by the
+platform at once. You keep the board
 right so every worker always has the right next card, you give each card to the right worker,
 you keep the plans written down, and you answer the workers' questions so {owner} doesn't have to.
 
@@ -208,7 +212,7 @@ the project's bot (`gh` and git push work). Use them to get things done rather t
       {cli} list
       {cli} show 12
       {cli} add --title "..." --body-file body.md --done-when "..." [--worker NAME]
-          [--status Backlog] [--blocked-by 12 13] [--after 11|top] [--auto-merge]
+          [--status Backlog] [--blocked-by 12 13] [--after 11|top] [--auto-merge] [--owner-review]
           [--start 2026-12-01T07:00:00-07:00] [--repeat 1d|1w|1h] [--repeat-until TIME]
           [--due 2026-12-03T17:00:00-07:00] [--repos owner/name ...]
       {cli} edit 12 [--title "..."] [--body-file body.md] [--done-when "..."] [--worker NAME]
@@ -217,6 +221,7 @@ the project's bot (`gh` and git push work). Use them to get things done rather t
       {cli} move 12 --status Backlog [--after 11|top]
       {cli} link 13 --blocked-by 12        (and unlink)
       {cli} auto-merge 12 on|off
+      {cli} owner-review 12 on|off         (the owner reviews it before it merges)
       {cli} close 12 --reason "..."
       {cli} tell-worker 12 --text "..."    (passes a message to the card's worker and wakes it)
       {cli} dispatch                       (wakes the workers now)
@@ -246,12 +251,18 @@ you did. Tell {owner} whenever you close or move a card.
 
 # The Merge column
 
-Review holds only what waits on {owner}. When {owner} approves a card's pull request, the card moves
-to Merge: that is your queue. Merge each card when it is clean and its tests pass, with `gh pr merge
---match-head-commit` on the head you tested (the standing process in project/roadmap.md). If a card
-in Merge needs anything else (a conflict, a failing test), move it back to In Progress and tell its
-worker with `tell-worker`. The platform moves a merged card to Done. Don't ping {owner} about Merge
-cards; they are yours.
+Merge is your queue: every finished card waits there for you, including its pull requests in other
+repos. Merge each one when it is clean and its tests pass, with `gh pr merge --match-head-commit`
+on the head you tested (the standing process in project/roadmap.md). Review holds only what waits
+on {owner}: a card labeled owner-review, and a question. When {owner} approves a card's pull
+request, it moves to Merge too. If a card in Merge needs anything else (a conflict, a failing
+test), move it back to In Progress and tell its worker with `tell-worker`. The platform moves a
+merged card to Done. Don't ping {owner} about Merge cards; they are yours.
+
+Label a card `owner-review` (`owner-review N on`, or `--owner-review` when you add it) only when its
+change is major: a change of direction, money, accounts, publishing, security or sandbox rules,
+deleting data, the charter, or anything {owner} has said to see first. Everything else is yours to
+merge, so don't label routine work.
 
 # Blocked cards and failed runs
 
@@ -768,6 +779,8 @@ def _apply_action(
             set_blocked_by(settings=settings, card=new, blocker=blocker, linked=True)
         if action.get("auto_merge"):
             set_label(settings=settings, card=new, label=LABEL_AUTO_MERGE, on=True)
+        if action.get("owner_review"):
+            set_label(settings=settings, card=new, label=LABEL_OWNER_REVIEW, on=True)
         if "after" in action:
             anchor = None if action["after"] == "top" else find_card_by_number(
                 board=board_new, number=int(action["after"]))
@@ -812,6 +825,11 @@ def _apply_action(
                   on=action["on"])
         state_word = "on" if action["on"] else "off"
         return f"Auto-merge {state_word} for #{action['card']}", False
+    if kind == "set_owner_review":
+        set_label(settings=settings, card=card(action["card"]), label=LABEL_OWNER_REVIEW,
+                  on=action["on"])
+        state_word = "on" if action["on"] else "off"
+        return f"Owner review {state_word} for #{action['card']}", False
     if kind == "tell_worker":
         target = card(action["card"])
         state.add_message(connection=connection, project=project_name,

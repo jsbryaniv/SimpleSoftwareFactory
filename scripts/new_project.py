@@ -55,6 +55,7 @@ from simplesoftwarefactory.repo_access import grant_bot_write
 LABELS = [
     ("auto-merge", "0e8a16", "Merge the card's pull request without the owner's review"),
     ("review", "5319e7", "The owner reviews this card, even without a pull request"),
+    ("owner-review", "d93f0b", "A major change: the owner reviews it before it merges"),
 ]
 
 # What a new repo starts with besides its charter

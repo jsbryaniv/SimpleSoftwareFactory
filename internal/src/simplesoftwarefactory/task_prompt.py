@@ -140,8 +140,11 @@ branches.{conflict}
 
 # How the pull request gets approved, for reviewed and automatically merged cards
 REVIEW_TEXT = (
-    "{owner} reviews it and merges it to approve; their comments on it come back to you in a later"
-    " run."
+    "Its manager merges it when it is clean and its tests pass, unless the card is labeled"
+    " owner-review: then {owner} reviews it first. Comments on the pull request come back to you in"
+    " a later run. If your change is major (a change of direction, money, accounts, publishing,"
+    " security or sandbox rules, deleting data, or the charter), add `\"review\": true` to the"
+    " outcome file so {owner} reviews it first."
 )
 AUTO_MERGE_TEXT = (
     "This card is merged automatically, without {owner}'s review. If your change is risky, or you"
@@ -390,7 +393,7 @@ def test_file() -> None:
                                       conflict=True)
     assert "branch `card/1-x`, made for this card from `main`" in prompt_branch
     assert "git merge origin/main" in prompt_branch
-    assert "Ada reviews it" in prompt_branch and '"review": true' not in prompt_branch
+    assert "Its manager merges it" in prompt_branch and "owner-review" in prompt_branch
 
     # A project with checks is told each one, with its time limit; without, nothing
     from simplesoftwarefactory.checks import CheckSpec as Spec
