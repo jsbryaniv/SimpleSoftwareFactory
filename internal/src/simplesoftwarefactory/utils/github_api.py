@@ -31,6 +31,9 @@ import requests
 GRAPHQL_URL = "https://api.github.com/graphql"
 REST_URL    = "https://api.github.com"
 
+# The host of GitHub itself; any other host is a GitHub Enterprise server, whose API sits under /api
+HOST_GITHUB = "github.com"
+
 # Seconds to wait for GitHub before failing
 REQUEST_TIMEOUT_SECONDS = 30
 
@@ -83,8 +86,18 @@ def extract_graphql_data(payload: Dict[str, Any]) -> Dict[str, Any]:
     return data
 
 
+# Find where a GitHub host answers API requests
+def get_api_urls(host: str = HOST_GITHUB) -> tuple[str, str]:
+    """
+    Return the REST and GraphQL addresses of a GitHub host: github.com's own, or a GitHub Enterprise server's.
+    """
+    if host == HOST_GITHUB:
+        return REST_URL, GRAPHQL_URL
+    return f"https://{host}/api/v3", f"https://{host}/api/graphql"
+
+
 # Send one GraphQL request to GitHub
-def run_graphql(query: str, variables: Dict[str, Any], token: str) -> Dict[str, Any]:
+def run_graphql(query: str, variables: Dict[str, Any], token: str, *, host: str = HOST_GITHUB) -> Dict[str, Any]:
     """
     Send a GraphQL query or mutation to GitHub and return its data.
 
@@ -110,7 +123,7 @@ def run_graphql(query: str, variables: Dict[str, Any], token: str) -> Dict[str, 
 
     # Send request
     response = requests.post(
-        url=GRAPHQL_URL,
+        url=get_api_urls(host=host)[1],
         json={"query": query, "variables": variables},
         headers={"Authorization": f"Bearer {token}"},
         timeout=REQUEST_TIMEOUT_SECONDS,
@@ -134,6 +147,7 @@ def run_rest(
     token: str,
     *,
     body: Dict[str, Any] | None = None,
+    host: str = HOST_GITHUB,
 ) -> Any:
     """
     Send a REST request to GitHub and return its decoded JSON.
@@ -163,7 +177,7 @@ def run_rest(
     # Send request
     response = requests.request(
         method=method,
-        url=REST_URL + path,
+        url=get_api_urls(host=host)[0] + path,
         json=body,
         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
         timeout=REQUEST_TIMEOUT_SECONDS,
@@ -203,6 +217,11 @@ def test_file() -> None:
         raise AssertionError("Expected an error response to raise")
     except GitHubApiError as error:
         assert "number 99" in str(error)
+
+    # GitHub Enterprise answers under /api on its own host
+    assert get_api_urls() == (REST_URL, GRAPHQL_URL)
+    assert get_api_urls(host="git.example.test") == ("https://git.example.test/api/v3",
+                                                     "https://git.example.test/api/graphql")
 
     # Done
     print(f"All tests passed for {__file__}")

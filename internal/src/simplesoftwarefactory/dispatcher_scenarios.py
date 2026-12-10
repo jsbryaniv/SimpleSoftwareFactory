@@ -39,7 +39,7 @@ from simplesoftwarefactory.git_sync import CommitAuthor, PrepareResult, SyncResu
 from simplesoftwarefactory.launcher import RunReport
 from simplesoftwarefactory.outcome import FollowUp, Outcome
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, Member, Project
-from simplesoftwarefactory.pull_requests import Feedback, PullStatus
+from simplesoftwarefactory.forge.engines.github.pulls import Feedback, PullStatus
 from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry
 from simplesoftwarefactory.settings import Settings
 

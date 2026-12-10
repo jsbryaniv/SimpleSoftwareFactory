@@ -22,7 +22,7 @@ import argparse
 from simplesoftwarefactory.settings import load_settings
 from simplesoftwarefactory.git_sync import get_github_repo
 from simplesoftwarefactory.dispatcher import fetch_commit_author
-from simplesoftwarefactory.pull_requests import install_review_workflow
+from simplesoftwarefactory.forge.engines.github.pulls import install_review_workflow
 from simplesoftwarefactory.registry import find_entry, load_registry
 
 

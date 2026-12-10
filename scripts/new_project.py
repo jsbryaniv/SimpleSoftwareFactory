@@ -36,13 +36,13 @@ from pathlib import Path
 
 # Local imports
 from simplesoftwarefactory.settings import PROJECTS_PATH, load_settings
-from simplesoftwarefactory.github_api import GitHubApiError, run_rest
+from simplesoftwarefactory.utils.github_api import GitHubApiError, run_rest
 from simplesoftwarefactory.git_sync import clone_repo, commit_and_push, get_default_branch
 from simplesoftwarefactory.config_sync import save_config
 from simplesoftwarefactory.projects import AGENTS, CHARTER_RELATIVE
 from simplesoftwarefactory.registry import load_registry
 from simplesoftwarefactory.dispatcher import fetch_commit_author
-from simplesoftwarefactory.pull_requests import install_review_workflow
+from simplesoftwarefactory.forge.engines.github.pulls import install_review_workflow
 from simplesoftwarefactory.repo_access import REPO_PATTERN, accept_invitation, gh_owner
 from simplesoftwarefactory.repo_access import grant_bot_write
 
@@ -160,6 +160,7 @@ def main() -> None:
     for label, color, description in LABELS:
         try:
             run_rest(method="POST", path=f"/repos/{repo}/labels", token=settings.github_token,
+                     host=settings.github_host,
                      body={"name": label, "color": color, "description": description})
         except GitHubApiError:
             pass  # Already there

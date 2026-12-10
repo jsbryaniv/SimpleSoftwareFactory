@@ -31,7 +31,7 @@ from dataclasses import dataclass
 # Local imports
 from simplesoftwarefactory.settings import REPO_ROOT
 from simplesoftwarefactory.board.engines.github_projects.api import PULL_MERGED, PULL_OPEN, PullRef
-from simplesoftwarefactory.github_api import GitHubApiError, run_graphql, run_rest
+from simplesoftwarefactory.utils.github_api import GitHubApiError, run_graphql, run_rest
 
 
 # ------------------------------------
@@ -262,7 +262,7 @@ def open_pull_request(
     data = run_rest(
         method="POST",
         path=f"/repos/{repo}/pulls",
-        token=settings.github_token,
+        token=settings.github_token, host=settings.github_host,
         body={"title": title, "head": head, "base": base, "body": body},
     )
 
@@ -285,7 +285,7 @@ def parse_pull_state(payload: Dict[str, Any], repo: str) -> PullRef:
 def fetch_pull_state(settings: Settings, repo: str, number: int) -> PullRef:
     """Return a pull request as GitHub has it now (GET /repos/{repo}/pulls/{number})."""
     payload = run_rest(method="GET", path=f"/repos/{repo}/pulls/{number}",
-                       token=settings.github_token)
+                       token=settings.github_token, host=settings.github_host)
     return parse_pull_state(payload=payload, repo=repo)
 
 
@@ -317,7 +317,7 @@ def merge_pull(settings: Settings, repo: str, number: int) -> str | None:
             run_rest(
                 method="PUT",
                 path=f"/repos/{repo}/pulls/{number}/merge",
-                token=settings.github_token,
+                token=settings.github_token, host=settings.github_host,
                 body={"merge_method": "merge"},
             )
             return None
@@ -351,7 +351,7 @@ def comment_on_pull(settings: Settings, repo: str, number: int, body: str) -> No
     run_rest(
         method="POST",
         path=f"/repos/{repo}/issues/{number}/comments",
-        token=settings.github_token,
+        token=settings.github_token, host=settings.github_host,
         body={"body": body},
     )
 
@@ -371,7 +371,7 @@ def fetch_pull_status(
     data = run_graphql(
         query=QUERY_PULL_FEEDBACK,
         variables={"owner": owner, "name": name, "number": number},
-        token=settings.github_token,
+        token=settings.github_token, host=settings.github_host,
     )
     return parse_pull_status(pull_node=data["repository"]["pullRequest"],
                              ignore_login=ignore_login)
@@ -409,7 +409,7 @@ def fetch_pull_feedback(
     data = run_graphql(
         query=QUERY_PULL_FEEDBACK,
         variables={"owner": owner, "name": name, "number": number},
-        token=settings.github_token,
+        token=settings.github_token, host=settings.github_host,
     )
 
     # Return output
@@ -438,14 +438,14 @@ def install_review_workflow(settings: Settings, repo: str, bot_login: str) -> st
         "content": base64.b64encode(content.encode()).decode(),
     }
     try:
-        current = run_rest(method="GET", path=path, token=settings.github_token)
+        current = run_rest(method="GET", path=path, token=settings.github_token, host=settings.github_host)
         if base64.b64decode(current["content"]).decode() == content:
             return f"{repo}: review workflow already up to date"
         body["sha"] = current["sha"]
         body["message"] = "Update the review-labels workflow (installed by the platform)"
     except GitHubApiError:
         pass
-    run_rest(method="PUT", path=path, token=settings.github_token, body=body)
+    run_rest(method="PUT", path=path, token=settings.github_token, host=settings.github_host, body=body)
 
     # Return output
     return f"{repo}: installed {REVIEW_WORKFLOW_TARGET}"

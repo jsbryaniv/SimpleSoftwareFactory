@@ -1,0 +1,399 @@
+# Documentation
+"""
+Forge
+
+The public entry points for the forge, the place a project's code is hosted and reviewed: who the platform acts as
+there, what it may do in a repo, and opening, reading, merging and commenting on pull requests. Each forge is an engine
+in `engines/`; this file lists them in routers and exposes one function per operation, which runs the engine the
+source names. Git itself (cloning, branching, pushing) is the same on every forge and lives elsewhere.
+"""
+
+# Annotation imports
+from __future__ import annotations
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
+
+# Local imports
+from simplesoftwarefactory.utils.function_router import FunctionRouterBase
+from simplesoftwarefactory.types.cards import PullRef
+from simplesoftwarefactory.types.pulls import ForgeSource, Identity, Permission, PullReview
+
+
+
+# Route "look up who the platform acts as" to its engine
+class GetIdentityRouter(FunctionRouterBase[Identity]):
+    """The forge engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., Identity]:
+        from simplesoftwarefactory.forge.engines.memory import get_identity_memory
+        return get_identity_memory
+
+    # Load the github engine
+    def github(self) -> Callable[..., Identity]:
+        from simplesoftwarefactory.forge.engines.github.core import get_identity_github
+        return get_identity_github
+
+
+# Route "look up what the platform may do in a repo" to its engine
+class GetPermissionRouter(FunctionRouterBase[Permission]):
+    """The forge engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., Permission]:
+        from simplesoftwarefactory.forge.engines.memory import get_permission_memory
+        return get_permission_memory
+
+    # Load the github engine
+    def github(self) -> Callable[..., Permission]:
+        from simplesoftwarefactory.forge.engines.github.core import get_permission_github
+        return get_permission_github
+
+
+# Route "find the open pull request of a branch" to its engine
+class FindPullRouter(FunctionRouterBase[PullRef | None]):
+    """The forge engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., PullRef | None]:
+        from simplesoftwarefactory.forge.engines.memory import find_pull_memory
+        return find_pull_memory
+
+    # Load the github engine
+    def github(self) -> Callable[..., PullRef | None]:
+        from simplesoftwarefactory.forge.engines.github.core import find_pull_github
+        return find_pull_github
+
+
+# Route "read a pull request as it stands now" to its engine
+class GetPullRouter(FunctionRouterBase[PullRef]):
+    """The forge engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., PullRef]:
+        from simplesoftwarefactory.forge.engines.memory import get_pull_memory
+        return get_pull_memory
+
+    # Load the github engine
+    def github(self) -> Callable[..., PullRef]:
+        from simplesoftwarefactory.forge.engines.github.core import get_pull_github
+        return get_pull_github
+
+
+# Route "read what reviewers said about a pull request" to its engine
+class GetPullReviewRouter(FunctionRouterBase[PullReview]):
+    """The forge engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., PullReview]:
+        from simplesoftwarefactory.forge.engines.memory import get_pull_review_memory
+        return get_pull_review_memory
+
+    # Load the github engine
+    def github(self) -> Callable[..., PullReview]:
+        from simplesoftwarefactory.forge.engines.github.core import get_pull_review_github
+        return get_pull_review_github
+
+
+# Route "open a pull request" to its engine
+class OpenPullRouter(FunctionRouterBase[PullRef]):
+    """The forge engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., PullRef]:
+        from simplesoftwarefactory.forge.engines.memory import open_pull_memory
+        return open_pull_memory
+
+    # Load the github engine
+    def github(self) -> Callable[..., PullRef]:
+        from simplesoftwarefactory.forge.engines.github.core import open_pull_github
+        return open_pull_github
+
+
+# Route "merge a pull request" to its engine
+class MergePullRouter(FunctionRouterBase[str | None]):
+    """The forge engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., str | None]:
+        from simplesoftwarefactory.forge.engines.memory import merge_pull_memory
+        return merge_pull_memory
+
+    # Load the github engine
+    def github(self) -> Callable[..., str | None]:
+        from simplesoftwarefactory.forge.engines.github.core import merge_pull_github
+        return merge_pull_github
+
+
+# Route "comment on a pull request" to its engine
+class CommentOnPullRouter(FunctionRouterBase[None]):
+    """The forge engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., None]:
+        from simplesoftwarefactory.forge.engines.memory import comment_on_pull_memory
+        return comment_on_pull_memory
+
+    # Load the github engine
+    def github(self) -> Callable[..., None]:
+        from simplesoftwarefactory.forge.engines.github.core import comment_on_pull_github
+        return comment_on_pull_github
+
+
+# The routers every forge call goes through
+_ROUTER_GET_IDENTITY    = GetIdentityRouter()
+_ROUTER_GET_PERMISSION  = GetPermissionRouter()
+_ROUTER_FIND_PULL       = FindPullRouter()
+_ROUTER_GET_PULL        = GetPullRouter()
+_ROUTER_GET_PULL_REVIEW = GetPullReviewRouter()
+_ROUTER_OPEN_PULL       = OpenPullRouter()
+_ROUTER_MERGE_PULL      = MergePullRouter()
+_ROUTER_COMMENT_ON_PULL = CommentOnPullRouter()
+
+
+# Look up who the platform acts as
+def get_identity(source: ForgeSource) -> Identity:
+    """
+    Find the account the platform's commits and comments are made as.
+
+    --- Arguments ---
+    source
+        Which forge, and how to reach it.
+    --- Returns ---
+        The account's login and commit address.
+    """
+
+    # Run the forge's engine
+    identity = _ROUTER_GET_IDENTITY(source=source, engine=source.engine)
+
+    # Return output
+    return identity
+
+
+# Look up what the platform may do in a repo
+def get_permission(source: ForgeSource, *, repo: str) -> Permission:
+    """
+    Find how much access the platform's account has to a repo.
+
+    --- Arguments ---
+    source
+        Which forge, and how to reach it.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        Write, read, or none.
+    """
+
+    # Run the forge's engine
+    permission = _ROUTER_GET_PERMISSION(source=source, repo=repo, engine=source.engine)
+
+    # Return output
+    return permission
+
+
+# Find the open pull request of a branch
+def find_pull(source: ForgeSource, *, repo: str, branch: str) -> PullRef | None:
+    """
+    Find the open pull request whose head is a branch.
+
+    --- Arguments ---
+    source
+        Which forge, and how to reach it.
+    repo
+        The repo, as "owner/name".
+    branch
+        The branch the pull request comes from.
+    --- Returns ---
+        The open pull request, or None if the branch has none.
+    """
+
+    # Run the forge's engine
+    pull = _ROUTER_FIND_PULL(source=source, repo=repo, branch=branch, engine=source.engine)
+
+    # Return output
+    return pull
+
+
+# Read a pull request as it stands now
+def get_pull(source: ForgeSource, *, repo: str, number: int) -> PullRef:
+    """
+    Read a pull request by its number.
+
+    --- Arguments ---
+    source
+        Which forge, and how to reach it.
+    repo
+        The repo, as "owner/name".
+    number
+        The pull request's number.
+    --- Returns ---
+        The pull request as it stands now.
+    """
+
+    # Run the forge's engine
+    pull = _ROUTER_GET_PULL(source=source, repo=repo, number=number, engine=source.engine)
+
+    # Return output
+    return pull
+
+
+# Read what reviewers said about a pull request
+def get_pull_review(source: ForgeSource, *, repo: str, number: int, author_ignored: str) -> PullReview:
+    """
+    Read a pull request's comments, reviews and review decision.
+
+    --- Arguments ---
+    source
+        Which forge, and how to reach it.
+    repo
+        The repo, as "owner/name".
+    number
+        The pull request's number.
+    author_ignored
+        The account whose own comments are left out: the platform's.
+    --- Returns ---
+        The feedback and the decision so far.
+    """
+
+    # Run the forge's engine
+    review = _ROUTER_GET_PULL_REVIEW(
+        source=source,
+        repo=repo,
+        number=number,
+        author_ignored=author_ignored,
+        engine=source.engine,
+    )
+
+    # Return output
+    return review
+
+
+# Open a pull request
+def open_pull(source: ForgeSource, *, repo: str, head: str, base: str, title: str, body: str) -> PullRef:
+    """
+    Open a pull request from one branch into another.
+
+    --- Arguments ---
+    source
+        Which forge, and how to reach it.
+    repo
+        The repo, as "owner/name".
+    head
+        The branch the work is on.
+    base
+        The branch it merges into.
+    title
+        The pull request's title.
+    body
+        Its description.
+    --- Returns ---
+        The new pull request.
+    """
+
+    # Run the forge's engine
+    pull = _ROUTER_OPEN_PULL(
+        source=source,
+        repo=repo,
+        head=head,
+        base=base,
+        title=title,
+        body=body,
+        engine=source.engine,
+    )
+
+    # Return output
+    return pull
+
+
+# Merge a pull request
+def merge_pull(source: ForgeSource, *, repo: str, number: int) -> str | None:
+    """
+    Merge a pull request, the way the owner would with the merge button.
+
+    --- Arguments ---
+    source
+        Which forge, and how to reach it.
+    repo
+        The repo, as "owner/name".
+    number
+        The pull request's number.
+    --- Returns ---
+        None once merged, or why the forge refused.
+    """
+
+    # Run the forge's engine
+    error = _ROUTER_MERGE_PULL(source=source, repo=repo, number=number, engine=source.engine)
+
+    # Return output
+    return error
+
+
+# Comment on a pull request
+def comment_on_pull(source: ForgeSource, *, repo: str, number: int, body: str) -> None:
+    """
+    Add a comment to a pull request.
+
+    --- Arguments ---
+    source
+        Which forge, and how to reach it.
+    repo
+        The repo, as "owner/name".
+    number
+        The pull request's number.
+    body
+        The comment.
+    """
+
+    # Run the forge's engine
+    _ROUTER_COMMENT_ON_PULL(source=source, repo=repo, number=number, body=body, engine=source.engine)
+
+
+
+# ------------------------------------
+# --- Test
+# ------------------------------------
+
+# Define test
+def test_file() -> None:
+    """Module-level smoke test."""
+
+    # Import test tools
+    import pytest
+    from simplesoftwarefactory.types.cards import PullState
+    from simplesoftwarefactory.forge.engines.memory import OPTION_STORE, MemoryForge
+
+    # A pull request is opened, found, commented on and merged through the public functions
+    source = ForgeSource(engine="memory", options={OPTION_STORE: MemoryForge()})
+    pull   = open_pull(source, repo="grace/chess", head="card/5-add-castling", base="main", title="Castle", body="")
+    assert find_pull(source, repo="grace/chess", branch="card/5-add-castling") == pull
+    comment_on_pull(source, repo="grace/chess", number=pull.number, body="Ready.")
+    assert get_pull_review(source, repo="grace/chess", number=pull.number, author_ignored="bot").decision is None
+    assert merge_pull(source, repo="grace/chess", number=pull.number) is None
+    assert get_pull(source, repo="grace/chess", number=pull.number).state == PullState.MERGED
+
+    # The platform's account and its access come from the forge
+    assert get_identity(source).name == "bot"
+    assert get_permission(source, repo="grace/chess") == Permission.WRITE
+
+    # An unknown engine fails at once, naming the engines there are
+    with pytest.raises(ValueError):
+        get_identity(ForgeSource(engine="sourcehut"))
+
+    # Every engine accepts each public function's arguments
+    _ROUTER_GET_IDENTITY.check_engines(reference=get_identity)
+    _ROUTER_GET_PERMISSION.check_engines(reference=get_permission)
+    _ROUTER_FIND_PULL.check_engines(reference=find_pull)
+    _ROUTER_GET_PULL.check_engines(reference=get_pull)
+    _ROUTER_GET_PULL_REVIEW.check_engines(reference=get_pull_review)
+    _ROUTER_OPEN_PULL.check_engines(reference=open_pull)
+    _ROUTER_MERGE_PULL.check_engines(reference=merge_pull)
+    _ROUTER_COMMENT_ON_PULL.check_engines(reference=comment_on_pull)
+
+    # Done
+    print(f"All tests passed for {__file__}")
+    return
+
+# Run test when executed directly
+if __name__ == "__main__":
+    test_file()

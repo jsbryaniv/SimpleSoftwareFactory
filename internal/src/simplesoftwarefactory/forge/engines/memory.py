@@ -1,0 +1,374 @@
+# Documentation
+"""
+Memory Forge Engine
+
+A forge kept in memory: pull requests, reviews and permissions in a `MemoryForge`, passed to the engine in the forge
+source's options. It is the forge the tests run on: a test opens and merges pull requests through the public
+functions, and plays the owner by writing a review straight into the store.
+"""
+
+# Annotation imports
+from __future__ import annotations
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
+
+# Regular imports
+from typing import Dict, List
+from dataclasses import dataclass, field, replace
+
+# Local imports
+from simplesoftwarefactory.types.cards import PullRef, PullState
+from simplesoftwarefactory.types.pulls import ForgeSource, Identity, Permission, PullReview
+
+
+# The option of a forge source that holds its memory forge
+OPTION_STORE = "store"
+
+
+# One pull request on a memory forge
+@dataclass(kw_only=True)
+class MemoryPull:
+    """
+    A pull request and everything said on it.
+
+    --- Attributes ---
+    pull
+        The pull request as the platform follows it.
+    head
+        The branch it comes from.
+    base
+        The branch it merges into.
+    title
+        Its title.
+    body
+        Its description.
+    comments
+        The comments the platform left on it, oldest first.
+    review
+        What reviewers have said about it. A test sets this to play the owner.
+    """
+
+    pull     : PullRef
+    head     : str
+    base     : str
+    title    : str
+    body     : str
+    comments : List[str] = field(default_factory=list)
+    review   : PullReview = field(default_factory=PullReview)
+
+
+# A forge held in memory
+@dataclass(kw_only=True)
+class MemoryForge:
+    """
+    The pull requests of one forge, and what the platform may do on it.
+
+    --- Attributes ---
+    identity
+        The account the platform acts as.
+    pulls
+        Every pull request, in the order they were opened.
+    permission_by_repo
+        What the platform may do in each repo. A repo not listed can be written to.
+    merge_error
+        What every merge fails with, or None for merges that succeed.
+    """
+
+    identity           : Identity = field(default_factory=lambda: Identity(name="bot", email="bot@example.test"))
+    pulls              : List[MemoryPull] = field(default_factory=list)
+    permission_by_repo : Dict[str, Permission] = field(default_factory=dict)
+    merge_error        : str | None = None
+
+
+# Find the memory forge a source points at
+def _get_store(source: ForgeSource) -> MemoryForge:
+    """Return the source's memory forge, or raise if it has none."""
+
+    # Read the store from the options
+    store = source.options.get(OPTION_STORE)
+    if not isinstance(store, MemoryForge):
+        raise ValueError(f"A memory forge source needs a MemoryForge in its {OPTION_STORE!r} option, got {store!r}.")
+
+    # Return output
+    return store
+
+
+# Find one stored pull request
+def find_stored_pull(store: MemoryForge, *, repo: str, number: int) -> MemoryPull:
+    """
+    Find a pull request on a memory forge by its repo and number.
+
+    --- Arguments ---
+    store
+        The memory forge.
+    repo
+        The pull request's repo, as "owner/name".
+    number
+        Its number in that repo.
+    --- Returns ---
+        The stored pull request, to read or to change.
+    """
+
+    # Search the stored pull requests
+    found = [stored for stored in store.pulls if stored.pull.repo == repo and stored.pull.number == number]
+    if len(found) == 0:
+        raise ValueError(f"No pull request #{number} in {repo}.")
+    stored_pull = found[0]
+
+    # Return output
+    return stored_pull
+
+
+# Look up who the platform acts as
+def get_identity_memory(source: ForgeSource) -> Identity:
+    """
+    Return the account the memory forge says the platform acts as.
+
+    --- Arguments ---
+    source
+        The forge source, with its `MemoryForge` in its options.
+    --- Returns ---
+        The account's login and commit address.
+    """
+
+    # Read the identity
+    identity = _get_store(source=source).identity
+
+    # Return output
+    return identity
+
+
+# Look up what the platform may do in a repo
+def get_permission_memory(source: ForgeSource, *, repo: str) -> Permission:
+    """
+    Return what the platform may do in a repo on the memory forge.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        The permission set for the repo, or write access for a repo with none set.
+    """
+
+    # Read the permission, defaulting to write
+    permission = _get_store(source=source).permission_by_repo.get(repo, Permission.WRITE)
+
+    # Return output
+    return permission
+
+
+# Find the open pull request of a branch
+def find_pull_memory(source: ForgeSource, *, repo: str, branch: str) -> PullRef | None:
+    """
+    Find the open pull request whose head is a branch.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    branch
+        The branch the pull request comes from.
+    --- Returns ---
+        The open pull request, or None if the branch has none.
+    """
+
+    # Search the open pull requests of the repo
+    found = [
+        stored.pull for stored in _get_store(source=source).pulls
+        if stored.pull.repo == repo and stored.head == branch and stored.pull.state == PullState.OPEN
+    ]
+    pull = found[0] if len(found) > 0 else None
+
+    # Return output
+    return pull
+
+
+# Read a pull request as it stands now
+def get_pull_memory(source: ForgeSource, *, repo: str, number: int) -> PullRef:
+    """
+    Return a pull request by its number.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    number
+        The pull request's number.
+    --- Returns ---
+        The pull request as it stands now.
+    """
+
+    # Read the stored pull request
+    pull = find_stored_pull(_get_store(source=source), repo=repo, number=number).pull
+
+    # Return output
+    return pull
+
+
+# Read what reviewers said about a pull request
+def get_pull_review_memory(source: ForgeSource, *, repo: str, number: int, author_ignored: str) -> PullReview:
+    """
+    Return a pull request's review, leaving out one author's feedback.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    number
+        The pull request's number.
+    author_ignored
+        The account whose own comments are left out: the platform's.
+    --- Returns ---
+        The feedback and the decision so far.
+    """
+
+    # Drop the ignored author's feedback
+    review_stored = find_stored_pull(_get_store(source=source), repo=repo, number=number).review
+    feedback      = tuple(item for item in review_stored.feedback if item.author != author_ignored)
+    review        = replace(review_stored, feedback=feedback)
+
+    # Return output
+    return review
+
+
+# Open a pull request
+def open_pull_memory(source: ForgeSource, *, repo: str, head: str, base: str, title: str, body: str) -> PullRef:
+    """
+    Open a pull request on the memory forge.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    head
+        The branch the work is on.
+    base
+        The branch it merges into.
+    title
+        The pull request's title.
+    body
+        Its description.
+    --- Returns ---
+        The new pull request, numbered one past the repo's highest.
+    """
+
+    # Number the pull request and store it
+    store  = _get_store(source=source)
+    number = max([stored.pull.number for stored in store.pulls if stored.pull.repo == repo], default=0) + 1
+    pull   = PullRef(number=number, state=PullState.OPEN, url=f"https://forge.test/{repo}/pull/{number}", repo=repo)
+    store.pulls.append(MemoryPull(pull=pull, head=head, base=base, title=title, body=body))
+
+    # Return output
+    return pull
+
+
+# Merge a pull request
+def merge_pull_memory(source: ForgeSource, *, repo: str, number: int) -> str | None:
+    """
+    Merge a pull request, unless the memory forge is set to refuse merges.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    number
+        The pull request's number.
+    --- Returns ---
+        None once merged, or why the forge refused.
+    """
+
+    # Mark the pull request merged unless merges are refused
+    store = _get_store(source=source)
+    if store.merge_error is None:
+        stored_pull      = find_stored_pull(store, repo=repo, number=number)
+        stored_pull.pull = replace(stored_pull.pull, state=PullState.MERGED)
+    error = store.merge_error
+
+    # Return output
+    return error
+
+
+# Comment on a pull request
+def comment_on_pull_memory(source: ForgeSource, *, repo: str, number: int, body: str) -> None:
+    """
+    Add a comment to a pull request.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    number
+        The pull request's number.
+    body
+        The comment.
+    """
+
+    # Keep the comment on the stored pull request
+    find_stored_pull(_get_store(source=source), repo=repo, number=number).comments.append(body)
+
+
+# ------------------------------------
+# --- Test
+# ------------------------------------
+
+# Define test
+def test_file() -> None:
+    """Module-level smoke test."""
+
+    # Import test tools
+    import pytest
+    from simplesoftwarefactory.types.pulls import Feedback, ReviewDecision
+
+    # A pull request is opened, found by its branch and read by its number
+    store  = MemoryForge(permission_by_repo={"grace/site": Permission.READ})
+    source = ForgeSource(engine="memory", options={OPTION_STORE: store})
+    pull   = open_pull_memory(source, repo="grace/chess", head="card/5-add-castling", base="main", title="Add castling",
+                              body="Closes #5")
+    assert (pull.number, pull.state, pull.repo) == (1, PullState.OPEN, "grace/chess")
+    assert find_pull_memory(source, repo="grace/chess", branch="card/5-add-castling") == pull
+    assert find_pull_memory(source, repo="grace/chess", branch="card/6-other") is None
+    assert get_pull_memory(source, repo="grace/chess", number=1) == pull
+    with pytest.raises(ValueError):
+        get_pull_memory(source, repo="grace/chess", number=2)
+
+    # The owner's review is read without the platform's own comments
+    stored_pull        = find_stored_pull(store, repo="grace/chess", number=1)
+    stored_pull.review = PullReview(
+        feedback=(Feedback(ref="c-1", author="grace", text="Rename it."), Feedback(ref="c-2", author="bot", text="Ok")),
+        decision=ReviewDecision.CHANGES,
+        changes_ref="r-1",
+    )
+    review = get_pull_review_memory(source, repo="grace/chess", number=1, author_ignored="bot")
+    assert [item.ref for item in review.feedback] == ["c-1"] and review.decision == ReviewDecision.CHANGES
+
+    # Comments are kept, a refused merge says why, and a merge closes the branch's pull request
+    comment_on_pull_memory(source, repo="grace/chess", number=1, body="Renamed.")
+    assert stored_pull.comments == ["Renamed."]
+    store.merge_error = "not mergeable"
+    assert merge_pull_memory(source, repo="grace/chess", number=1) == "not mergeable"
+    store.merge_error = None
+    assert merge_pull_memory(source, repo="grace/chess", number=1) is None
+    assert get_pull_memory(source, repo="grace/chess", number=1).state == PullState.MERGED
+    assert find_pull_memory(source, repo="grace/chess", branch="card/5-add-castling") is None
+
+    # Permissions default to write, and identity is the store's
+    assert get_permission_memory(source, repo="grace/chess") == Permission.WRITE
+    assert get_permission_memory(source, repo="grace/site") == Permission.READ
+    assert get_identity_memory(source).name == "bot"
+
+    # Done
+    print(f"All tests passed for {__file__}")
+    return
+
+# Run test when executed directly
+if __name__ == "__main__":
+    test_file()

@@ -121,7 +121,7 @@ from simplesoftwarefactory.utils.locks import try_lock
 from simplesoftwarefactory.utils.processes import start_background
 from simplesoftwarefactory.settings import REPO_ROOT
 from simplesoftwarefactory.launcher import RunReport, run_card
-from simplesoftwarefactory.github_api import GitHubApiError, run_graphql, run_rest
+from simplesoftwarefactory.utils.github_api import GitHubApiError, run_graphql, run_rest
 from simplesoftwarefactory.git_sync import CommitAuthor, SyncResult, get_github_repo, prepare_branch
 from simplesoftwarefactory.git_sync import sync_branch
 from simplesoftwarefactory.git_sync import ensure_clone
@@ -129,9 +129,9 @@ from simplesoftwarefactory.git_sync import OTHER_REPOS_DIR, OtherRepo, clone_rep
 from simplesoftwarefactory.git_sync import ensure_local_exclude, has_diff
 from simplesoftwarefactory import repo_access
 from simplesoftwarefactory.registry import find_entry, find_member, load_registry
-from simplesoftwarefactory.pull_requests import comment_on_pull, fetch_pull_status
-from simplesoftwarefactory.pull_requests import merge_pull, open_pull_request
-from simplesoftwarefactory.pull_requests import fetch_pull_state
+from simplesoftwarefactory.forge.engines.github.pulls import comment_on_pull, fetch_pull_status
+from simplesoftwarefactory.forge.engines.github.pulls import merge_pull, open_pull_request
+from simplesoftwarefactory.forge.engines.github.pulls import fetch_pull_state
 from simplesoftwarefactory.board.engines.github_projects.api import Board, Card, PullRef, edit_card, set_pull_links
 from simplesoftwarefactory.board.engines.github_projects.api import set_top_line, get_top_line, PULL_OPEN
 from simplesoftwarefactory.board.engines.github_projects.api import get_card_branch, get_open_pull
@@ -658,7 +658,7 @@ def fetch_commit_author(settings: Settings) -> CommitAuthor:
     viewer = run_graphql(
         query="{ viewer { login databaseId } }",
         variables={},
-        token=settings.github_token,
+        token=settings.github_token, host=settings.github_host,
     )
     login = viewer["viewer"]["login"]
     user_id = viewer["viewer"]["databaseId"]
@@ -1018,7 +1018,7 @@ def find_branch_pull(settings: Settings, repo: str, branch: str) -> PullRef | No
     pulls = run_rest(
         method="GET",
         path=f"/repos/{repo}/pulls?state=open&head={owner}:{branch}",
-        token=settings.github_token,
+        token=settings.github_token, host=settings.github_host,
     )
     if not pulls:
         return None
@@ -3238,7 +3238,7 @@ def test_file() -> None:
     import tempfile
     from pathlib import Path as PathReview
     from simplesoftwarefactory.settings import Settings as SettingsReview
-    from simplesoftwarefactory.pull_requests import PullStatus
+    from simplesoftwarefactory.forge.engines.github.pulls import PullStatus
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE as AGENT_REVIEW
     from simplesoftwarefactory.projects import Member as MemberReview, Project as ProjectReview
     from simplesoftwarefactory.registry import ProjectEntry as EntryReview

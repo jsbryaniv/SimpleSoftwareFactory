@@ -41,7 +41,7 @@ from simplesoftwarefactory.state.alerts import add_alert, has_alert_mentioning_s
 from simplesoftwarefactory.state.messages import add_message, list_pending_messages
 from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.settings import REPO_ROOT
-from simplesoftwarefactory.github_api import GitHubApiError, run_rest
+from simplesoftwarefactory.utils.github_api import GitHubApiError, run_rest
 
 
 # ------------------------------------
@@ -151,7 +151,7 @@ def get_bot_permission(settings: Settings, repo: str, *,
 
     # Ask GitHub, as the bot
     try:
-        payload = rest(method="GET", path=f"/repos/{repo}", token=settings.github_token)
+        payload = rest(method="GET", path=f"/repos/{repo}", token=settings.github_token, host=settings.github_host)
     except GitHubApiError as error:
         if "HTTP 404" in str(error):
             return PERMISSION_NONE
@@ -193,10 +193,10 @@ def accept_invitation(settings: Settings, repo: str, *,
     """Accept the bot's pending invitation to a repo, as the bot. Return True if there was
     one."""
     for invitation in rest(method="GET", path="/user/repository_invitations",
-                           token=settings.github_token) or []:
+                           token=settings.github_token, host=settings.github_host) or []:
         if invitation["repository"]["full_name"].lower() == repo.lower():
             rest(method="PATCH", path=f"/user/repository_invitations/{invitation['id']}",
-                 token=settings.github_token)
+                 token=settings.github_token, host=settings.github_host)
             return True
     return False
 
@@ -373,7 +373,7 @@ def test_file() -> None:
     # The bot's permission, from GitHub's payload; a 404 is none
     settings = Settings(github_token="t", board_owner="ada-lovelace")
     def rest_for(payload: Any) -> Callable[..., Any]:
-        def rest(method: str, path: str, token: str, body: Any = None) -> Any:
+        def rest(method: str, path: str, token: str, body: Any = None, host: str = "") -> Any:
             if isinstance(payload, Exception):
                 raise payload
             return payload
@@ -396,7 +396,7 @@ def test_file() -> None:
     def gh_ok(arguments: List[str], check: bool = True) -> subprocess.CompletedProcess[str]:
         calls.append(" ".join(arguments))
         return subprocess.CompletedProcess(args=arguments, returncode=0, stdout="", stderr="")
-    def rest_grant(method: str, path: str, token: str, body: Any = None) -> Any:
+    def rest_grant(method: str, path: str, token: str, body: Any = None, host: str = "") -> Any:
         calls.append(f"{method} {path}")
         if path == "/user/repository_invitations":
             return [{"id": 5, "repository": {"full_name": "ada-lovelace/site"}}]

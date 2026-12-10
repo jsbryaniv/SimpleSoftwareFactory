@@ -66,14 +66,14 @@ from simplesoftwarefactory import usage_limits
 from simplesoftwarefactory.agents import claude_code, qwen_code
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE
 from simplesoftwarefactory.settings import REPO_ROOT
-from simplesoftwarefactory.github_api import GitHubApiError
+from simplesoftwarefactory.utils.github_api import GitHubApiError
 from simplesoftwarefactory.posts import KIND_FAILED, KIND_MANAGER_REPLY, KIND_NEEDS_OWNER
 from simplesoftwarefactory.posts import KIND_REVIEW
 from simplesoftwarefactory.posts import KIND_SYNC
 from simplesoftwarefactory.posts import KIND_MANAGER_LIMITED, KIND_MANAGER_ANSWER, get_channel_name
 from simplesoftwarefactory.projects import CHARTER_RELATIVE
 from simplesoftwarefactory.outcome import OutcomeError
-from simplesoftwarefactory.pull_requests import open_pull_request
+from simplesoftwarefactory.forge.engines.github.pulls import open_pull_request
 from simplesoftwarefactory.git_sync import ensure_clone, get_default_branch, get_github_repo
 from simplesoftwarefactory.git_sync import list_changed_files, prepare_branch, start_branch
 from simplesoftwarefactory.git_sync import sync_branch

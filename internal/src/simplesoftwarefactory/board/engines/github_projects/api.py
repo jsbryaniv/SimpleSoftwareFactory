@@ -50,7 +50,7 @@ from datetime import datetime
 from dataclasses import dataclass, field
 
 # Local imports
-from simplesoftwarefactory.github_api import run_graphql, run_rest
+from simplesoftwarefactory.utils.github_api import run_graphql, run_rest
 from simplesoftwarefactory.schedule import has_started
 from simplesoftwarefactory.repo_access import parse_repos
 
@@ -936,7 +936,7 @@ def fetch_board_pages(settings: Settings, board_number: int) -> List[Dict[str, A
                 "pageSize": PAGE_SIZE,
                 "cursor": cursor,
             },
-            token=settings.github_token,
+            token=settings.github_token, host=settings.github_host,
         )
 
         # Check the board exists
@@ -1038,7 +1038,7 @@ def move_card(settings: Settings, board: Board, card: Card, status: str) -> None
             "fieldId": board.schema.status_field_id,
             "optionId": board.schema.status_option_ids[status],
         },
-        token=settings.github_token,
+        token=settings.github_token, host=settings.github_host,
     )
 
     # Done
@@ -1068,7 +1068,7 @@ def get_repository_id(settings: Settings, repo: str) -> str:
     data = run_graphql(
         query=QUERY_REPOSITORY_ID,
         variables={"owner": owner, "name": name},
-        token=settings.github_token,
+        token=settings.github_token, host=settings.github_host,
     )
     if data["repository"] is None:
         raise ValueError(f"No repository {repo!r}, or the token cannot see it.")
@@ -1120,7 +1120,7 @@ def add_issue_card(
             "title": title,
             "body": body,
         },
-        token=settings.github_token,
+        token=settings.github_token, host=settings.github_host,
     )
     issue_id = data_issue["createIssue"]["issue"]["id"]
 
@@ -1128,7 +1128,7 @@ def add_issue_card(
     data_item = run_graphql(
         query=MUTATION_ADD_ITEM,
         variables={"projectId": board.schema.project_id, "contentId": issue_id},
-        token=settings.github_token,
+        token=settings.github_token, host=settings.github_host,
     )
     item_id = data_item["addProjectV2ItemById"]["item"]["id"]
 
@@ -1163,7 +1163,7 @@ def convert_draft_to_issue(settings: Settings, card: Card, repo: str) -> None:
             "itemId": card.item_id,
             "repositoryId": get_repository_id(settings=settings, repo=repo),
         },
-        token=settings.github_token,
+        token=settings.github_token, host=settings.github_host,
     )
 
     # Done
@@ -1178,7 +1178,7 @@ def edit_card(settings: Settings, card: Card, *, title: str | None, body: str | 
     fields = {key: value for key, value in (("title", title), ("body", body)) if value is not None}
     if len(fields) > 0:
         run_rest(method="PATCH", path=f"/repos/{card.issue.repo}/issues/{card.issue.number}",
-                 token=settings.github_token, body=fields)
+                 token=settings.github_token, host=settings.github_host, body=fields)
 
 
 # The managed line at the top of a card's description: the pull requests to look at, or the
@@ -1231,7 +1231,7 @@ def set_done_when(settings: Settings, board: Board, card: Card, text: str) -> No
             "fieldId": board.schema.done_when_field_id,
             "text": text,
         },
-        token=settings.github_token,
+        token=settings.github_token, host=settings.github_host,
     )
 
 
@@ -1241,7 +1241,8 @@ def set_card_position(settings: Settings, board: Board, card: Card, after: Card 
     variables = {"projectId": board.schema.project_id, "itemId": card.item_id}
     if after is not None:
         variables["afterId"] = after.item_id
-    run_graphql(query=MUTATION_SET_POSITION, variables=variables, token=settings.github_token)
+    run_graphql(query=MUTATION_SET_POSITION, variables=variables, token=settings.github_token,
+                host=settings.github_host)
 
 
 # Add or remove a label on a card's issue
@@ -1251,9 +1252,10 @@ def set_label(settings: Settings, card: Card, label: str, on: bool) -> None:
         raise ValueError(f"{card.title!r} is a draft card, not an issue.")
     path = f"/repos/{card.issue.repo}/issues/{card.issue.number}/labels"
     if on:
-        run_rest(method="POST", path=path, token=settings.github_token, body={"labels": [label]})
+        run_rest(method="POST", path=path, token=settings.github_token, host=settings.github_host,
+                 body={"labels": [label]})
     elif label in card.issue.labels:
-        run_rest(method="DELETE", path=f"{path}/{label}", token=settings.github_token)
+        run_rest(method="DELETE", path=f"{path}/{label}", token=settings.github_token, host=settings.github_host)
 
 
 # Read a new card back from GitHub
@@ -1345,7 +1347,7 @@ def update_board_readme(settings: Settings, board: Board, readme: str) -> bool:
     """Set the board's README when it differs from this. Return True if it was changed."""
     if board.schema.readme.strip() == readme.strip():
         return False
-    run_graphql(query=MUTATION_SET_README, token=settings.github_token,
+    run_graphql(query=MUTATION_SET_README, token=settings.github_token, host=settings.github_host,
                 variables={"projectId": board.schema.project_id, "readme": readme})
     return True
 
@@ -1362,7 +1364,7 @@ def ensure_text_fields(settings: Settings, board: Board, names: Tuple[str, ...])
     """
     missing = [name for name in names if name not in board.schema.text_field_ids]
     for name in missing:
-        run_graphql(query=MUTATION_CREATE_TEXT_FIELD, token=settings.github_token,
+        run_graphql(query=MUTATION_CREATE_TEXT_FIELD, token=settings.github_token, host=settings.github_host,
                     variables={"projectId": board.schema.project_id, "name": name})
     return len(missing) > 0
 
@@ -1382,9 +1384,10 @@ def set_text_field(settings: Settings, board: Board, card: Card, name: str, text
     variables = {"projectId": board.schema.project_id, "itemId": card.item_id,
                  "fieldId": board.schema.text_field_ids[name]}
     if text.strip() == "":
-        run_graphql(query=MUTATION_CLEAR_FIELD, token=settings.github_token, variables=variables)
+        run_graphql(query=MUTATION_CLEAR_FIELD, token=settings.github_token, host=settings.github_host,
+                    variables=variables)
     else:
-        run_graphql(query=MUTATION_SET_TEXT, token=settings.github_token,
+        run_graphql(query=MUTATION_SET_TEXT, token=settings.github_token, host=settings.github_host,
                     variables={**variables, "text": text.strip()})
     return
 
@@ -1426,11 +1429,11 @@ def sync_worker_options(settings: Settings, board: Board, roles: Dict[str, str])
 
     # Create the field, or update its options
     if board.schema.worker_field_id == "":
-        run_graphql(query=MUTATION_CREATE_SELECT_FIELD, token=settings.github_token,
+        run_graphql(query=MUTATION_CREATE_SELECT_FIELD, token=settings.github_token, host=settings.github_host,
                     variables={"projectId": board.schema.project_id, "name": FIELD_WORKER,
                                "options": options})
     else:
-        run_graphql(query=MUTATION_SET_OPTIONS, token=settings.github_token,
+        run_graphql(query=MUTATION_SET_OPTIONS, token=settings.github_token, host=settings.github_host,
                     variables={"fieldId": board.schema.worker_field_id, "options": options})
 
     # Return output
@@ -1468,7 +1471,7 @@ def sync_status_options(settings: Settings, board: Board) -> bool:
                  "color": COLOR_MERGE if status == STATUS_MERGE else COLOR_STATUS_DEFAULT,
                  "description": STATUS_DESCRIPTIONS.get(status, "")}
                 for status in missing]
-    run_graphql(query=MUTATION_SET_OPTIONS, token=settings.github_token,
+    run_graphql(query=MUTATION_SET_OPTIONS, token=settings.github_token, host=settings.github_host,
                 variables={"fieldId": board.schema.status_field_id, "options": options})
 
     # Return output
@@ -1488,7 +1491,7 @@ def set_card_worker(settings: Settings, board: Board, card: Card, name: str) -> 
     options = {option["name"].lower(): option["id"] for option in board.schema.worker_options}
     if name.lower() not in options:
         raise ValueError(f"The board has no {FIELD_WORKER} option {name!r}.")
-    run_graphql(query=MUTATION_SET_STATUS, token=settings.github_token, variables={
+    run_graphql(query=MUTATION_SET_STATUS, token=settings.github_token, host=settings.github_host, variables={
         "projectId": board.schema.project_id, "itemId": card.item_id,
         "fieldId": board.schema.worker_field_id, "optionId": options[name.lower()]})
     return
@@ -1499,13 +1502,13 @@ def close_card(settings: Settings, board: Board, card: Card, reason: str) -> Non
     """Close an issue card as not planned with a comment, and archive it on the board."""
     if card.issue is not None:
         issue_path = f"/repos/{card.issue.repo}/issues/{card.issue.number}"
-        run_rest(method="POST", path=f"{issue_path}/comments", token=settings.github_token,
+        run_rest(method="POST", path=f"{issue_path}/comments", token=settings.github_token, host=settings.github_host,
                  body={"body": f"Closed by the project's manager: {reason}"})
-        run_rest(method="PATCH", path=issue_path, token=settings.github_token,
+        run_rest(method="PATCH", path=issue_path, token=settings.github_token, host=settings.github_host,
                  body={"state": "closed", "state_reason": "not_planned"})
     run_graphql(query=MUTATION_ARCHIVE_ITEM,
                 variables={"projectId": board.schema.project_id, "itemId": card.item_id},
-                token=settings.github_token)
+                token=settings.github_token, host=settings.github_host)
 
 
 # Close a card's issue as completed, once all its pull requests have merged
@@ -1515,9 +1518,9 @@ def close_issue_done(settings: Settings, card: Card, comment: str) -> None:
     if card.issue is None or card.issue.state != "OPEN":
         return
     issue_path = f"/repos/{card.issue.repo}/issues/{card.issue.number}"
-    run_rest(method="POST", path=f"{issue_path}/comments", token=settings.github_token,
+    run_rest(method="POST", path=f"{issue_path}/comments", token=settings.github_token, host=settings.github_host,
              body={"body": comment})
-    run_rest(method="PATCH", path=issue_path, token=settings.github_token,
+    run_rest(method="PATCH", path=issue_path, token=settings.github_token, host=settings.github_host,
              body={"state": "closed", "state_reason": "completed"})
 
 
@@ -1529,7 +1532,7 @@ def set_blocked_by(settings: Settings, card: Card, blocker: Card, linked: bool) 
     query = MUTATION_ADD_BLOCKED_BY if linked else MUTATION_REMOVE_BLOCKED_BY
     run_graphql(query=query,
                 variables={"issueId": card.issue.node_id, "blockingIssueId": blocker.issue.node_id},
-                token=settings.github_token)
+                token=settings.github_token, host=settings.github_host)
 
 
 # ------------------------------------
@@ -1719,7 +1722,7 @@ def test_file() -> None:
     assert STATUS_MERGE not in without_merge.schema.status_option_ids
     sent: List[dict] = []
     real_graphql = globals()["run_graphql"]
-    globals()["run_graphql"] = lambda query, token, variables: sent.append(variables) or {}
+    globals()["run_graphql"] = lambda query, token, variables, host="": sent.append(variables) or {}
     try:
         settings_status = SettingsStatus(github_token="t", board_owner="o")
         assert sync_status_options(settings=settings_status, board=without_merge) is True

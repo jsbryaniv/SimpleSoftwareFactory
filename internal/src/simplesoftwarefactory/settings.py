@@ -75,10 +75,13 @@ class Settings:
         workflow).
     board_owner : str
         GitHub login of the account that owns the board (platform.toml's [github]).
+    github_host : str
+        The GitHub host: github.com, or a GitHub Enterprise server's (platform.toml's [github] host).
     """
 
     github_token : str
     board_owner  : str
+    github_host  : str = "github.com"
 
     def __repr__(self) -> str:
         # Never print the token
@@ -144,6 +147,7 @@ def parse_settings(environment: Mapping[str, str], platform: Mapping[str, Any]) 
     settings = Settings(
         github_token=github_token,
         board_owner=board_owner,
+        github_host=str(platform.get("github", {}).get("host", "github.com")).strip() or "github.com",
     )
 
     # Return output
