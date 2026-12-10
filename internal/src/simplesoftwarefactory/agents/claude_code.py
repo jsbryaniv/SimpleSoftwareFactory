@@ -532,7 +532,8 @@ def test_file() -> None:
     assert command_new[-2:] == ["--session-id", "s-new"]
 
     # Edits are allowed in the agent's folder by absolute path, whatever the shell's directory
-    assert "Edit(//home/ada/Code/Facts/**)" in settings["permissions"]["allow"]
+    # (resolved, since some systems keep /home behind a link)
+    assert f"Edit(/{folder.resolve()}/**)" in settings["permissions"]["allow"]
     assert "Edit(./**)" not in settings["permissions"]["allow"]
 
     # The project's own .env is hidden from the shell and from the file tools
