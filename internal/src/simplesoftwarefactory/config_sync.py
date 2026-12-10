@@ -21,8 +21,9 @@ Failures are returned as error text, never raised, so a cycle carries on.
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
+    from simplesoftwarefactory.git_sync import GitLogin
     from typing import List
-    from simplesoftwarefactory.git_sync import CommitAuthor
+    from simplesoftwarefactory.datatypes.pulls import Identity
 
 # Regular imports
 import os
@@ -31,7 +32,7 @@ from pathlib import Path
 
 # Local imports
 from simplesoftwarefactory.settings import CONFIG_DIR, REPO_ROOT
-from simplesoftwarefactory.git_sync import CREDENTIAL_ARGUMENTS, TOKEN_VARIABLE
+from simplesoftwarefactory.git_sync import get_credential_arguments, TOKEN_VARIABLE
 
 
 # ------------------------------------
@@ -47,11 +48,11 @@ GIT_TIMEOUT_SECONDS = 120
 # ------------------------------------
 
 # Run git in a folder, with the token if given
-def _git(folder: Path, arguments: List[str], *, token: str | None = None
+def _git(folder: Path, arguments: List[str], *, login: GitLogin | None = None
          ) -> subprocess.CompletedProcess[str]:
     """Run one git command in the folder and return the finished process."""
-    environment = {**os.environ, TOKEN_VARIABLE: token} if token is not None else None
-    prefix = CREDENTIAL_ARGUMENTS if token is not None else []
+    environment = {**os.environ, TOKEN_VARIABLE: login.token} if login is not None else None
+    prefix = get_credential_arguments(host=login.host) if login is not None else []
     return subprocess.run(["git", *prefix, *arguments], cwd=folder, capture_output=True,
                           text=True, timeout=GIT_TIMEOUT_SECONDS, env=environment)
 
@@ -73,7 +74,7 @@ def find_config_repo(config_dir: Path = CONFIG_DIR) -> Path | None:
 
 
 # Commit and push the platform's own config edits
-def save_config(message: str, author: CommitAuthor, token: str | None,
+def save_config(message: str, author: Identity, login: GitLogin | None,
                 config_dir: Path = CONFIG_DIR) -> str | None:
     """
     Commit the config folder's changed files as the author and push them to the branch the repo
@@ -106,7 +107,7 @@ def save_config(message: str, author: CommitAuthor, token: str | None,
     if _git(folder=repo, arguments=["remote", "get-url", "origin"]).returncode != 0:
         return None
     branch = _git(folder=repo, arguments=["branch", "--show-current"]).stdout.strip() or "main"
-    pushed = _git(folder=repo, token=token,
+    pushed = _git(folder=repo, login=login,
                   arguments=["push", "-q", "origin", f"HEAD:refs/heads/{branch}"])
     return None if pushed.returncode == 0 else f"git push failed: {pushed.stderr.strip()}"
 
@@ -136,9 +137,9 @@ def test_file() -> None:
 
     # Local imports used only by the test
     import tempfile
-    from simplesoftwarefactory.git_sync import CommitAuthor
+    from simplesoftwarefactory.datatypes.pulls import Identity
 
-    author = CommitAuthor(name="bot", email="bot@example.com")
+    author = Identity(name="bot", email="bot@example.com")
     with tempfile.TemporaryDirectory() as root_text:
         root = Path(root_text).resolve()
 
@@ -147,7 +148,7 @@ def test_file() -> None:
         plain.mkdir()
         (plain / "projects.toml").write_text("")
         assert find_config_repo(config_dir=plain) is None
-        assert save_config(message="m", author=author, token=None, config_dir=plain) is None
+        assert save_config(message="m", author=author, login=None, config_dir=plain) is None
         assert pull_config(config_dir=plain, code_root=root) is None
 
         # A config folder inside a repo: only its own files are committed
@@ -158,7 +159,7 @@ def test_file() -> None:
         (repo / "other.txt").write_text("not config\n")
         (config / "projects.toml").write_text("[[projects]]\n")
         assert find_config_repo(config_dir=config) == repo
-        assert save_config(message="Add a project", author=author, token=None,
+        assert save_config(message="Add a project", author=author, login=None,
                            config_dir=config) is None
         log = _git(folder=repo, arguments=["log", "--name-only", "--format=%s"]).stdout
         assert "Add a project" in log and "config/projects.toml" in log
@@ -166,7 +167,7 @@ def test_file() -> None:
 
         # A .env is never committed
         (config / ".env").write_text("GITHUB_TOKEN=secret\n")
-        error = save_config(message="m", author=author, token=None, config_dir=config)
+        error = save_config(message="m", author=author, login=None, config_dir=config)
         assert error is not None and ".env" in error
         assert _git(folder=repo, arguments=["diff", "--cached", "--name-only"]).stdout == ""
 

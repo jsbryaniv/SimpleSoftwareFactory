@@ -40,7 +40,8 @@ if TYPE_CHECKING:
     from simplesoftwarefactory.state.runs import RunRecord
     from simplesoftwarefactory.agents.base import AgentRunResult
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry
-    from simplesoftwarefactory.git_sync import CommitAuthor
+    from simplesoftwarefactory.datatypes.pulls import Identity
+    from simplesoftwarefactory.git_sync import GitLogin
 
 # Regular imports
 import os
@@ -66,7 +67,7 @@ from simplesoftwarefactory import usage_limits
 from simplesoftwarefactory.agents.engines import claude_code
 from simplesoftwarefactory.agents.engines.qwen_code import core as qwen_code
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE
-from simplesoftwarefactory.settings import REPO_ROOT
+from simplesoftwarefactory.settings import REPO_ROOT, get_git_login
 from simplesoftwarefactory.utils.github_api import GitHubApiError
 from simplesoftwarefactory.posts import KIND_FAILED, KIND_MANAGER_REPLY, KIND_NEEDS_OWNER
 from simplesoftwarefactory.posts import KIND_REVIEW
@@ -897,7 +898,7 @@ def apply_actions(
 
 # Save a failed manager run's leftovers on a rescue branch
 def rescue_manager_work(folder: Path, base: str, run_id: int, error: str | None,
-                        author: CommitAuthor, token: str | None) -> str | None:
+                        author: Identity, login: GitLogin | None) -> str | None:
     """
     Push whatever a failed manager run left (uncommitted changes, and commits not on the
     default branch) to a new rescue/ branch, never to the default branch, so the next run's
@@ -913,7 +914,7 @@ def rescue_manager_work(folder: Path, base: str, run_id: int, error: str | None,
     branch = f"{RESCUE_PREFIX}manager-run-{run_id}-{datetime.now(UTC):%Y%m%d-%H%M%S}"
     start_branch(folder=folder, branch=branch)
     reason = (error or "unknown").strip().splitlines()[0][:150]
-    sync = sync_branch(folder=folder, branch=branch, base=base, author=author, token=token,
+    sync = sync_branch(folder=folder, branch=branch, base=base, author=author, login=login,
                        message=f"Manager: leftovers of failed run #{run_id} ({reason})")
     return branch if sync.pushed else None
 
@@ -1080,10 +1081,11 @@ def run_manager(
         folder = get_manager_folder(project_name=project.name)
         author = fetch_commit_author(settings=settings)
         token = settings.github_token
-        problem = ensure_clone(folder=folder, source=project.folder, token=token)
-        base = get_default_branch(folder=folder, token=token) if problem is None else ""
+        login = get_git_login(settings)
+        problem = ensure_clone(folder=folder, source=project.folder, login=login)
+        base = get_default_branch(folder=folder, login=login) if problem is None else ""
         if problem is None:
-            prepared = prepare_branch(folder=folder, branch=base, author=author, token=token)
+            prepared = prepare_branch(folder=folder, branch=base, author=author, login=login)
             problem = prepared.error
             if prepared.rescued and prepared.saved is not None:
                 add_alert(connection=connection, project=project.name, kind=KIND_SYNC,
@@ -1205,7 +1207,7 @@ def run_manager(
                                 manager_name=entry.manager.name, project_name=project.name)
         if outcome is None:
             rescue = rescue_manager_work(folder=folder, base=base, run_id=run_id, error=error,
-                                         author=author, token=token)
+                                         author=author, login=login)
             saved = (f"\n\nMy unfinished changes are on branch `{rescue}`, so nothing is lost."
                      if rescue is not None else "")
             add_alert(connection=connection, project=project.name, kind=KIND_MANAGER_REPLY,
@@ -1234,7 +1236,7 @@ def run_manager(
                 start_branch(folder=folder, branch=branch)
             message = "Manager: " + outcome.reply.splitlines()[0][:72]
             sync = sync_branch(folder=folder, branch=branch, base=base, message=message,
-                               author=author, token=token)
+                               author=author, login=login)
             if sync.error is not None:
                 notes.append(f"Could not push my changes: {sync.error}")
             elif to_pull and sync.pushed:
@@ -1537,9 +1539,10 @@ def test_file() -> None:
     assert "# Blocked cards and failed runs" in prompt and "at most 3 times a day" in prompt
 
     # A failed manager run's leftovers go to a rescue branch at once, never to main
-    from simplesoftwarefactory.git_sync import CommitAuthor, _git
+    from simplesoftwarefactory.git_sync import _git
+    from simplesoftwarefactory.datatypes.pulls import Identity
     identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
-    author = CommitAuthor(name="test-bot", email="bot@example.com")
+    author = Identity(name="test-bot", email="bot@example.com")
     environment_saved = {name: os.environ.pop(name) for name in (
         "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
         if name in os.environ}
@@ -1554,11 +1557,11 @@ def test_file() -> None:
             _git(folder=checkout, arguments=[*identity, "commit", "-q", "-m", "init"])
             _git(folder=checkout, arguments=["push", "-q", "origin", "HEAD:main"])
             assert rescue_manager_work(folder=checkout, base="main", run_id=5, error="x",
-                                       author=author, token=None) is None
+                                       author=author, login=None) is None
             (checkout / "roadmap.md").write_text("Plan, half rewritten\n")
             rescue = rescue_manager_work(folder=checkout, base="main", run_id=6,
                                          error="Run timed out after 180 minutes", author=author,
-                                         token=None)
+                                         login=None)
             assert rescue is not None and rescue.startswith("rescue/manager-run-6-")
             remote = root / "remote.git"
             assert _git(folder=remote, arguments=["show", f"{rescue}:roadmap.md"]).stdout == (

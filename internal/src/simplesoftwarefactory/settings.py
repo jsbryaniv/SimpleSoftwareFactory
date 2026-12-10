@@ -46,6 +46,7 @@ from dataclasses import dataclass, replace
 from dotenv import dotenv_values
 
 # Local imports
+from simplesoftwarefactory.git_sync import GitLogin
 from simplesoftwarefactory.datatypes.cards import BoardSource
 from simplesoftwarefactory.datatypes.pulls import ForgeSource
 from simplesoftwarefactory.datatypes.messages import ChatSource
@@ -295,6 +296,28 @@ def get_board_source(settings: Settings, *, repo: str | None) -> BoardSource:
     return source
 
 
+# Build git's sign-in for the forge
+def get_git_login(settings: Settings) -> GitLogin | None:
+    """
+    Return the account git uses to reach the forge, from the forge's token and host.
+
+    --- Arguments ---
+    settings
+        The platform's tools.
+    --- Returns ---
+        The sign-in, or None when the forge has no token, so git uses the machine's own login.
+    """
+
+    # Without a token, git is left to the machine's own credentials
+    token = settings.github_token
+    if token == "":
+        return None
+    login = GitLogin(token=token, host=settings.github_host)
+
+    # Return output
+    return login
+
+
 # ------------------------------------
 # --- Test
 # ------------------------------------
@@ -342,6 +365,12 @@ def test_file() -> None:
     narrowed = get_board_source(settings, repo="octocat/garden")
     assert narrowed.options[OPTION_REPO] == "octocat/garden" and OPTION_REPO not in settings.board.options
     assert get_board_source(settings, repo=None) is settings.board
+
+    # Git signs in with the forge's token on the forge's host, or not at all without one
+    login = get_git_login(settings_other)
+    assert login is None
+    login = get_git_login(settings)
+    assert login is not None and (login.token, login.host) == ("ghp_example", "github.com")
 
     # Loading the files never exports the .env's values to child processes
     with tempfile.TemporaryDirectory() as folder:

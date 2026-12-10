@@ -35,7 +35,7 @@ import argparse
 from pathlib import Path
 
 # Local imports
-from simplesoftwarefactory.settings import PROJECTS_PATH, load_settings
+from simplesoftwarefactory.settings import PROJECTS_PATH, get_git_login, load_settings
 from simplesoftwarefactory.utils.github_api import GitHubApiError, run_rest
 from simplesoftwarefactory.git_sync import clone_repo, commit_and_push, get_default_branch
 from simplesoftwarefactory.config_sync import save_config
@@ -166,7 +166,7 @@ def main() -> None:
             pass  # Already there
 
     # 3. The owner's checkout, with the charter, README and .gitignore
-    problem = clone_repo(repo=repo, folder=folder, token=settings.github_token)
+    problem = clone_repo(repo=repo, folder=folder, login=get_git_login(settings))
     if problem is not None:
         raise SystemExit(problem)
     charter = folder / CHARTER_RELATIVE
@@ -181,9 +181,9 @@ def main() -> None:
         (folder / "README.md").write_text(f"# {arguments.name}\n\n{arguments.description}\n")
     if not (folder / ".gitignore").exists():
         (folder / ".gitignore").write_text(GITIGNORE)
-    branch = get_default_branch(folder=folder, token=settings.github_token) or "main"
+    branch = get_default_branch(folder=folder, login=get_git_login(settings)) or "main"
     problem = commit_and_push(folder=folder, message=f"Set up {arguments.name}",
-                              author=bot, token=settings.github_token, branch=branch)
+                              author=bot, login=get_git_login(settings), branch=branch)
     if problem is not None:
         raise SystemExit(problem)
     print(f"Checkout at {folder}, with {CHARTER_RELATIVE} on {branch}")
@@ -199,7 +199,7 @@ def main() -> None:
         ))
     load_registry()  # Fails loudly if the entry broke the file
     problem = save_config(message=f"Add the {arguments.name} project", author=bot,
-                          token=settings.github_token)
+                          login=get_git_login(settings))
     if problem is not None:
         raise SystemExit(f"Added to {PROJECTS_PATH} but could not push it: {problem}")
     channel = re.sub(r"[^a-z0-9]+", "-", arguments.name.lower()).strip("-")

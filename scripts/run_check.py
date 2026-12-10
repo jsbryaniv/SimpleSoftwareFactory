@@ -31,7 +31,7 @@ from pathlib import Path
 
 # Local imports
 from simplesoftwarefactory.state.store import STATE_HOME
-from simplesoftwarefactory.settings import load_settings
+from simplesoftwarefactory.settings import get_git_login, load_settings
 from simplesoftwarefactory.registry import find_entry, load_registry
 from simplesoftwarefactory.git_sync import checkout_ref, ensure_clone, ensure_local_exclude
 from simplesoftwarefactory.git_sync import get_default_branch
@@ -81,12 +81,12 @@ def main() -> None:
     entry = find_entry(registry=registry, name=arguments.project)
     folder = get_scratch_folder(project_name=entry.project.name)
     problem = ensure_clone(folder=folder, source=entry.project.folder,
-                           token=settings.github_token)
+                           login=get_git_login(settings))
     if problem is not None:
         raise SystemExit(f"Could not make the scratch checkout: {problem}")
     ensure_local_exclude(folder=folder, path=f"/{CHECKS_DIR_RELATIVE.parts[0]}/")
-    base = get_default_branch(folder=folder, token=settings.github_token)
-    problem = checkout_ref(folder=folder, ref=arguments.ref or base, token=settings.github_token)
+    base = get_default_branch(folder=folder, login=get_git_login(settings))
+    problem = checkout_ref(folder=folder, ref=arguments.ref or base, login=get_git_login(settings))
     if problem is not None:
         raise SystemExit(problem)
 

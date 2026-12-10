@@ -35,7 +35,8 @@ from simplesoftwarefactory.state.runs import RunFinish, finish_run, start_run
 from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.board.engines.github_projects.api import Board, BoardSchema, Card, IssueRef, PullRef
 from simplesoftwarefactory.board.engines.github_projects.api import STATUS_BLOCKED, STATUS_IN_PROGRESS, STATUS_TODO
-from simplesoftwarefactory.git_sync import CommitAuthor, PrepareResult, SyncResult
+from simplesoftwarefactory.git_sync import PrepareResult, SyncResult
+from simplesoftwarefactory.datatypes.pulls import Identity
 from simplesoftwarefactory.launcher import RunReport
 from simplesoftwarefactory.outcome import FollowUp, Outcome
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, Member, Project
@@ -325,8 +326,8 @@ def run_scenario(scenario: Scenario) -> Record:
             "WORKERS_DIR"           : folder / "workers",
             "get_github_repo"       : lambda folder: PROJECT_REPO,
             "load_board"            : lambda settings, board_number, repo=None: board,
-            "fetch_commit_author"   : lambda settings: CommitAuthor(name="bot", email="bot@example.test"),
-            "ensure_clone"          : lambda folder, source, token=None: None,
+            "fetch_commit_author"   : lambda settings: Identity(name="bot", email="bot@example.test"),
+            "ensure_clone"          : lambda folder, source, login=None: None,
             "prepare_branch"        : lambda **options: PrepareResult(base="main", error=None, conflict=False),
             "prepare_other_repos"   : lambda **options: ([], None),
             "has_diff"              : lambda folder, base: scenario.is_changed,

@@ -119,11 +119,12 @@ from simplesoftwarefactory.state.store import STATE_HOME, open_state
 from simplesoftwarefactory.state.waiting import clear_waiting, list_waiting_ahead, mark_waiting
 from simplesoftwarefactory.utils.locks import try_lock
 from simplesoftwarefactory.utils.processes import start_background
-from simplesoftwarefactory.settings import REPO_ROOT
+from simplesoftwarefactory.settings import REPO_ROOT, get_git_login
 from simplesoftwarefactory.launcher import RunReport, run_card
 from simplesoftwarefactory.utils.github_api import GitHubApiError, run_graphql, run_rest
-from simplesoftwarefactory.git_sync import CommitAuthor, SyncResult, get_github_repo, prepare_branch
-from simplesoftwarefactory.git_sync import sync_branch
+from simplesoftwarefactory.git_sync import SyncResult, get_github_repo, prepare_branch
+from simplesoftwarefactory.datatypes.pulls import Identity
+from simplesoftwarefactory.git_sync import GitLogin, sync_branch
 from simplesoftwarefactory.git_sync import ensure_clone
 from simplesoftwarefactory.git_sync import OTHER_REPOS_DIR, OtherRepo, clone_repo
 from simplesoftwarefactory.git_sync import ensure_local_exclude, has_diff
@@ -639,7 +640,7 @@ def try_take_slot(slots: int) -> IO[str] | None:
 # ------------------------------------
 
 # Look up who agent commits are made as: the account that owns the token (the bot)
-def fetch_commit_author(settings: Settings) -> CommitAuthor:
+def fetch_commit_author(settings: Settings) -> Identity:
     """
     Return the commit identity of the token's account, with its GitHub noreply email.
 
@@ -650,7 +651,7 @@ def fetch_commit_author(settings: Settings) -> CommitAuthor:
 
     Returns
     -------
-    CommitAuthor
+    Identity
         Login and noreply email, so commits link to the bot's GitHub profile.
     """
 
@@ -664,7 +665,7 @@ def fetch_commit_author(settings: Settings) -> CommitAuthor:
     user_id = viewer["viewer"]["databaseId"]
 
     # Assemble author
-    author = CommitAuthor(name=login, email=f"{user_id}+{login}@users.noreply.github.com")
+    author = Identity(name=login, email=f"{user_id}+{login}@users.noreply.github.com")
 
     # Return output
     return author
@@ -1384,8 +1385,8 @@ def push_run_work(
     branch: str,
     base: str,
     message: str,
-    author: CommitAuthor,
-    token: str | None,
+    author: Identity,
+    login: GitLogin | None,
     *,
     repo_name: str | None = None,
 ) -> SyncResult:
@@ -1400,7 +1401,7 @@ def push_run_work(
         What was committed and pushed, or the error.
     """
     sync = sync_branch(folder=folder, branch=branch, base=base, message=message, author=author,
-                       token=token)
+                       login=login)
     if sync.error is not None:
         add_alert(connection=connection, project=project_name, kind=KIND_SYNC,
                         text=(f"Could not push {branch!r}"
@@ -1416,7 +1417,7 @@ def prepare_other_repos(
     folder: Path,
     card: Card,
     project_repo: str,
-    author: CommitAuthor,
+    author: Identity,
     *,
     clone_url: Callable[[str], str] | None = None,
 ) -> tuple[List[OtherRepo], str | None]:
@@ -1435,7 +1436,7 @@ def prepare_other_repos(
         The card, with its other repos.
     project_repo : str
         The project's own repo (owner/name), whose name prefixes the branch.
-    author : CommitAuthor
+    author : Identity
         Identity for merge commits and saved work.
     clone_url : Callable[[str], str] | None
         Gives the URL to clone a repo from; None clones from GitHub. Replaced in tests.
@@ -1456,13 +1457,13 @@ def prepare_other_repos(
     for repo in card.repos:
         owner, name = repo.split("/", 1)
         checkout = folder / OTHER_REPOS_DIR / owner / name
-        problem = clone_repo(repo=repo, folder=checkout, token=settings.github_token,
+        problem = clone_repo(repo=repo, folder=checkout, login=get_git_login(settings),
                              url=clone_url(repo) if clone_url is not None else None)
         if problem is not None:
             return others, f"{repo}: {problem}"
         branch = get_cross_branch(card=card, project_repo=project_repo)
         prepared = prepare_branch(folder=checkout, branch=branch, author=author,
-                                  token=settings.github_token)
+                                  login=get_git_login(settings))
         if prepared.error is not None or prepared.base is None:
             return others, f"{repo}: {prepared.error or 'not a repo'}"
         others.append(OtherRepo(repo=repo, folder=checkout, branch=branch, base=prepared.base,
@@ -1872,14 +1873,14 @@ def work_project(
 
         # The worker's own copy of the repo, made on its first run
         folder = get_worker_folder(project_name=project.name, member_name=member.name)
-        problem = ensure_clone(folder=folder, source=project.folder, token=settings.github_token)
+        problem = ensure_clone(folder=folder, source=project.folder, login=get_git_login(settings))
         if problem is not None:
             return f"{label}: skipped, could not make its copy of the repo: {problem}"
 
         # Match the card's branch on GitHub before working (alert once an hour if it fails)
         branch = get_card_branch(card=card)
         prepared = prepare_branch(folder=folder, branch=branch, author=author,
-                                  token=settings.github_token, base=card.base_branch)
+                                  login=get_git_login(settings), base=card.base_branch)
         if prepared.error is not None:
             if not has_alert_since(
                 connection=connection,
@@ -1917,7 +1918,7 @@ def work_project(
                 sync_other = push_run_work(
                     connection=connection, project_name=project.name, card=card,
                     folder=other.folder, branch=other.branch, base=other.base, message=message,
-                    author=author, token=settings.github_token, repo_name=other.repo)
+                    author=author, login=get_git_login(settings), repo_name=other.repo)
                 if sync_other.error is not None:
                     failed = True
                     pushed_notes.append(f"push to {other.repo} FAILED")
@@ -1984,7 +1985,7 @@ def work_project(
                     outcome_name=OUTCOME_LIMITED, summary=None, error=report.error)
                 sync = push_run_work(
                     connection=connection, project_name=project.name, card=card, folder=folder,
-                    branch=branch, base=prepared.base, author=author, token=settings.github_token,
+                    branch=branch, base=prepared.base, author=author, login=get_git_login(settings),
                     message=message_limited,
                 )
                 pushed = f"; pushed {branch}" if sync.pushed else ""
@@ -2011,7 +2012,7 @@ def work_project(
                     limit_minutes=dispatcher.run_time_limit_minutes)
                 sync = push_run_work(
                     connection=connection, project_name=project.name, card=card, folder=folder,
-                    branch=branch, base=prepared.base, author=author, token=settings.github_token,
+                    branch=branch, base=prepared.base, author=author, login=get_git_login(settings),
                     message=message_stopped,
                 )
                 pushed = f"; pushed {branch}" if sync.pushed else ""
@@ -2063,7 +2064,7 @@ def work_project(
                                    "context)")
                 sync = push_run_work(
                     connection=connection, project_name=project.name, card=card, folder=folder,
-                    branch=branch, base=prepared.base, author=author, token=settings.github_token,
+                    branch=branch, base=prepared.base, author=author, login=get_git_login(settings),
                     message=context_message,
                 )
                 pushed = f"; pushed {branch}" if sync.pushed else ""
@@ -2126,7 +2127,7 @@ def work_project(
                 error=report.error)
             sync = push_run_work(connection=connection, project_name=project.name, card=card,
                                  folder=folder, branch=branch, base=prepared.base,
-                                 message=message, author=author, token=settings.github_token)
+                                 message=message, author=author, login=get_git_login(settings))
             changed = sync.ahead > 0 and has_diff(folder=folder, base=prepared.base)
             if sync.error is not None:
                 notes.append("push FAILED")
@@ -2799,7 +2800,7 @@ def test_file() -> None:
         with tempfile.TemporaryDirectory() as root_text:
             root = Path(root_text)
             identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
-            author = CommitAuthor(name="test-bot", email="bot@example.com")
+            author = Identity(name="test-bot", email="bot@example.com")
             _git(folder=root, arguments=["init", "-q", "--bare", "-b", "main", "remote.git"])
             _git(folder=root, arguments=["clone", "-q", str(root / "remote.git"), "work"])
             work = root / "work"
@@ -2817,7 +2818,7 @@ def test_file() -> None:
                 (work / file_name).write_text("Half done\n")
                 sync = push_run_work(
                     connection=connection, project_name="Facts", card=card, folder=work,
-                    branch="card/1-day-2", base="main", author=author, token=None,
+                    branch="card/1-day-2", base="main", author=author, login=None,
                     message=build_run_commit_message(card_title=card.title, run_id=1,
                                                      outcome_name=outcome_name, summary=None,
                                                      error="Crashed"))
@@ -2835,7 +2836,7 @@ def test_file() -> None:
             (work / "more.md").write_text("More\n")
             sync = push_run_work(connection=connection, project_name="Facts", card=card,
                                  folder=work, branch="card/1-day-2", base="main",
-                                 author=author, token=None, message="x")
+                                 author=author, login=None, message="x")
             assert not sync.pushed and sync.error is not None
             alerts = list_unsent_alerts(connection=connection)
             assert [row["kind"] for row in alerts] == [KIND_SYNC]
@@ -3101,7 +3102,7 @@ def test_file() -> None:
         with tempfile.TemporaryDirectory() as root_text:
             root = Path(root_text)
             identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
-            author_cross = CommitAuthor(name="test-bot", email="bot@example.com")
+            author_cross = Identity(name="test-bot", email="bot@example.com")
             for remote, default in (("chess.git", "main"), ("site.git", "master")):
                 git_cross(folder=root, arguments=["init", "-q", "--bare", "-b", default, remote])
                 seed = root / f"seed-{remote}"
@@ -3131,7 +3132,7 @@ def test_file() -> None:
                 sync = push_run_work(
                     connection=connection, project_name="Chess", card=card_16,
                     folder=other.folder, branch=other.branch, base=other.base,
-                    author=author_cross, token=None, repo_name=other.repo,
+                    author=author_cross, login=None, repo_name=other.repo,
                     message=build_run_commit_message(card_title=card_16.title, run_id=9,
                                                      outcome_name=outcome_name,
                                                      summary="Game on the site.",

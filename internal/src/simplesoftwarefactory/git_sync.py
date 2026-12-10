@@ -42,7 +42,10 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+# Local imports
+from simplesoftwarefactory.datatypes.pulls import Identity
 from datetime import datetime, UTC
 
 
@@ -62,13 +65,8 @@ GIT_TIMEOUT_SECONDS = 120
 # Environment variable that hands the bot's token to the credential helper below
 TOKEN_VARIABLE = "SSF_GIT_TOKEN"
 
-# Git settings that make GitHub requests use the bot's token instead of any stored login
-CREDENTIAL_ARGUMENTS = [
-    "-c", "credential.helper=",
-    "-c", "credential.https://github.com.helper=",
-    "-c", "credential.https://github.com.helper="
-    f'!f() {{ echo username=x-access-token; echo "password=${TOKEN_VARIABLE}"; }}; f',
-]
+# The host of GitHub itself, used when a login names none
+HOST_GITHUB = "github.com"
 
 # Branch assumed when the remote does not say which is its default
 FALLBACK_BASE = "main"
@@ -85,22 +83,21 @@ IDENTITY_VARIABLES = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME
 # --- Data structures
 # ------------------------------------
 
-# Who commits
-@dataclass(frozen=True)
-class CommitAuthor:
+# How git signs in to the forge
+@dataclass(frozen=True, kw_only=True)
+class GitLogin:
     """
-    The identity agent commits are made under.
+    The account git uses for one host, in place of any login stored on the machine.
 
-    Attributes
-    ----------
-    name : str
-        Author name, such as the bot's login.
-    email : str
-        Author email, such as the bot's GitHub noreply address.
+    --- Attributes ---
+    token
+        The account's access token.
+    host
+        The forge's host. The token is offered to this host only.
     """
 
-    name  : str
-    email : str
+    token : str = field(repr=False)
+    host  : str = HOST_GITHUB
 
 
 # What preparing a branch did
@@ -109,17 +106,16 @@ class PrepareResult:
     """
     The result of making a project folder match a card's branch.
 
-    Attributes
-    ----------
-    base : str | None
+    --- Attributes ---
+    base
         The default branch the card's branch comes from, or None if the folder has no remote.
-    error : str | None
+    error
         What went wrong, or None.
-    conflict : bool
+    conflict
         True if the default branch could not be merged in cleanly; the agent must resolve it.
-    saved : str | None
+    saved
         What local work GitHub didn't have was pushed before the reset, and where, or None.
-    rescued : bool
+    rescued
         True if that work went to a new rescue/ branch, which someone has to look at.
     """
 
@@ -136,15 +132,14 @@ class SyncResult:
     """
     The result of committing and pushing a card's branch.
 
-    Attributes
-    ----------
-    commit : str | None
+    --- Attributes ---
+    commit
         Short hash of the commit made for leftover changes, or None if there were none.
-    pushed : bool
+    pushed
         True if the branch was pushed.
-    ahead : int
+    ahead
         Commits the branch has that the default branch does not. 0 means no work to review.
-    error : str | None
+    error
         What went wrong, or None.
     """
 
@@ -160,17 +155,17 @@ class SyncResult:
 
 # Run one git command in a folder
 def _git(
-    folder: Path,
-    arguments: List[str],
-    *,
-    token: str | None = None,
-) -> subprocess.CompletedProcess[str]:
+        folder: Path,
+        arguments: List[str],
+        *,
+        login: GitLogin | None = None,
+    ) -> subprocess.CompletedProcess[str]:
     """Run git in the folder, authenticating to GitHub with the token if one is given."""
     environment = None
     prefix: List[str] = []
-    if token is not None:
-        environment = {**os.environ, TOKEN_VARIABLE: token}
-        prefix = CREDENTIAL_ARGUMENTS
+    if login is not None:
+        environment = {**os.environ, TOKEN_VARIABLE: login.token}
+        prefix = get_credential_arguments(host=login.host)
     return subprocess.run(
         ["git", *prefix, *arguments],
         cwd=folder,
@@ -179,6 +174,21 @@ def _git(
         timeout=GIT_TIMEOUT_SECONDS,
         env=environment,
     )
+
+
+# Build the git settings that sign in to one host with the platform's token
+def get_credential_arguments(host: str) -> List[str]:
+    """
+    Return git -c arguments that make requests to a host use the token in TOKEN_VARIABLE instead of any stored login.
+    The token is offered to that host only, so a remote pointed elsewhere never receives it.
+    """
+    helper = f'!f() {{ echo username=x-access-token; echo "password=${TOKEN_VARIABLE}"; }}; f'
+    arguments = [
+        "-c", "credential.helper=",
+        "-c", f"credential.https://{host}.helper=",
+        "-c", f"credential.https://{host}.helper={helper}",
+    ]
+    return arguments
 
 
 # Check whether a folder is a git repo with an origin remote
@@ -196,7 +206,7 @@ def _has_ref(folder: Path, ref: str) -> bool:
 
 
 # Return the identity arguments for a commit or merge
-def _identity(author: CommitAuthor) -> List[str]:
+def _identity(author: Identity) -> List[str]:
     """Return git -c arguments that set the author and committer."""
     return ["-c", f"user.name={author.name}", "-c", f"user.email={author.email}"]
 
@@ -206,48 +216,50 @@ def _find_unsaved_work(folder: Path) -> tuple[bool, int]:
     """Return whether the folder has uncommitted changes (outside EXCLUDED_PATHS, and not
     gitignored), and how many commits HEAD has that no origin branch has."""
     excluded = [f":(exclude){path}" for path in EXCLUDED_PATHS]
-    status = _git(folder=folder, arguments=["status", "--porcelain", "--untracked-files=all",
-                                            "--", ".", *excluded])
+    status = _git(
+        folder=folder,
+        arguments=["status", "--porcelain", "--untracked-files=all",
+                   "--", ".", *excluded],
+    )
     dirty = status.stdout.strip() != ""
     unpushed = 0
     if _has_ref(folder=folder, ref="HEAD"):
-        counted = _git(folder=folder, arguments=["rev-list", "--count", "HEAD", "--not",
-                                                 "--remotes=origin"])
+        counted = _git(
+            folder=folder,
+            arguments=["rev-list", "--count", "HEAD", "--not",
+                       "--remotes=origin"],
+        )
         unpushed = int(counted.stdout.strip() or "0")
     return dirty, unpushed
 
 
 # Push local work GitHub doesn't have, before anything resets the folder
 def save_local_work(
-    folder: Path,
-    protected: List[str],
-    author: CommitAuthor,
-    token: str | None = None,
-    *,
-    message: str = "Work left from an earlier run, saved by the platform before a reset",
-) -> tuple[str | None, bool, str | None]:
+        folder: Path,
+        protected: List[str],
+        author: Identity,
+        login: GitLogin | None = None,
+        *,
+        message: str = "Work left from an earlier run, saved by the platform before a reset",
+    ) -> tuple[str | None, bool, str | None]:
     """
     Commit uncommitted changes as the author and push every commit GitHub doesn't have: to the
     branch the folder is on, or to a new rescue/ branch if that is a protected branch or no
     branch. Writes to the repo and the remote.
 
-    Parameters
-    ----------
-    folder : Path
+    --- Arguments ---
+    folder
         A repo with an origin remote, freshly fetched.
-    protected : List[str]
+    protected
         Branches that never get work pushed to them here: the default branch first, then any
         base branch cards start from.
-    author : CommitAuthor
+    author
         Identity for the commit of leftover changes.
-    token : str | None
-        Bot token for pushing to GitHub.
-    message : str
+    login
+        The platform's sign-in for the forge; None uses the machine's own.
+    message
         Commit message for leftover changes.
-
-    Returns
-    -------
-    tuple[str | None, bool, str | None]
+    --- Returns ---
         What was saved and where (None if there was nothing to save), whether it went to a
         rescue/ branch, and an error if the work could not be pushed (then it is still local,
         and must not be reset).
@@ -271,8 +283,7 @@ def save_local_work(
                                  f"{target}, so nothing was reset: {switched.stderr.strip()}")
 
     # Commit and push it, then make sure GitHub really has it
-    sync = sync_branch(folder=folder, branch=target, base=protected[0], message=message,
-                       author=author, token=token)
+    sync = sync_branch(folder=folder, branch=target, base=protected[0], message=message, author=author, login=login)
     dirty_after, unpushed_after = _find_unsaved_work(folder=folder)
     if sync.error is not None or dirty_after or unpushed_after > 0:
         reason = sync.error or "it is still not on GitHub"
@@ -297,7 +308,7 @@ def save_local_work(
 # Read "owner/name" from a GitHub remote URL
 def parse_github_repo(url: str) -> str | None:
     """Return "owner/name" from an https or ssh GitHub URL, or None for other URLs."""
-    match = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(\.git)?/?$", url.strip())
+    match = re.search(r"^(?:https?://|ssh://)?(?:[^@/]+@)?[^/:]+\.[^/:]+[:/]([^/]+)/([^/]+?)(\.git)?/?$", url.strip())
     if match is None:
         return None
     return f"{match.group(1)}/{match.group(2)}"
@@ -308,14 +319,10 @@ def get_github_repo(folder: Path) -> str | None:
     """
     Return the folder's GitHub repo as "owner/name", from its origin remote.
 
-    Parameters
-    ----------
-    folder : Path
+    --- Arguments ---
+    folder
         Project folder.
-
-    Returns
-    -------
-    str | None
+    --- Returns ---
         The repo, or None if the folder has no GitHub origin.
     """
 
@@ -330,20 +337,16 @@ def get_github_repo(folder: Path) -> str | None:
 
 
 # Find the default branch of a folder's remote
-def get_default_branch(folder: Path, token: str | None = None) -> str:
+def get_default_branch(folder: Path, login: GitLogin | None = None) -> str:
     """
     Return the remote's default branch name, such as main or master.
 
-    Parameters
-    ----------
-    folder : Path
+    --- Arguments ---
+    folder
         Project folder with an origin remote.
-    token : str | None
-        Bot token, used if the remote has to be asked.
-
-    Returns
-    -------
-    str
+    login
+        The platform's sign-in for the forge; None uses the machine's own.
+    --- Returns ---
         The default branch name.
     """
 
@@ -353,7 +356,7 @@ def get_default_branch(folder: Path, token: str | None = None) -> str:
         if head.returncode == 0 and head.stdout.strip().startswith("origin/"):
             return head.stdout.strip().removeprefix("origin/")
         if attempt == 0:
-            _git(folder=folder, arguments=["remote", "set-head", "origin", "--auto"], token=token)
+            _git(folder=folder, arguments=["remote", "set-head", "origin", "--auto"], login=login)
 
     # Fall back
     return FALLBACK_BASE
@@ -361,35 +364,31 @@ def get_default_branch(folder: Path, token: str | None = None) -> str:
 
 # Make a project folder match a card's branch on GitHub
 def prepare_branch(
-    folder: Path,
-    branch: str,
-    author: CommitAuthor,
-    token: str | None = None,
-    *,
-    base: str | None = None,
-) -> PrepareResult:
+        folder: Path,
+        branch: str,
+        author: Identity,
+        login: GitLogin | None = None,
+        *,
+        base: str | None = None,
+    ) -> PrepareResult:
     """
     Fetch, push any local work GitHub doesn't have (save_local_work), then check out the card's
     branch exactly as GitHub has it, or create it from the default branch. Merges in the
     default branch if it moved on. Never resets work GitHub doesn't have: if it can't be
     pushed, nothing is reset and the error says so.
 
-    Parameters
-    ----------
-    folder : Path
+    --- Arguments ---
+    folder
         Project folder.
-    branch : str
+    branch
         The card's branch name.
-    author : CommitAuthor
+    author
         Identity for the merge commit, if one is needed.
-    token : str | None
-        Bot token for fetching from GitHub.
-    base : str | None
+    login
+        The platform's sign-in for the forge; None uses the machine's own.
+    base
         The branch to start from and merge in, or None for the repo's default branch.
-
-    Returns
-    -------
-    PrepareResult
+    --- Returns ---
         The default branch, and any error or merge conflict.
     """
 
@@ -398,24 +397,21 @@ def prepare_branch(
         return PrepareResult(base=None, error=None, conflict=False)
 
     # Fetch
-    fetched = _git(folder=folder, arguments=["fetch", "-q", "--prune", "origin"], token=token)
+    fetched = _git(folder=folder, arguments=["fetch", "-q", "--prune", "origin"], login=login)
     if fetched.returncode != 0:
-        return PrepareResult(base=None, error=f"git fetch failed: {fetched.stderr.strip()}",
-                             conflict=False)
+        return PrepareResult(base=None, error=f"git fetch failed: {fetched.stderr.strip()}", conflict=False)
     if base is None:
-        base = get_default_branch(folder=folder, token=token)
+        base = get_default_branch(folder=folder, login=login)
     elif not _has_ref(folder=folder, ref=f"origin/{base}"):
-        return PrepareResult(base=None, error=f"base branch {base!r} is not on GitHub",
-                             conflict=False)
+        return PrepareResult(base=None, error=f"base branch {base!r} is not on GitHub", conflict=False)
 
     # Push local work GitHub doesn't have, on any branch, before anything is reset
-    default = get_default_branch(folder=folder, token=token)
-    saved, rescued, problem = save_local_work(folder=folder, protected=[default, base],
-                                              author=author, token=token)
+    default = get_default_branch(folder=folder, login=login)
+    saved, rescued, problem = save_local_work(folder=folder, protected=[default, base], author=author, login=login)
     if problem is not None:
         return PrepareResult(base=base, error=problem, conflict=False, rescued=rescued)
     if saved is not None:
-        _git(folder=folder, arguments=["fetch", "-q", "--prune", "origin"], token=token)
+        _git(folder=folder, arguments=["fetch", "-q", "--prune", "origin"], login=login)
 
     # Check out the branch as GitHub has it, or start it from the default branch
     branch_exists = _has_ref(folder=folder, ref=f"origin/{branch}")
@@ -424,8 +420,7 @@ def prepare_branch(
         finished = _git(folder=folder, arguments=arguments)
         if finished.returncode != 0:
             error = f"git {arguments[0]} failed: {finished.stderr.strip()}"
-            return PrepareResult(base=base, error=error, conflict=False, saved=saved,
-                                 rescued=rescued)
+            return PrepareResult(base=base, error=error, conflict=False, saved=saved, rescued=rescued)
 
     # Bring in the default branch if it moved on
     conflict = False
@@ -437,42 +432,37 @@ def prepare_branch(
             conflict = True
 
     # Return output
-    result = PrepareResult(base=base, error=None, conflict=conflict, saved=saved,
-                           rescued=rescued)
+    result = PrepareResult(base=base, error=None, conflict=conflict, saved=saved, rescued=rescued)
     return result
 
 
 # Commit leftovers and push the card's branch
 def sync_branch(
-    folder: Path,
-    branch: str,
-    base: str,
-    message: str,
-    author: CommitAuthor,
-    token: str | None = None,
-) -> SyncResult:
+        folder: Path,
+        branch: str,
+        base: str,
+        message: str,
+        author: Identity,
+        login: GitLogin | None = None,
+    ) -> SyncResult:
     """
     Commit whatever a run left uncommitted, then push the branch if it has work the default
     branch lacks. Writes to the repo and the remote.
 
-    Parameters
-    ----------
-    folder : Path
+    --- Arguments ---
+    folder
         Project folder, on the card's branch.
-    branch : str
+    branch
         The card's branch name.
-    base : str
+    base
         The default branch.
-    message : str
+    message
         Commit message for leftover changes.
-    author : CommitAuthor
+    author
         Identity for that commit.
-    token : str | None
-        Bot token for pushing to GitHub.
-
-    Returns
-    -------
-    SyncResult
+    login
+        The platform's sign-in for the forge; None uses the machine's own.
+    --- Returns ---
         What was committed and pushed, or the error.
     """
 
@@ -509,16 +499,16 @@ def sync_branch(
 
     # Push; if someone else pushed to the branch meanwhile, merge their work and push again
     push = ["push", "-q", "origin", f"HEAD:refs/heads/{branch}"]
-    pushed = _git(folder=folder, arguments=push, token=token)
+    pushed = _git(folder=folder, arguments=push, login=login)
     if pushed.returncode != 0:
         pull = [*_identity(author=author), "pull", "-q", "--no-rebase", "--no-edit", "origin",
                 branch]
-        pulled = _git(folder=folder, arguments=pull, token=token)
+        pulled = _git(folder=folder, arguments=pull, login=login)
         if pulled.returncode != 0:
             _git(folder=folder, arguments=["merge", "--abort"])
             error = f"git push failed and the branch could not be updated: {pulled.stderr.strip()}"
             return SyncResult(commit=commit, pushed=False, ahead=ahead, error=error)
-        pushed = _git(folder=folder, arguments=push, token=token)
+        pushed = _git(folder=folder, arguments=push, login=login)
         if pushed.returncode != 0:
             error = f"git push failed: {pushed.stderr.strip()}"
             return SyncResult(commit=commit, pushed=False, ahead=ahead, error=error)
@@ -529,22 +519,18 @@ def sync_branch(
 
 
 # Make sure a second checkout of a project exists
-def ensure_clone(folder: Path, source: Path, token: str | None = None) -> str | None:
+def ensure_clone(folder: Path, source: Path, login: GitLogin | None = None) -> str | None:
     """
     Clone the project's origin into folder if it is not there yet (the manager's checkout).
 
-    Parameters
-    ----------
-    folder : Path
+    --- Arguments ---
+    folder
         Where the checkout should be.
-    source : Path
+    source
         The project's own folder, whose origin is cloned.
-    token : str | None
-        Bot token for cloning from GitHub.
-
-    Returns
-    -------
-    str | None
+    login
+        The platform's sign-in for the forge; None uses the machine's own.
+    --- Returns ---
         Error text, or None if the checkout exists or was made.
     """
 
@@ -557,7 +543,7 @@ def ensure_clone(folder: Path, source: Path, token: str | None = None) -> str | 
     # Clone
     url = _git(folder=source, arguments=["remote", "get-url", "origin"]).stdout.strip()
     folder.parent.mkdir(parents=True, exist_ok=True)
-    cloned = _git(folder=folder.parent, arguments=["clone", "-q", url, folder.name], token=token)
+    cloned = _git(folder=folder.parent, arguments=["clone", "-q", url, folder.name], login=login)
     if cloned.returncode != 0:
         return f"git clone failed: {cloned.stderr.strip()}"
 
@@ -590,15 +576,18 @@ def has_remote_file(folder: Path, base: str, path: str) -> bool:
 
 
 # Clone a GitHub repo into a folder
-def clone_repo(repo: str, folder: Path, token: str | None, *, url: str | None = None,
-               ) -> str | None:
+def clone_repo(repo: str, folder: Path, login: GitLogin | None, *, url: str | None = None) -> str | None:
     """Clone "owner/name" from GitHub (or url, if given) into folder, as the token's account,
     unless it is already there. Return error text, or None."""
     if _has_origin(folder=folder):
         return None
     folder.parent.mkdir(parents=True, exist_ok=True)
-    cloned = _git(folder=folder.parent, token=token,
-                  arguments=["clone", "-q", url or f"https://github.com/{repo}.git", folder.name])
+    host = login.host if login is not None else HOST_GITHUB
+    cloned = _git(
+        folder=folder.parent,
+        login=login,
+        arguments=["clone", "-q", url or f"https://{host}/{repo}.git", folder.name],
+    )
     return None if cloned.returncode == 0 else f"git clone failed: {cloned.stderr.strip()}"
 
 
@@ -614,12 +603,12 @@ def resolve_ref(ref: str) -> tuple[str | None, str]:
 
 
 # Check out any ref in a scratch checkout, discarding what was there
-def checkout_ref(folder: Path, ref: str, token: str | None = None) -> str | None:
+def checkout_ref(folder: Path, ref: str, login: GitLogin | None = None) -> str | None:
     """Fetch, then check out the ref detached (resolve_ref), with nothing left from before.
     Only for scratch checkouts nobody works in. Return error text, or None."""
     fetch_spec, target = resolve_ref(ref=ref)
     fetch = ["fetch", "-q", "--prune", "origin"] + ([fetch_spec] if fetch_spec else [])
-    fetched = _git(folder=folder, arguments=fetch, token=token)
+    fetched = _git(folder=folder, arguments=fetch, login=login)
     if fetched.returncode != 0:
         return f"git fetch failed: {fetched.stderr.strip()}"
     for arguments in (["checkout", "-q", "-f", "--detach", target], ["clean", "-q", "-fd"]):
@@ -659,17 +648,16 @@ class OtherRepo:
     """
     A repo a card changes besides its own, checked out inside the worker's folder.
 
-    Attributes
-    ----------
-    repo : str
+    --- Attributes ---
+    repo
         owner/name.
-    folder : Path
+    folder
         The checkout, under the worker's folder's .repos/.
-    branch : str
+    branch
         The card's branch there (board.get_cross_branch).
-    base : str
+    base
         That repo's default branch, which the branch is made from and its PR goes into.
-    conflict : bool
+    conflict
         True if merging the default branch in conflicted; the agent must merge it first.
     """
 
@@ -682,12 +670,12 @@ class OtherRepo:
 
 # Commit everything in a folder and push it to a branch
 def commit_and_push(
-    folder: Path,
-    message: str,
-    author: CommitAuthor,
-    token: str,
-    branch: str,
-) -> str | None:
+        folder: Path,
+        message: str,
+        author: Identity,
+        login: GitLogin,
+        branch: str,
+    ) -> str | None:
     """
     Commit every change in the folder as the author and push it to the branch on GitHub (an
     empty repo's first commit makes the branch). Return error text, or None.
@@ -696,12 +684,14 @@ def commit_and_push(
     if _git(folder=folder, arguments=["diff", "--cached", "--quiet"]).returncode != 0:
         if not _has_ref(folder=folder, ref="HEAD"):
             _git(folder=folder, arguments=["symbolic-ref", "HEAD", f"refs/heads/{branch}"])
-        committed = _git(folder=folder, arguments=[*_identity(author=author), "commit", "-q",
-                                                   "-m", message])
+        committed = _git(
+            folder=folder,
+            arguments=[*_identity(author=author), "commit", "-q",
+                       "-m", message],
+        )
         if committed.returncode != 0:
             return f"git commit failed: {committed.stderr.strip()}"
-    pushed = _git(folder=folder, token=token,
-                  arguments=["push", "-q", "origin", f"HEAD:refs/heads/{branch}"])
+    pushed = _git(folder=folder, login=login, arguments=["push", "-q", "origin", f"HEAD:refs/heads/{branch}"])
     return None if pushed.returncode == 0 else f"git push failed: {pushed.stderr.strip()}"
 
 
@@ -721,7 +711,7 @@ def test_file() -> None:
     environment_saved = {name: os.environ.pop(name) for name in IDENTITY_VARIABLES
                          if name in os.environ}
     try:
-        author = CommitAuthor(name="test-bot", email="bot@example.com")
+        author = Identity(name="test-bot", email="bot@example.com")
         identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
         with tempfile.TemporaryDirectory() as root_text:
             root = Path(root_text)
@@ -730,8 +720,7 @@ def test_file() -> None:
             plain = root / "plain"
             plain.mkdir()
             assert prepare_branch(folder=plain, branch="card/1-x", author=author).base is None
-            result_plain = sync_branch(folder=plain, branch="card/1-x", base="main", message="x",
-                                       author=author)
+            result_plain = sync_branch(folder=plain, branch="card/1-x", base="main", message="x", author=author)
             assert result_plain == SyncResult(commit=None, pushed=False, ahead=0, error=None)
 
             # A remote with a first commit on main, and a clone where runs happen
@@ -754,8 +743,7 @@ def test_file() -> None:
             (work / "calendar.md").write_text("Day 1\nDay 2\n")
             (work / ".cache").mkdir()
             (work / ".cache" / "outcome.json").write_text("{}")
-            result = sync_branch(folder=work, branch="card/1-day-2", base="main", message="Day 2",
-                                 author=author)
+            result = sync_branch(folder=work, branch="card/1-day-2", base="main", message="Day 2", author=author)
             assert result.commit is not None and result.pushed and result.ahead == 1
             tracked = _git(folder=work, arguments=["ls-files"]).stdout.split()
             assert tracked == [".gitignore", "calendar.md"]
@@ -781,8 +769,11 @@ def test_file() -> None:
             prepared = prepare_branch(folder=work, branch="card/1-day-2", author=author)
             assert prepared.error is None and prepared.saved is not None
             assert "1 unpushed commit to card/1-day-2" in prepared.saved
-            assert "Day 3 by the agent" in _git(folder=remote, arguments=[
-                "log", "--oneline", "card/1-day-2"]).stdout
+            assert "Day 3 by the agent" in _git(
+                folder=remote,
+                arguments=[
+                    "log", "--oneline", "card/1-day-2"],
+            ).stdout
 
             # A folder that matches GitHub has nothing to save
             prepared = prepare_branch(folder=work, branch="card/1-day-2", author=author)
@@ -797,8 +788,11 @@ def test_file() -> None:
             prepared = prepare_branch(folder=work, branch="card/1-day-2", author=author)
             assert prepared.error is None and not prepared.rescued
             assert prepared.saved is not None and "to card/5-other" in prepared.saved
-            other_files = _git(folder=remote, arguments=["ls-tree", "--name-only",
-                                                         "card/5-other"]).stdout.split()
+            other_files = _git(
+                folder=remote,
+                arguments=["ls-tree", "--name-only",
+                           "card/5-other"],
+            ).stdout.split()
             assert "other.md" in other_files and "other-notes.md" in other_files
             current = _git(folder=work, arguments=["branch", "--show-current"]).stdout.strip()
             assert current == "card/1-day-2" and not (work / "other.md").exists()
@@ -815,8 +809,11 @@ def test_file() -> None:
             assert "rescue/main-" in rescues and not (work / "stray.md").exists()
 
             # If the work can't be pushed, nothing is reset and the error says so
-            _git(folder=work, arguments=["remote", "set-url", "--push", "origin",
-                                         str(root / "missing.git")])
+            _git(
+                folder=work,
+                arguments=["remote", "set-url", "--push", "origin",
+                           str(root / "missing.git")],
+            )
             (work / "calendar.md").write_text("Day 1\nDay 2\nDay 3\nDay 4\n")
             _git(folder=work, arguments=[*identity, "commit", "-q", "-am", "Unpushable"])
             head_before = _git(folder=work, arguments=["rev-parse", "HEAD"]).stdout
@@ -844,11 +841,9 @@ def test_file() -> None:
             # The agent's own commits are pushed even when nothing is left over
             (work / "calendar.md").write_text("Day 1\nDay 2!\n")
             _git(folder=work, arguments=[*identity, "commit", "-q", "-am", "Day 2 by the agent"])
-            result = sync_branch(folder=work, branch="card/1-day-2", base="main", message="unused",
-                                 author=author)
+            result = sync_branch(folder=work, branch="card/1-day-2", base="main", message="unused", author=author)
             assert result.commit is None and result.pushed
-            remote_log = _git(folder=root / "remote.git",
-                              arguments=["log", "--oneline", "card/1-day-2"]).stdout
+            remote_log = _git(folder=root / "remote.git", arguments=["log", "--oneline", "card/1-day-2"]).stdout
             assert "Day 2 by the agent" in remote_log
 
             # A conflicting change on main is left for the agent to resolve
@@ -861,8 +856,7 @@ def test_file() -> None:
 
             # A card can start from another branch; a missing one is an error
             _git(folder=seed, arguments=["push", "-q", "origin", "HEAD:develop"])
-            prepared = prepare_branch(folder=work, branch="card/3-feature", author=author,
-                                      base="develop")
+            prepared = prepare_branch(folder=work, branch="card/3-feature", author=author, base="develop")
             assert prepared == PrepareResult(base="develop", error=None, conflict=False)
             missing = prepare_branch(folder=work, branch="card/4-x", author=author, base="nope")
             assert missing.error is not None and "nope" in missing.error
@@ -875,15 +869,15 @@ def test_file() -> None:
             assert list_changed_files(folder=second, base="main") == ["roadmap.md"]
             assert has_remote_file(folder=second, base="main", path="calendar.md")
             assert not has_remote_file(folder=second, base="main", path="roadmap.md")
-            result = sync_branch(folder=second, branch="main", base="main", message="Roadmap",
-                                 author=author)
-            assert result.pushed and _git(folder=root / "remote.git",
-                                          arguments=["show", "main:roadmap.md"]).returncode == 0
+            result = sync_branch(folder=second, branch="main", base="main", message="Roadmap", author=author)
+            assert result.pushed and _git(
+                folder=root / "remote.git",
+                arguments=["show", "main:roadmap.md"],
+            ).returncode == 0
 
             # A branch with no work beyond main is not pushed
             prepare_branch(folder=work, branch="card/2-empty", author=author)
-            result = sync_branch(folder=work, branch="card/2-empty", base="main", message="x",
-                                 author=author)
+            result = sync_branch(folder=work, branch="card/2-empty", base="main", message="x", author=author)
             assert not result.pushed and result.ahead == 0
 
             # A branch whose commits cancel out has no diff; a real change has one
@@ -891,15 +885,12 @@ def test_file() -> None:
             (work / "project" / "progress").mkdir(parents=True, exist_ok=True)
             note = work / "project" / "progress" / "2-empty.md"
             note.write_text("Working\n")
-            sync_branch(folder=work, branch="card/2-empty", base="main", message="Note",
-                        author=author)
+            sync_branch(folder=work, branch="card/2-empty", base="main", message="Note", author=author)
             note.unlink()
-            result = sync_branch(folder=work, branch="card/2-empty", base="main",
-                                 message="Done", author=author)
+            result = sync_branch(folder=work, branch="card/2-empty", base="main", message="Done", author=author)
             assert result.ahead == 2 and not has_diff(folder=work, base="main")
             (work / "calendar.md").write_text("Day 1\nDay 2\n")
-            sync_branch(folder=work, branch="card/2-empty", base="main", message="Day 2",
-                        author=author)
+            sync_branch(folder=work, branch="card/2-empty", base="main", message="Day 2", author=author)
             assert has_diff(folder=work, base="main")
 
             # Other repos' clones live in .repos/, kept out of the project's repo, and are
@@ -915,22 +906,18 @@ def test_file() -> None:
             _git(folder=root / "site-seed", arguments=[*identity, "commit", "-q", "-m", "init"])
             _git(folder=root / "site-seed", arguments=["push", "-q", "origin", "HEAD:master"])
             site = work / OTHER_REPOS_DIR / "grace" / "site"
-            assert clone_repo(repo="grace/site", folder=site, token=None,
-                              url=str(root / "site.git")) is None
-            assert clone_repo(repo="grace/site", folder=site, token=None, url="unused") is None
+            assert clone_repo(repo="grace/site", folder=site, login=None, url=str(root / "site.git")) is None
+            assert clone_repo(repo="grace/site", folder=site, login=None, url="unused") is None
             cross = "facts/card/2-empty"
             prepared = prepare_branch(folder=site, branch=cross, author=author)
             assert prepared == PrepareResult(base="master", error=None, conflict=False)
             (site / "chess.html").write_text("<p>Chess</p>\n")
-            result = sync_branch(folder=site, branch=cross, base="master", message="Chess",
-                                 author=author)
+            result = sync_branch(folder=site, branch=cross, base="master", message="Chess", author=author)
             assert result.pushed and has_diff(folder=site, base="master")
-            assert _git(folder=root / "site.git",
-                        arguments=["show", f"{cross}:chess.html"]).returncode == 0
+            assert _git(folder=root / "site.git", arguments=["show", f"{cross}:chess.html"]).returncode == 0
             status = _git(folder=work, arguments=["status", "--porcelain"]).stdout
             assert ".repos" not in status
-            result = sync_branch(folder=work, branch="card/2-empty", base="main", message="x",
-                                 author=author)
+            result = sync_branch(folder=work, branch="card/2-empty", base="main", message="x", author=author)
             assert result.commit is None
             prepare_branch(folder=work, branch="card/2-empty", author=author)
             assert (site / "chess.html").exists()
