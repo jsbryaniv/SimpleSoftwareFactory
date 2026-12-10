@@ -37,6 +37,7 @@ reached") is also flagged, so the card waits for the reset instead of counting a
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
+    from simplesoftwarefactory.types.runs import AgentRun
     from typing import Any, Dict, List
 
 # Regular imports
@@ -51,6 +52,7 @@ from pathlib import Path
 # Local imports
 from simplesoftwarefactory.settings import CONFIG_DIR
 from simplesoftwarefactory.agents.base import AgentRunResult
+from simplesoftwarefactory.agents.results import convert_result
 from simplesoftwarefactory.accounts import BILLING_API, Account, hold_account_slot, read_secret
 
 
@@ -505,6 +507,66 @@ def _run_agent(
 
     # Return output
     return result
+
+
+# Run Claude Code once, as the agents router calls it
+def run_agent_claude_code(
+        folder: Path,
+        prompt: str,
+        *,
+        session_ref: str | None,
+        timeout_seconds: float,
+        model: str | None,
+        account: Account | None,
+        compact_at: float | None,
+        is_sandboxed: bool,
+        forge_token: str | None,
+        timezone: str,
+    ) -> AgentRun:
+    """
+    Run Claude Code once on a task.
+
+    --- Arguments ---
+    folder
+        The folder the agent works in.
+    prompt
+        The task.
+    session_ref
+        The session to resume, or None to start one.
+    timeout_seconds
+        The run's time limit.
+    model
+        The model to use, or None for the account's default.
+    account
+        The account that pays, or None for the tool's default.
+    compact_at
+        The fraction of the context window at which the session is compacted.
+    is_sandboxed
+        True to run contained, as workers do. False runs with the machine's access.
+    forge_token
+        A forge token for an uncontained run, so it can act on the forge.
+    timezone
+        The time zone a usage limit's reset time is read in.
+    --- Returns ---
+        What happened, in the shared run type.
+    """
+
+    # Run the tool and fit its result to the shared type
+    result = run_agent(
+        folder,
+        prompt,
+        session_ref,
+        timeout_seconds,
+        unrestricted=not is_sandboxed,
+        github_token=forge_token,
+        compact_at=compact_at,
+        model=model,
+        account=account,
+    )
+    run = convert_result(result=result, timezone=timezone)
+
+    # Return output
+    return run
 
 
 # ------------------------------------

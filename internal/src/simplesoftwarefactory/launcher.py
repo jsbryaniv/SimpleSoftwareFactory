@@ -53,7 +53,8 @@ from simplesoftwarefactory.state.runs import OUTCOME_CONTEXT_FULL, OUTCOME_FAILE
 from simplesoftwarefactory.state.runs import RunFinish, TRIGGER_CARD, finish_run, list_runs, start_run
 from simplesoftwarefactory.state.sessions import SessionRecord, get_live_session, retire_session, save_session
 from simplesoftwarefactory.state.store import open_state
-from simplesoftwarefactory.agents import claude_code, qwen_code
+from simplesoftwarefactory.agents.engines import claude_code
+from simplesoftwarefactory.agents.engines.qwen_code import core as qwen_code
 from simplesoftwarefactory.task_prompt import build_task_prompt
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, SESSION_PER_CARD
 from simplesoftwarefactory.projects import get_outcome_path

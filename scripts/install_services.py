@@ -52,7 +52,7 @@ from simplesoftwarefactory.state.store import STATE_HOME
 from simplesoftwarefactory.settings import CONFIG_DIR, REPO_ROOT
 from simplesoftwarefactory.registry import load_registry
 from simplesoftwarefactory.self_update import SELF_UPDATE_VARIABLE
-from simplesoftwarefactory.agents.qwen_code import NETWORK, SEARCH_CONTAINER
+from simplesoftwarefactory.agents.engines.qwen_code.core import NETWORK, SEARCH_CONTAINER
 from simplesoftwarefactory.local_model import MODEL_CONTAINER, ModelServer
 from simplesoftwarefactory.checks import CHECKS_NETWORK, PROXY_CONTAINER, PROXY_DIR
 from simplesoftwarefactory.checks import PROXY_DOCKERFILE

@@ -4,7 +4,7 @@
 # model (ssf-llm) and the search server (ssf-search) answer. It has the internet but no
 # credentials and nothing else from the host.
 #
-# Built by agents/qwen_code.py (build_image), with this folder as the build context; the tag
+# Built by agents/engines/qwen_code/core.py (build_image), with this folder as the build context; the tag
 # carries the hash of this file and the search script, so a change builds a new image.
 
 FROM node:22-bookworm-slim

@@ -54,7 +54,7 @@ from dataclasses import dataclass, field, asdict
 
 # Local imports
 from simplesoftwarefactory.state.store import STATE_HOME
-from simplesoftwarefactory.agents.claude_code import PACKAGE_DOMAINS
+from simplesoftwarefactory.agents.engines.claude_code import PACKAGE_DOMAINS
 from simplesoftwarefactory.utils.locks import try_lock_slot, wait_for_lock
 
 

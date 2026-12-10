@@ -63,7 +63,8 @@ from simplesoftwarefactory.state.runs import TRIGGER_MESSAGE, TRIGGER_OWN_CARD, 
 from simplesoftwarefactory.state.sessions import get_live_session, retire_session, save_session
 from simplesoftwarefactory.state.store import STATE_HOME, open_state
 from simplesoftwarefactory import usage_limits
-from simplesoftwarefactory.agents import claude_code, qwen_code
+from simplesoftwarefactory.agents.engines import claude_code
+from simplesoftwarefactory.agents.engines.qwen_code import core as qwen_code
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE
 from simplesoftwarefactory.settings import REPO_ROOT
 from simplesoftwarefactory.utils.github_api import GitHubApiError

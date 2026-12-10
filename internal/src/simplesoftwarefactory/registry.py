@@ -744,7 +744,7 @@ def test_file() -> None:
     assert [worker.model for worker in entry_models.workers] == [MODEL_HAIKU, MODEL_SONNET, None]
 
     # ...and that is what their Claude Code commands run on, resumed ones included
-    from simplesoftwarefactory.agents.claude_code import build_command
+    from simplesoftwarefactory.agents.engines.claude_code import build_command
     def command_model(model: str | None) -> str:
         command = build_command(session_ref="s-1", folder=Path("/tmp/x"), model=model)
         return command[command.index("--model") + 1]

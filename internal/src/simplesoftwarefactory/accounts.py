@@ -94,7 +94,7 @@ ACCOUNT_QWEN_PLUS           = "qwen-plus"
 
 # The owner's own Qwen Plus sign-in on this machine (plain `qwen`, then /auth): copied into each
 # Qwen Plus member's own Qwen Code home before a run, and back after if it was renewed
-# (agents/qwen_code.py)
+# (agents/engines/qwen_code/core.py)
 QWEN_PLUS_CREDENTIALS = Path.home() / ".qwen" / "subscription_credentials.json"
 
 # Qwen Plus's default model: the strongest on the plan (it also has qwen3.8-max and
