@@ -213,7 +213,11 @@ class Speaker:
         """Return a WAV clip of the text."""
         with self.lock:
             if self.voice is None:
-                from piper import PiperVoice
+                # The package is piper_tts now; piper is the name older releases used
+                try:
+                    from piper_tts import PiperVoice
+                except ImportError:
+                    from piper import PiperVoice
                 self.voice = PiperVoice.load(self.model_path)
             buffer = io.BytesIO()
             with wave.open(buffer, "wb") as wav:
