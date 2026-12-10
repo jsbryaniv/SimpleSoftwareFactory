@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
     from simplesoftwarefactory.registry import Registry
     from simplesoftwarefactory.chat.bridge import Wakers
-    from simplesoftwarefactory.types.messages import ChatSource
+    from simplesoftwarefactory.datatypes.messages import ChatSource
 
 # Local imports
 from simplesoftwarefactory.utils.function_router import FunctionRouterBase
@@ -88,7 +88,7 @@ def test_file() -> None:
     from simplesoftwarefactory.posts import KIND_MANAGER_REPLY
     from simplesoftwarefactory.chat.bridge import Wakers
     from simplesoftwarefactory.chat.engines.memory import MemoryChat
-    from simplesoftwarefactory.types.messages import ChatMessage, ChatSource
+    from simplesoftwarefactory.datatypes.messages import ChatMessage, ChatSource
 
     # Every engine accepts the public function's arguments
     _ROUTER_RUN_CHAT.check_engines(reference=run_chat)

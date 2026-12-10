@@ -51,7 +51,7 @@ fresh session.
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from simplesoftwarefactory.types.runs import AgentRun
+    from simplesoftwarefactory.datatypes.runs import AgentRun
     from typing import Any, Dict, List
 
 # Regular imports

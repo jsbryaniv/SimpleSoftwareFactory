@@ -16,9 +16,10 @@ if TYPE_CHECKING:
     from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
 
 # Local imports
-from simplesoftwarefactory.settings import Settings
-from simplesoftwarefactory.types.cards import FIELDS_SCHEDULE, Board, BoardSource, Card, CardField, Mergeable
-from simplesoftwarefactory.types.cards import PullRef, PullState, Status
+from simplesoftwarefactory.utils.github_api import HOST_GITHUB
+from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
+from simplesoftwarefactory.datatypes.cards import FIELDS_SCHEDULE, Board, BoardSource, Card, CardField, Mergeable
+from simplesoftwarefactory.datatypes.cards import PullRef, PullState, Status
 from simplesoftwarefactory.board.engines.github_projects.api import add_issue_card, close_issue_done, ensure_text_fields
 from simplesoftwarefactory.board.engines.github_projects.api import set_blocked_by, set_card_worker, set_done_when
 from simplesoftwarefactory.board.engines.github_projects.api import set_label, set_text_field, sync_status_options
@@ -33,29 +34,40 @@ from simplesoftwarefactory.board.engines.github_projects.api import set_card_pos
 
 
 # The options a GitHub Projects source carries
-OPTION_OWNER  = "owner"
-OPTION_NUMBER = "number"
+OPTION_OWNER  = "board_owner"
+OPTION_NUMBER = "board"
 OPTION_REPO   = "repo"
 OPTION_TOKEN  = "token"
+OPTION_HOST   = "host"
 
 # Where an issue's page is
-URL_ISSUE = "https://github.com/{repo}/issues/{number}"
+URL_ISSUE = "https://{host}/{repo}/issues/{number}"
+
+# Where a board's page is
+URL_BOARD = "https://{host}/users/{owner}/projects/{number}"
 
 
 # Build the credentials the GitHub calls take
 def _get_settings(source: BoardSource) -> Settings:
     """Return the token and board owner from a source's options."""
-    return Settings(github_token=source.options[OPTION_TOKEN], board_owner=source.options[OPTION_OWNER])
+    settings = Settings(
+        github_token=source.options[OPTION_TOKEN],
+        board_owner=source.options[OPTION_OWNER],
+        github_host=source.options.get(OPTION_HOST, HOST_GITHUB),
+    )
+    return settings
 
 
 # Fit one GitHub card to the shared card type
-def convert_card(card_github: CardGithub) -> Card:
+def convert_card(card_github: CardGithub, *, host: str = HOST_GITHUB) -> Card:
     """
     Turn a card as GitHub Projects describes it into a shared card.
 
     --- Arguments ---
     card_github
         The card as read from GitHub.
+    host
+        The GitHub host the card's links point at.
     --- Returns ---
         The same card in the shared type, with the GitHub card kept as its reference.
     """
@@ -63,7 +75,7 @@ def convert_card(card_github: CardGithub) -> Card:
     # Read what the card's issue adds; a draft card has none
     issue    = card_github.issue
     number   = issue.number if issue is not None else None
-    url      = URL_ISSUE.format(repo=issue.repo, number=issue.number) if issue is not None else None
+    url      = URL_ISSUE.format(host=host, repo=issue.repo, number=issue.number) if issue is not None else None
     is_open  = issue is None or issue.state == "OPEN"
     labels   = tuple(issue.labels) if issue is not None else ()
     blockers = tuple(issue.open_blockers) if issue is not None else ()
@@ -130,10 +142,11 @@ def load_board_github_projects(source: BoardSource) -> Board:
     )
 
     # Fit it to the shared types
+    host  = source.options.get(OPTION_HOST, HOST_GITHUB)
     board = Board(
         source=source,
         title=board_github.schema.title,
-        cards=[convert_card(card_github=card_github) for card_github in board_github.cards],
+        cards=[convert_card(card_github, host=host) for card_github in board_github.cards],
         ref=board_github,
     )
 
@@ -207,7 +220,7 @@ def add_card_github_projects(
         item_id=item_id,
         repo=repo,
     )
-    card = convert_card(card_github=card_now)
+    card = convert_card(card_now, host=board.source.options.get(OPTION_HOST, HOST_GITHUB))
 
     # Return output
     return card
@@ -362,6 +375,29 @@ def close_card_github_projects(board: Board, card: Card, *, comment: str, is_don
         close_issue_done(settings=settings, card=card.ref, comment=comment)
     else:
         close_card_api(settings=settings, board=board.ref, card=card.ref, reason=comment)
+
+
+# Say where the board's page is
+def get_board_url_github_projects(source: BoardSource) -> str | None:
+    """
+    Return the web address of the GitHub Projects board.
+
+    --- Arguments ---
+    source
+        The board source, with the board's owner and number.
+    --- Returns ---
+        The address of the board's page.
+    """
+
+    # Build the address from the owner and the number
+    url = URL_BOARD.format(
+        host=source.options.get(OPTION_HOST, HOST_GITHUB),
+        owner=source.options[OPTION_OWNER],
+        number=source.options[OPTION_NUMBER],
+    )
+
+    # Return output
+    return url
 
 
 # Make the board ready for the teams that use it

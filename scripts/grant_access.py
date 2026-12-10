@@ -22,7 +22,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Any, Callable, Mapping
-    from simplesoftwarefactory.settings import Settings
+    from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
 
 # Regular imports
 import os
@@ -111,7 +111,7 @@ def test_file() -> None:
     """Module-level smoke test. Offline: the grant itself is stubbed."""
 
     # Local imports used only by the test
-    from simplesoftwarefactory.settings import Settings
+    from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
 
     # Managers and other owners' repos are refused; the owner's repo is granted
     settings = Settings(github_token="t", board_owner="ada-lovelace")

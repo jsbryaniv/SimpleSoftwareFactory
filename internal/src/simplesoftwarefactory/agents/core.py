@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 # Local imports
 from simplesoftwarefactory.utils.function_router import FunctionRouterBase
 from simplesoftwarefactory.utils.function_router import EngineChoice
-from simplesoftwarefactory.types.runs import AgentRun
+from simplesoftwarefactory.datatypes.runs import AgentRun
 
 
 

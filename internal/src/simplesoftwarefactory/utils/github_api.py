@@ -21,6 +21,10 @@ if TYPE_CHECKING:
 
 # Regular imports
 import requests
+from dataclasses import dataclass, field
+
+# Local imports
+from simplesoftwarefactory.datatypes.errors import ToolError
 
 
 # ------------------------------------
@@ -39,11 +43,35 @@ REQUEST_TIMEOUT_SECONDS = 30
 
 
 # ------------------------------------
+# --- Data structures
+# ------------------------------------
+
+# What a GitHub engine needs to reach GitHub
+@dataclass(frozen=True)
+class GithubSettings:
+    """
+    How the GitHub engines reach GitHub.
+
+    --- Attributes ---
+    github_token
+        A personal access token of the account the platform acts as.
+    board_owner
+        The login that owns the board; empty where no board is involved.
+    github_host
+        The host: github.com, or a GitHub Enterprise server's.
+    """
+
+    github_token : str = field(repr=False)
+    board_owner  : str = ""
+    github_host  : str = "github.com"
+
+
+# ------------------------------------
 # --- Errors
 # ------------------------------------
 
 # Signal that GitHub rejected or failed a request
-class GitHubApiError(RuntimeError):
+class GitHubApiError(ToolError):
     """Raised when a GitHub request fails at the HTTP or GraphQL level."""
 
 

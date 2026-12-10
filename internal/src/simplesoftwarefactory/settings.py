@@ -2,39 +2,53 @@
 """
 Settings
 
-Where the platform's configuration lives, and the settings every module needs.
+Where the platform's configuration lives, and which tool does each of its jobs.
 
-All configuration is in one folder, CONFIG_DIR: `config/` beside the code (git-ignored, so a
-private config repo can be cloned there), or the folder the SSF_CONFIG variable names. It holds
-three files:
-- platform.toml: the owner and this machine's setup: the board, the schedule, the overseer and
-  shared workers, a local model server, and accounts (registry.py reads it);
-- projects.toml: the projects and their teams (registry.py);
-- .env: secrets only, such as the bot's GitHub token and the Discord bot token (see
-  .env.example). Never committed.
-If the folder is in a git repo, the platform commits and pushes the edits it makes itself
-(config_sync.py), and pulls it each cycle when it is a repo of its own.
+All configuration is in one folder, CONFIG_DIR: `config/` beside the code (git-ignored, so a private config repo can be
+cloned there), or the folder the SSF_CONFIG variable names. It holds three files:
 
-This module reads the GitHub settings into one typed Settings object: the token from the .env,
-the board's owner from platform.toml. Parsing is a pure function, so it can be tested without
-the real files; any missing value fails loudly, naming it and its file. The Discord bot token is
-loaded on its own (load_discord_token), so only the Discord bridge needs it.
+- `platform.toml`: the owner and this machine's setup. The registry reads most of it; this module reads the parts that
+  choose and configure tools.
+- `projects.toml`: the projects and their teams (the registry).
+- `.env`: secrets only, such as access tokens. Never committed.
 
-Per-project values, such as each project's team, do not live here. They belong to the registry.
+Each job that more than one tool can do has an engine, chosen in `platform.toml`:
+
+    [engines]                    # Optional: left out, each job uses the tool shown here
+    board  = "github_projects"   # Where the cards are
+    forge  = "github"            # Where the code is hosted and reviewed
+    chat   = "discord"           # Where the owner and the agents talk
+    checks = "docker"            # How a project's builds and tests are run
+
+    [github]                     # What the GitHub engines need
+    board_owner = "ada-lovelace" # The login that owns the board
+    board = 1                    # The board's number
+    host = "github.com"          # Optional: a GitHub Enterprise server's host
+
+An engine's options are the table named after it (the two GitHub engines share `[github]`), plus its secret from the
+`.env` as `token` when it has one (ENGINE_SECRETS). A missing secret is not an error here: the engine that needs it says
+so when it is used, so a machine without chat can still run cards.
+
+Loading never changes the process environment: child processes such as git and the agents must not inherit a token.
 """
 
 # Annotation imports
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from typing import Any, Dict, Mapping
+    from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Sequence, Set, Tuple
 
 # Regular imports
 import os
 import tomllib
 from pathlib import Path
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from dotenv import dotenv_values
+
+# Local imports
+from simplesoftwarefactory.datatypes.cards import BoardSource
+from simplesoftwarefactory.datatypes.pulls import ForgeSource
+from simplesoftwarefactory.datatypes.messages import ChatSource
 
 
 # ------------------------------------
@@ -56,169 +70,229 @@ ENV_PATH      = CONFIG_DIR / ".env"
 # Environment variable names
 ENV_GITHUB_TOKEN      = "GITHUB_TOKEN"
 ENV_DISCORD_BOT_TOKEN = "DISCORD_BOT_TOKEN"
+ENV_VIKUNJA_TOKEN     = "VIKUNJA_TOKEN"
+
+# The jobs an engine is chosen for, each with the tool used when the config names none
+JOB_BOARD  = "board"
+JOB_FORGE  = "forge"
+JOB_CHAT   = "chat"
+JOB_CHECKS = "checks"
+DEFAULT_ENGINES = {
+    JOB_BOARD  : "github_projects",
+    JOB_FORGE  : "github",
+    JOB_CHAT   : "discord",
+    JOB_CHECKS : "docker",
+}
+
+# The platform.toml table an engine's options come from, where it is not the engine's own name
+ENGINE_SECTIONS = {
+    "github_projects" : "github",
+}
+
+# The secret each engine is handed as its `token` option, by the variable that holds it
+ENGINE_SECRETS = {
+    "github"          : ENV_GITHUB_TOKEN,
+    "github_projects" : ENV_GITHUB_TOKEN,
+    "discord"         : ENV_DISCORD_BOT_TOKEN,
+    "vikunja"         : ENV_VIKUNJA_TOKEN,
+}
+
+# The option that carries an engine's secret, and the one that narrows a board to one project's repo
+OPTION_TOKEN = "token"
+OPTION_REPO  = "repo"
+OPTION_HOST  = "host"
 
 
 # ------------------------------------
 # --- Data structures
 # ------------------------------------
 
-# Hold the settings every module needs
-@dataclass(frozen=True)
+# Which tool does each job, and how to reach it
+@dataclass(frozen=True, kw_only=True)
 class Settings:
     """
-    Typed settings loaded from the environment.
+    The platform's tools: one source per job, each naming its engine and carrying what that engine needs.
 
-    Attributes
-    ----------
-    github_token : str
-        Classic personal access token of the bot's machine account (scopes: repo, project,
-        workflow).
-    board_owner : str
-        GitHub login of the account that owns the board (platform.toml's [github]).
-    github_host : str
-        The GitHub host: github.com, or a GitHub Enterprise server's (platform.toml's [github] host).
+    --- Attributes ---
+    board
+        The board every project's cards are on, before it is narrowed to one project.
+    forge
+        Where the projects' code is hosted and reviewed.
+    chat
+        Where the owner and the agents talk.
+    checks
+        The name of the engine that runs projects' builds and tests.
     """
 
-    github_token : str
-    board_owner  : str
-    github_host  : str = "github.com"
+    board  : BoardSource
+    forge  : ForgeSource
+    chat   : ChatSource
+    checks : str = DEFAULT_ENGINES[JOB_CHECKS]
 
-    def __repr__(self) -> str:
-        # Never print the token
-        return f"Settings(board_owner={self.board_owner!r})"
+    # The token of the forge, for the code that still reaches GitHub directly
+    @property
+    def github_token(self) -> str:
+        """Return the forge's token."""
+        return str(self.forge.options.get(OPTION_TOKEN, ""))
+
+    # The board's owner, for the code that still reaches GitHub directly
+    @property
+    def board_owner(self) -> str:
+        """Return the login that owns the board."""
+        return str(self.board.options.get("board_owner", ""))
+
+    # The forge's host, for the code that still reaches GitHub directly
+    @property
+    def github_host(self) -> str:
+        """Return the forge's host."""
+        return str(self.forge.options.get(OPTION_HOST, "github.com"))
 
 
 # ------------------------------------
 # --- Functions
 # ------------------------------------
 
-# Read one required variable, failing loudly if it is missing or blank
-def _read_required(environment: Mapping[str, str], name: str) -> str:
-    """Return the value of a required variable, or raise if missing or blank."""
-
-    # Check presence
-    if name not in environment or environment[name].strip() == "":
-        raise ValueError(f"Missing required setting {name}. Add it to {ENV_PATH}.")
-
-    # Return value
-    value = environment[name].strip()
-    return value
-
-
 # Combine the .env file with the process environment, without exporting anything
-def _read_environment(env_path: Path) -> Dict[str, str]:
-    """Return the .env values overlaid by the process environment (which wins)."""
+def read_environment(env_path: Path = ENV_PATH) -> Dict[str, str]:
+    """
+    Read the secrets: the `.env` file's values, overlaid by the process environment, which wins.
+
+    --- Arguments ---
+    env_path
+        Where the `.env` file is.
+    --- Returns ---
+        Variable names to values. Nothing is exported to the process environment.
+    """
+
+    # Read the file, dropping names without a value
     values_raw = dotenv_values(dotenv_path=env_path)
     values_file = {name: value for name, value in values_raw.items() if value is not None}
-    return {**values_file, **os.environ}
+    environment = {**values_file, **os.environ}
+
+    # Return output
+    return environment
 
 
-# Build settings from the environment and platform.toml
+# Collect what one engine needs from the config and the secrets
+def get_engine_options(engine: str, platform: Mapping[str, Any], environment: Mapping[str, str]) -> Dict[str, Any]:
+    """
+    Build an engine's options: its table in platform.toml, and its secret as `token` when one is set.
+
+    --- Arguments ---
+    engine
+        The engine's name.
+    platform
+        The decoded platform.toml.
+    environment
+        The secrets, by variable name.
+    --- Returns ---
+        The options the engine is handed in its source.
+    """
+
+    # Start from the engine's table
+    section = platform.get(ENGINE_SECTIONS.get(engine, engine), {})
+    options = dict(section) if isinstance(section, dict) else {}
+
+    # Add its secret, when the engine has one and it is set
+    secret = environment.get(ENGINE_SECRETS.get(engine, ""), "").strip()
+    if secret != "":
+        options[OPTION_TOKEN] = secret
+
+    # Return output
+    return options
+
+
+# Build the settings from the decoded config and the secrets
 def parse_settings(environment: Mapping[str, str], platform: Mapping[str, Any]) -> Settings:
     """
-    Build a Settings object from the secrets and the decoded platform.toml.
+    Choose each job's engine and gather its options.
 
-    Parameters
-    ----------
-    environment : Mapping[str, str]
-        Variable names to values: the .env overlaid by the process environment.
-    platform : Mapping[str, Any]
-        Decoded platform.toml. Untyped because it is a config file.
-
-    Returns
-    -------
-    Settings
-        The parsed settings.
-
-    Raises
-    ------
-    ValueError
-        If the token or the board's owner is missing or blank.
+    --- Arguments ---
+    environment
+        The secrets, by variable name: the `.env` overlaid by the process environment.
+    platform
+        The decoded platform.toml.
+    --- Returns ---
+        The platform's tools.
     """
 
-    # Read values
-    github_token = _read_required(environment=environment, name=ENV_GITHUB_TOKEN)
-    board_owner = str(platform.get("github", {}).get("board_owner", "")).strip()
-    if board_owner == "":
-        raise ValueError(f"Missing board_owner in the [github] section of {PLATFORM_PATH}: the "
-                         f"GitHub login that owns the board.")
+    # Read the chosen engines, falling back to the defaults
+    chosen = platform.get("engines", {})
+    if not isinstance(chosen, dict) or any(job not in DEFAULT_ENGINES for job in chosen):
+        raise ValueError(f"[engines] in {PLATFORM_PATH} may set only {', '.join(DEFAULT_ENGINES)}.")
+    engines = {job: str(chosen.get(job, default)).strip() for job, default in DEFAULT_ENGINES.items()}
 
-    # Assemble settings
+    # Build one source per job
     settings = Settings(
-        github_token=github_token,
-        board_owner=board_owner,
-        github_host=str(platform.get("github", {}).get("host", "github.com")).strip() or "github.com",
+        board=BoardSource(
+            engine=engines[JOB_BOARD],
+            options=get_engine_options(engines[JOB_BOARD], platform, environment),
+        ),
+        forge=ForgeSource(
+            engine=engines[JOB_FORGE],
+            options=get_engine_options(engines[JOB_FORGE], platform, environment),
+        ),
+        chat=ChatSource(
+            engine=engines[JOB_CHAT],
+            options=get_engine_options(engines[JOB_CHAT], platform, environment),
+        ),
+        checks=engines[JOB_CHECKS],
     )
 
     # Return output
     return settings
 
 
-# Load settings from the config folder and the process environment
+# Load the settings from the config folder and the process environment
 def load_settings(env_path: Path = ENV_PATH, platform_path: Path = PLATFORM_PATH) -> Settings:
     """
-    Read the .env file and platform.toml and parse the settings, without changing the process
-    environment.
+    Read the `.env` file and platform.toml and build the settings, without changing the process environment.
 
-    Variables already set in the process environment take precedence over the .env file.
-    The .env values are deliberately not exported: child processes (git, gh, agents) must never
-    inherit the bot's token.
-
-    Parameters
-    ----------
-    env_path : Path
-        Location of the .env file. Defaults to the config folder's.
-    platform_path : Path
-        Location of platform.toml. Defaults to the config folder's.
-
-    Returns
-    -------
-    Settings
-        The parsed settings.
-
-    Raises
-    ------
-    ValueError
-        If a required value is missing or blank, or platform.toml is missing.
+    --- Arguments ---
+    env_path
+        Where the `.env` file is.
+    platform_path
+        Where platform.toml is.
+    --- Returns ---
+        The platform's tools.
     """
 
-    # Read the files
+    # Fail loudly when there is no config yet
     if not platform_path.exists():
-        raise ValueError(f"No {platform_path.name} in {platform_path.parent}. Run "
-                         f"scripts/setup.py, or set {CONFIG_VARIABLE} to your config folder.")
-    platform = tomllib.loads(platform_path.read_text())
+        raise ValueError(
+            f"No {platform_path.name} in {platform_path.parent}. Run scripts/setup.py, or set {CONFIG_VARIABLE} to "
+            f"your config folder.",
+        )
 
-    # Parse settings
-    settings = parse_settings(environment=_read_environment(env_path=env_path), platform=platform)
+    # Read the files and build the settings
+    platform = tomllib.loads(platform_path.read_text())
+    settings = parse_settings(environment=read_environment(env_path=env_path), platform=platform)
 
     # Return output
     return settings
 
 
-# Load the Discord bot token
-def load_discord_token(env_path: Path = ENV_PATH) -> str:
+# Narrow the shared board to one project's cards
+def get_board_source(settings: Settings, *, repo: str | None) -> BoardSource:
     """
-    Read the Discord bot token from the .env file or the process environment, without
-    exporting it.
+    Return the board source for one project: the platform's board, narrowed to the cards of the project's repo.
 
-    Parameters
-    ----------
-    env_path : Path
-        Location of the .env file. Defaults to the config folder's.
-
-    Returns
-    -------
-    str
-        The token.
-
-    Raises
-    ------
-    ValueError
-        If the token is missing or blank.
+    --- Arguments ---
+    settings
+        The platform's tools.
+    repo
+        The project's repo, as owner/name. None leaves the board whole.
+    --- Returns ---
+        The source to load the project's board from.
     """
-    environment = _read_environment(env_path=env_path)
-    token = _read_required(environment=environment, name=ENV_DISCORD_BOT_TOKEN)
-    return token
+
+    # Add the project's repo to the board's options
+    source = settings.board
+    if repo is not None:
+        source = replace(source, options={**source.options, OPTION_REPO: repo})
+
+    # Return output
+    return source
 
 
 # ------------------------------------
@@ -229,54 +303,65 @@ def load_discord_token(env_path: Path = ENV_PATH) -> str:
 def test_file() -> None:
     """Module-level smoke test."""
 
-    # The token comes from the environment, the board's owner from platform.toml
+    # Import test tools
+    import tempfile
+
+    # Left out, each job uses today's tool; the GitHub engines share the [github] table and the GitHub token
     environment = {ENV_GITHUB_TOKEN: "ghp_example"}
-    platform = {"github": {"board_owner": "octocat"}}
+    platform = {"github": {"board_owner": "octocat", "board": 3}}
     settings = parse_settings(environment=environment, platform=platform)
-    assert settings.board_owner == "octocat"
+    assert (settings.board.engine, settings.forge.engine) == ("github_projects", "github")
+    assert (settings.chat.engine, settings.checks) == ("discord", "docker")
+    assert settings.board.options == {"board_owner": "octocat", "board": 3, "token": "ghp_example"}
+    assert settings.forge.options["token"] == "ghp_example"
+    assert settings.board_owner == "octocat" and settings.github_host == "github.com"
 
-    # The token never appears in the printed form
+    # A secret never appears in the printed form, and a missing one is simply absent
     assert "ghp_example" not in repr(settings)
+    assert OPTION_TOKEN not in settings.chat.options
 
-    # A missing or blank value fails loudly and names it
-    for environment_bad, platform_bad, expected in (
-            ({}, platform, ENV_GITHUB_TOKEN),
-            ({ENV_GITHUB_TOKEN: "   "}, platform, ENV_GITHUB_TOKEN),
-            (environment, {"github": {"board_owner": " "}}, "board_owner"),
-            (environment, {}, "board_owner")):
-        try:
-            parse_settings(environment=environment_bad, platform=platform_bad)
-            raise AssertionError(f"Expected {environment_bad}, {platform_bad} to raise")
-        except ValueError as error:
-            assert expected in str(error)
+    # The config chooses other engines, each configured by its own table
+    platform_other = {
+        "engines": {"board": "vikunja", "checks": "local"},
+        "vikunja": {"url": "http://localhost:3456"},
+        "github": {"host": "git.example.test"},
+    }
+    settings_other = parse_settings(environment={ENV_VIKUNJA_TOKEN: "tk"}, platform=platform_other)
+    assert settings_other.board.engine == "vikunja" and settings_other.checks == "local"
+    assert settings_other.board.options == {"url": "http://localhost:3456", "token": "tk"}
+    assert settings_other.github_host == "git.example.test"
+
+    # A job the platform does not have is refused
+    try:
+        parse_settings(environment={}, platform={"engines": {"mail": "smtp"}})
+        raise AssertionError("An unknown job was accepted")
+    except ValueError as error:
+        assert "[engines]" in str(error)
+
+    # A project's board is the shared one narrowed to its repo
+    narrowed = get_board_source(settings, repo="octocat/garden")
+    assert narrowed.options[OPTION_REPO] == "octocat/garden" and OPTION_REPO not in settings.board.options
+    assert get_board_source(settings, repo=None) is settings.board
 
     # Loading the files never exports the .env's values to child processes
-    import tempfile
     with tempfile.TemporaryDirectory() as folder:
         env_path = Path(folder) / ".env"
         platform_path = Path(folder) / "platform.toml"
-        env_path.write_text("GITHUB_TOKEN=ghp_secret\n")
+        env_path.write_text("GITHUB_TOKEN=ghp_secret\nDISCORD_BOT_TOKEN=abc\n")
         try:
             load_settings(env_path=env_path, platform_path=platform_path)
-            raise AssertionError("Expected a missing platform.toml to raise")
+            raise AssertionError("A missing platform.toml was accepted")
         except ValueError as error:
             assert "platform.toml" in str(error) and CONFIG_VARIABLE in str(error)
         platform_path.write_text('[github]\nboard_owner = "octocat"\n')
-        os.environ.pop(ENV_GITHUB_TOKEN, None)
-        settings_loaded = load_settings(env_path=env_path, platform_path=platform_path)
-        assert settings_loaded.github_token == "ghp_secret"
-        assert settings_loaded.board_owner == "octocat"
-        assert ENV_GITHUB_TOKEN not in os.environ
-
-        # The Discord token is read the same way, and only when asked for
-        os.environ.pop(ENV_DISCORD_BOT_TOKEN, None)
+        saved = {name: os.environ.pop(name) for name in (ENV_GITHUB_TOKEN, ENV_DISCORD_BOT_TOKEN) if name in os.environ}
         try:
-            load_discord_token(env_path=env_path)
-            raise AssertionError("Expected a missing Discord token to raise")
-        except ValueError as error:
-            assert ENV_DISCORD_BOT_TOKEN in str(error)
-        env_path.write_text("DISCORD_BOT_TOKEN=abc\n")
-        assert load_discord_token(env_path=env_path) == "abc"
+            settings_loaded = load_settings(env_path=env_path, platform_path=platform_path)
+            assert settings_loaded.github_token == "ghp_secret"
+            assert settings_loaded.chat.options[OPTION_TOKEN] == "abc"
+            assert ENV_GITHUB_TOKEN not in os.environ
+        finally:
+            os.environ.update(saved)
 
     # Done
     print(f"All tests passed for {__file__}")

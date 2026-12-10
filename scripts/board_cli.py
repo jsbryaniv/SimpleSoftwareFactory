@@ -51,7 +51,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import sqlite3
     from typing import Any, Callable, Dict, List
-    from simplesoftwarefactory.settings import Settings
+    from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
     from simplesoftwarefactory.registry import ProjectEntry, Registry
 
 # Regular imports
@@ -700,7 +700,7 @@ def test_file() -> None:
 
     # The access check: write is fine; anything less is sent to be fixed, and the card is kept
     import tempfile
-    from simplesoftwarefactory.settings import Settings
+    from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
     from simplesoftwarefactory.projects import Member as MemberCheck
     from simplesoftwarefactory.registry import DispatcherSettings, Registry
     settings_check = Settings(github_token="t", board_owner="ada-lovelace")

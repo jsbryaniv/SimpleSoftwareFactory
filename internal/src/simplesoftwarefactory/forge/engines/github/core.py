@@ -16,11 +16,12 @@ if TYPE_CHECKING:
     from simplesoftwarefactory.board.engines.github_projects.api import PullRef as PullRefGithub
 
 # Local imports
-from simplesoftwarefactory.settings import Settings
+from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
 from simplesoftwarefactory.repo_access import get_bot_permission
 from simplesoftwarefactory.utils.github_api import HOST_GITHUB, run_graphql, run_rest
-from simplesoftwarefactory.types.cards import Mergeable, PullRef, PullState
-from simplesoftwarefactory.types.pulls import Feedback, ForgeSource, Identity, Permission, PullReview, ReviewDecision
+from simplesoftwarefactory.datatypes.cards import Mergeable, PullRef, PullState
+from simplesoftwarefactory.datatypes.pulls import Feedback, ForgeSource, Identity, Permission, PullReview
+from simplesoftwarefactory.datatypes.pulls import ReviewDecision
 from simplesoftwarefactory.forge.engines.github.pulls import fetch_pull_state, fetch_pull_status, open_pull_request
 from simplesoftwarefactory.forge.engines.github.pulls import comment_on_pull as comment_on_pull_api
 from simplesoftwarefactory.forge.engines.github.pulls import merge_pull as merge_pull_api

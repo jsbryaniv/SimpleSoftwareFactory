@@ -57,7 +57,7 @@ Two rules keep the routers small:
 
 ### Shared types
 
-A `types/` package holds what every engine speaks: card and its fields, status, pull request,
+A `datatypes/` package holds what every engine speaks: card and its fields, status, pull request,
 account, message, outcome. No shared type carries an engine's own identifiers except as an opaque
 reference.
 
@@ -72,7 +72,7 @@ forge where the owner can't approve their own work, behave the same as GitHub.
 
 ```
 internal/src/simplesoftwarefactory/
-├── types/      # card, pull request, account, message, outcome
+├── datatypes/  # card, pull request, account, message, outcome
 ├── board/      # core.py + engines/
 ├── forge/      # core.py + engines/
 ├── chat/       # core.py + engines/
@@ -100,8 +100,8 @@ Each milestone leaves the code it touched in its final style. Check a box when i
 - [x] `utils/function_router.py`, as in the motif.
 - [x] Portable file locks and process control in `utils/`, replacing direct `fcntl` and
       process-group calls.
-- [x] `types/cards.py`: card, status, field, pull request and board, shared by every board engine.
-- [ ] `types/`: account and message types (moved when agents and chat get their routers).
+- [x] `datatypes/cards.py`: card, status, field, pull request and board, shared by every board engine.
+- [ ] `datatypes/`: account and message types (moved when agents and chat get their routers).
 - [x] `state/` split into modules, with a schema version and ordered migrations.
 - [x] `docs/soupcoder/` deleted; the README and contributor notes point at the public guide.
 

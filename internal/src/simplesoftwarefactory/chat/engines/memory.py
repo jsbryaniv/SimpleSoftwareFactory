@@ -15,14 +15,14 @@ if TYPE_CHECKING:
     from datetime import datetime
     from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
     from simplesoftwarefactory.registry import Registry
-    from simplesoftwarefactory.types.messages import ChatSource
+    from simplesoftwarefactory.datatypes.messages import ChatSource
 
 # Regular imports
 from typing import Dict, List, Tuple
 from dataclasses import dataclass, field
 
 # Local imports
-from simplesoftwarefactory.types.messages import ChatMessage
+from simplesoftwarefactory.datatypes.messages import ChatMessage
 from simplesoftwarefactory.chat.bridge import Wakers, get_wanted_channels, list_due_wakes, list_posts
 from simplesoftwarefactory.chat.bridge import mark_post_sent, take_message, wake
 
@@ -169,7 +169,7 @@ def test_file() -> None:
     from simplesoftwarefactory.state.alerts import add_alert
     from simplesoftwarefactory.state.messages import list_pending_messages
     from simplesoftwarefactory.posts import KIND_MOVED
-    from simplesoftwarefactory.types.messages import ChatSource
+    from simplesoftwarefactory.datatypes.messages import ChatSource
 
     # Build a platform with one active project
     entry = ProjectEntry(

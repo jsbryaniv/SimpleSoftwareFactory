@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
     from simplesoftwarefactory.registry import Registry
     from simplesoftwarefactory.chat.bridge import Wakers
-    from simplesoftwarefactory.types.messages import ChatSource
+    from simplesoftwarefactory.datatypes.messages import ChatSource
 
 # Regular imports
 import traceback
@@ -32,7 +32,7 @@ import discord
 from discord.ext import tasks
 
 # Local imports
-from simplesoftwarefactory.types.messages import ChatMessage
+from simplesoftwarefactory.datatypes.messages import ChatMessage
 from simplesoftwarefactory.git_sync import get_default_branch, get_github_repo, has_remote_file
 from simplesoftwarefactory.posts import get_channel_name
 from simplesoftwarefactory.chat.bridge import FLUSH_SECONDS, PIN_FILES, PIN_MARKER, build_pin_text
@@ -46,7 +46,7 @@ from simplesoftwarefactory.chat.bridge import take_message, wake
 
 # The options of a chat source this engine reads
 OPTION_TOKEN       = "token"         # The bot's token
-OPTION_BOARD_OWNER = "board_owner"   # The login that owns the boards, for the pinned links
+OPTION_BOARD_URL   = "board_url"     # The board's web address, for the pinned links
 
 # The reaction that shows a message was queued for an agent
 RECEIVED_REACTION = "👀"
@@ -74,8 +74,8 @@ class DiscordBridge(discord.Client):
         The functions that start agents.
     load
         Reads the platform's projects and agents, called for every loop and message.
-    board_owner
-        The login that owns the boards, for board links.
+    board_url
+        The board's web address, for the pinned links.
     last_wake
         When each agent was last started, as (role, name).
     """
@@ -87,7 +87,7 @@ class DiscordBridge(discord.Client):
             wakers: Wakers,
             *,
             load: Callable[[], Registry],
-            board_owner: str,
+            board_url: str,
         ) -> None:
         intents = discord.Intents.default()
         intents.message_content = True
@@ -95,7 +95,7 @@ class DiscordBridge(discord.Client):
         self.connection = connection
         self.wakers = wakers
         self.load = load
-        self.board_owner = board_owner
+        self.board_url = board_url
         self.last_wake: Dict[Tuple[str, str], datetime] = {}
         self.loops_until_pins = 0
         self.webhooks: Dict[int, discord.Webhook] = {}
@@ -137,10 +137,9 @@ class DiscordBridge(discord.Client):
                 (label, path) for label, path in PIN_FILES
                 if base is not None and has_remote_file(folder=folder, base=base, path=path)
             ]
-            board_url = f"https://github.com/users/{self.board_owner}/projects/{entry.project.board_number}"
             text = build_pin_text(
                 entry.project.name,
-                board_url,
+                self.board_url,
                 repo,
                 base,
                 files,
@@ -277,7 +276,7 @@ def run_chat_discord(
     wakers
         The functions that start agents.
     source
-        The chat, holding the bot's token and the boards' owner in its options.
+        The chat, holding the bot's token and the board's web address in its options.
     load
         Reads the platform's projects and agents.
     """
@@ -286,10 +285,10 @@ def run_chat_discord(
     token = source.options.get(OPTION_TOKEN)
     if not isinstance(token, str) or token == "":
         raise ValueError(f"A Discord chat source needs the bot's token in its {OPTION_TOKEN!r} option.")
-    board_owner = str(source.options.get(OPTION_BOARD_OWNER, ""))
+    board_url = str(source.options.get(OPTION_BOARD_URL, ""))
 
     # Run the bot
-    bridge = DiscordBridge(connection, wakers, load=load, board_owner=board_owner)
+    bridge = DiscordBridge(connection, wakers, load=load, board_url=board_url)
     bridge.run(token=token)
 
 
@@ -302,7 +301,7 @@ def test_file() -> None:
     """Module-level smoke test. Discord itself is not reached; the bridge's logic is tested in chat/bridge.py."""
 
     # Import test tools
-    from simplesoftwarefactory.types.messages import ChatSource
+    from simplesoftwarefactory.datatypes.messages import ChatSource
     from simplesoftwarefactory.chat.bridge import Wakers
 
     # A source without a token is refused before anything connects
@@ -316,9 +315,9 @@ def test_file() -> None:
     # The bot is built without connecting, and waits to check pins on its first loop
     import asyncio
     async def build() -> DiscordBridge:
-        return DiscordBridge(None, wakers, load=lambda: None, board_owner="ada")  # type: ignore[arg-type]
+        return DiscordBridge(None, wakers, load=lambda: None, board_url="https://x/1")  # type: ignore[arg-type]
     bridge = asyncio.run(build())
-    assert bridge.board_owner == "ada" and bridge.loops_until_pins == 0 and bridge.last_wake == {}
+    assert bridge.board_url == "https://x/1" and bridge.loops_until_pins == 0 and bridge.last_wake == {}
 
     # Done
     print(f"All tests passed for {__file__}")

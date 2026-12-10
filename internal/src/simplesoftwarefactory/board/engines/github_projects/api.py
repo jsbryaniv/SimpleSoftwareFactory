@@ -41,7 +41,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Any, Dict, List, Tuple
-    from simplesoftwarefactory.settings import Settings
+    from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
 
 # Regular imports
 import re
@@ -1711,7 +1711,7 @@ def test_file() -> None:
     # A board made before Merge loads, and sync_status_options adds Merge, keeping the other
     # options (with their IDs and colors) and the cards set to them
     from dataclasses import replace as replace_dataclass
-    from simplesoftwarefactory.settings import Settings as SettingsStatus
+    from simplesoftwarefactory.utils.github_api import GithubSettings as SettingsStatus
     old_options = [{**option, "color": "GRAY", "description": ""}
                    for option in board.schema.status_options if option["name"] != STATUS_MERGE]
     without_merge = replace_dataclass(board, schema=replace_dataclass(

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 from datetime import UTC, datetime
 
 # Local imports
-from simplesoftwarefactory.types.runs import AgentRun
+from simplesoftwarefactory.datatypes.runs import AgentRun
 from simplesoftwarefactory.usage_limits import parse_reset_time
 
 

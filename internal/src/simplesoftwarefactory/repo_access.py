@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     import sqlite3
     from typing import Any, Callable, List
     from datetime import datetime
-    from simplesoftwarefactory.settings import Settings
+    from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
     from simplesoftwarefactory.registry import Registry
 
 # Regular imports
@@ -360,7 +360,7 @@ def test_file() -> None:
     from simplesoftwarefactory.posts import KIND_ACCESS
     from pathlib import Path
     from datetime import datetime as Datetime, UTC
-    from simplesoftwarefactory.settings import Settings
+    from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, Member
     from simplesoftwarefactory.registry import DispatcherSettings, Registry
 

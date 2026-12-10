@@ -91,7 +91,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import sqlite3
     from typing import Callable, Dict, List
-    from simplesoftwarefactory.settings import Settings
+    from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
     from simplesoftwarefactory.state.messages import PendingMessage
     from simplesoftwarefactory.projects import Member
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry, Registry
@@ -3093,7 +3093,7 @@ def test_file() -> None:
     # The other repo is cloned into .repos on first use, kept out of the project's repo,
     # reused after, and its work is pushed on its own prefixed branch for a done and a failed
     # run; a missing repo is an error
-    from simplesoftwarefactory.settings import Settings as SettingsCross
+    from simplesoftwarefactory.utils.github_api import GithubSettings as SettingsCross
     from simplesoftwarefactory.git_sync import IDENTITY_VARIABLES as IDENTITY_CROSS
     from simplesoftwarefactory.git_sync import _git as git_cross
     saved_identity = {name: os.environ.pop(name) for name in IDENTITY_CROSS if name in os.environ}
@@ -3237,7 +3237,7 @@ def test_file() -> None:
     # there while approved. GitHub is stubbed; the database is temporary
     import tempfile
     from pathlib import Path as PathReview
-    from simplesoftwarefactory.settings import Settings as SettingsReview
+    from simplesoftwarefactory.utils.github_api import GithubSettings as SettingsReview
     from simplesoftwarefactory.forge.engines.github.pulls import PullStatus
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE as AGENT_REVIEW
     from simplesoftwarefactory.projects import Member as MemberReview, Project as ProjectReview

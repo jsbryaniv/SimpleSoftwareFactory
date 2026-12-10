@@ -20,7 +20,7 @@ from typing import Dict, List
 from dataclasses import dataclass, field, replace
 
 # Local imports
-from simplesoftwarefactory.types.runs import AgentRun
+from simplesoftwarefactory.datatypes.runs import AgentRun
 
 
 # One scripted run

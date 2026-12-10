@@ -21,7 +21,7 @@ from typing import List
 
 # Local imports
 from simplesoftwarefactory.utils.function_router import FunctionRouterBase
-from simplesoftwarefactory.types.cards import Board, BoardSource, Card, CardField, Status
+from simplesoftwarefactory.datatypes.cards import Board, BoardSource, Card, CardField, Status
 
 
 
@@ -175,6 +175,21 @@ class PrepareBoardRouter(FunctionRouterBase[List[str]]):
         return prepare_board_github_projects
 
 
+# Route "say where a board's page is" to its engine
+class GetBoardUrlRouter(FunctionRouterBase[str | None]):
+    """The board engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., str | None]:
+        from simplesoftwarefactory.board.engines.memory import get_board_url_memory
+        return get_board_url_memory
+
+    # Load the github projects engine
+    def github_projects(self) -> Callable[..., str | None]:
+        from simplesoftwarefactory.board.engines.github_projects.core import get_board_url_github_projects
+        return get_board_url_github_projects
+
+
 # The routers every board call goes through
 _ROUTER_LOAD_BOARD         = LoadBoardRouter()
 _ROUTER_ADD_CARD           = AddCardRouter()
@@ -186,6 +201,7 @@ _ROUTER_SET_CARD_LABEL     = SetCardLabelRouter()
 _ROUTER_SET_CARD_BLOCKER   = SetCardBlockerRouter()
 _ROUTER_CLOSE_CARD         = CloseCardRouter()
 _ROUTER_PREPARE_BOARD      = PrepareBoardRouter()
+_ROUTER_GET_BOARD_URL      = GetBoardUrlRouter()
 
 
 # Read a project's cards from its board
@@ -466,6 +482,25 @@ def prepare_board(
     return lines
 
 
+# Say where a board's page is
+def get_board_url(source: BoardSource) -> str | None:
+    """
+    Return the web address of a board, for links to it.
+
+    --- Arguments ---
+    source
+        Which board, and how to reach it.
+    --- Returns ---
+        The address of the board's page, or None for a board without one.
+    """
+
+    # Run the board's engine
+    url = _ROUTER_GET_BOARD_URL(source=source, engine=source.engine)
+
+    # Return output
+    return url
+
+
 
 # ------------------------------------
 # --- Test
@@ -522,6 +557,7 @@ def test_file() -> None:
     _ROUTER_SET_CARD_BLOCKER.check_engines(reference=set_card_blocker)
     _ROUTER_CLOSE_CARD.check_engines(reference=close_card)
     _ROUTER_PREPARE_BOARD.check_engines(reference=prepare_board)
+    _ROUTER_GET_BOARD_URL.check_engines(reference=get_board_url)
 
     # Done
     print(f"All tests passed for {__file__}")

@@ -17,11 +17,14 @@ from typing import Dict, List
 from dataclasses import dataclass, field, replace
 
 # Local imports
-from simplesoftwarefactory.types.cards import ATTRIBUTE_BY_FIELD, Board, BoardSource, Card, CardField, Status
+from simplesoftwarefactory.datatypes.cards import ATTRIBUTE_BY_FIELD, Board, BoardSource, Card, CardField, Status
 
 
 # The option of a board source that holds its memory board
 OPTION_STORE = "store"
+
+# The option that gives a memory board a web address, for code that links to boards
+OPTION_URL = "url"
 
 
 # A board held in memory
@@ -306,6 +309,25 @@ def close_card_memory(board: Board, card: Card, *, comment: str, is_done: bool) 
     for index, stored in enumerate(store.cards):
         blockers = tuple(number for number in stored.blockers if number != card.number)
         store.cards[index] = replace(stored, blockers=blockers)
+
+
+# Say where the board's page is
+def get_board_url_memory(source: BoardSource) -> str | None:
+    """
+    Return the memory board's web address: whatever its source's `url` option says, since it has no page.
+
+    --- Arguments ---
+    source
+        The board source.
+    --- Returns ---
+        The address given in the options, or None.
+    """
+
+    # Read the address from the options
+    url = source.options.get(OPTION_URL)
+
+    # Return output
+    return url
 
 
 # Make the board ready for the teams that use it

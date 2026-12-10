@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, UTC
 from dataclasses import dataclass
 
 # Local imports
-from simplesoftwarefactory.types.messages import ChatMessage, ChatPost, Receipt
+from simplesoftwarefactory.datatypes.messages import ChatMessage, ChatPost, Receipt
 from simplesoftwarefactory.state.alerts import add_alert, find_card_for_discord_message, list_unsent_alerts
 from simplesoftwarefactory.state.alerts import mark_alert_sent
 from simplesoftwarefactory.state.messages import BROADCAST_START, MESSAGE_RELAYED, add_message

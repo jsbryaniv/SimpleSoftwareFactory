@@ -13,14 +13,14 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
     from datetime import datetime
-    from simplesoftwarefactory.types.cards import Board, Card, PullRef
+    from simplesoftwarefactory.datatypes.cards import Board, Card, PullRef
 
 # Regular imports
 import re
 
 # Local imports
 from simplesoftwarefactory.schedule import has_started
-from simplesoftwarefactory.types.cards import Label, PullState, Status
+from simplesoftwarefactory.datatypes.cards import Label, PullState, Status
 
 
 # What a card's branch name starts with
@@ -258,7 +258,7 @@ def test_file() -> None:
     # Import test tools
     import pytest
     from datetime import UTC, datetime
-    from simplesoftwarefactory.types.cards import Board, BoardSource, Card, PullRef
+    from simplesoftwarefactory.datatypes.cards import Board, BoardSource, Card, PullRef
 
     # Build a board of four cards, the second blocked and the third not yet started
     cards = [

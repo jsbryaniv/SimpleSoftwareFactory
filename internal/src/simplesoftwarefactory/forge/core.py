@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
 # Local imports
 from simplesoftwarefactory.utils.function_router import FunctionRouterBase
-from simplesoftwarefactory.types.cards import PullRef
-from simplesoftwarefactory.types.pulls import ForgeSource, Identity, Permission, PullReview
+from simplesoftwarefactory.datatypes.cards import PullRef
+from simplesoftwarefactory.datatypes.pulls import ForgeSource, Identity, Permission, PullReview
 
 
 
@@ -360,7 +360,7 @@ def test_file() -> None:
 
     # Import test tools
     import pytest
-    from simplesoftwarefactory.types.cards import PullState
+    from simplesoftwarefactory.datatypes.cards import PullState
     from simplesoftwarefactory.forge.engines.memory import OPTION_STORE, MemoryForge
 
     # A pull request is opened, found, commented on and merged through the public functions

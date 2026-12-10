@@ -18,8 +18,8 @@ from typing import Dict, List
 from dataclasses import dataclass, field, replace
 
 # Local imports
-from simplesoftwarefactory.types.cards import PullRef, PullState
-from simplesoftwarefactory.types.pulls import ForgeSource, Identity, Permission, PullReview
+from simplesoftwarefactory.datatypes.cards import PullRef, PullState
+from simplesoftwarefactory.datatypes.pulls import ForgeSource, Identity, Permission, PullReview
 
 
 # The option of a forge source that holds its memory forge
@@ -326,7 +326,7 @@ def test_file() -> None:
 
     # Import test tools
     import pytest
-    from simplesoftwarefactory.types.pulls import Feedback, ReviewDecision
+    from simplesoftwarefactory.datatypes.pulls import Feedback, ReviewDecision
 
     # A pull request is opened, found by its branch and read by its number
     store  = MemoryForge(permission_by_repo={"grace/site": Permission.READ})

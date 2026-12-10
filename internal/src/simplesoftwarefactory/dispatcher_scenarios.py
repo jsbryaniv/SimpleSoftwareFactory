@@ -41,7 +41,7 @@ from simplesoftwarefactory.outcome import FollowUp, Outcome
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, Member, Project
 from simplesoftwarefactory.forge.engines.github.pulls import Feedback, PullStatus
 from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry
-from simplesoftwarefactory.settings import Settings
+from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
 
 
 # ------------------------------------
