@@ -100,10 +100,9 @@ def test_file() -> None:
     import tempfile
     from pathlib import Path
     from simplesoftwarefactory.checks.specs import CheckSpec
-    from simplesoftwarefactory.checks.engines.local import run_check_local
 
     # Every engine takes the arguments the public function passes
-    _ROUTER_RUN_CHECK.check_engines(reference=run_check_local)
+    _ROUTER_RUN_CHECK.check_engines(reference=run_check)
 
     # A check runs through the router by engine name
     with tempfile.TemporaryDirectory() as root_text:

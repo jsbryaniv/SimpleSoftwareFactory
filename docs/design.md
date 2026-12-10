@@ -255,7 +255,7 @@ Every member:
 | Dispatcher | `dispatcher.py`: the cycle in section 2, plus the stall check and morning summary. |
 | Manager | `manager.py`: each project's planning agent. |
 | Overseer | `overseer.py`: the agent above the managers. |
-| Discord bridge | `discord_bridge.py`: the only code that talks to Discord. |
+| Chat bridge | `chat/`: what the bridge does (`bridge.py`) and the engines that carry it; `chat/engines/discord_bot.py` is the only code that talks to Discord. |
 | Checks runner | `checks.py`: a project's declared builds and tests, in locked-down containers. |
 | State store | `state.py`: local SQLite for sessions, the run log, the message queue and usage. |
 

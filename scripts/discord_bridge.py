@@ -2,9 +2,8 @@
 """
 Discord Bridge
 
-Runs the Discord bot (simplesoftwarefactory.discord_bridge) until stopped. On the platform's
-machine it runs as a systemd user service installed by scripts/install_services.py, which restarts
-it if it exits.
+Runs the chat bridge on Discord (`simplesoftwarefactory.chat`) until stopped. On the platform's machine it runs as a
+service installed by `scripts/install_services.py`, which restarts it if it exits.
 
 Needs DISCORD_BOT_TOKEN in .env.
 
@@ -18,7 +17,9 @@ from __future__ import annotations
 # Local imports
 from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.settings import load_discord_token, load_settings
-from simplesoftwarefactory.discord_bridge import Bridge
+from simplesoftwarefactory.types.messages import ChatSource
+from simplesoftwarefactory.chat.core import run_chat
+from simplesoftwarefactory.chat.bridge import Wakers
 from simplesoftwarefactory.dispatcher import start_manager_process, start_worker_process
 from simplesoftwarefactory.dispatcher import start_overseer_process
 
@@ -31,20 +32,21 @@ from simplesoftwarefactory.dispatcher import start_overseer_process
 def main() -> None:
     """Entrypoint for this script."""
 
-    # Load everything
-    token = load_discord_token()
+    # Say which chat to bridge and how agents are started
+    source = ChatSource(
+        engine="discord",
+        options={"token": load_discord_token(), "board_owner": load_settings().board_owner},
+    )
+    wakers = Wakers(
+        start_worker=start_worker_process,
+        start_manager=start_manager_process,
+        start_top=start_overseer_process,
+    )
+
+    # Run the bridge until stopped
     connection = open_state()
-
-    # Run the bot until stopped
-    bridge = Bridge(connection=connection, start_worker=start_worker_process,
-                    start_manager=start_manager_process,
-                    board_owner=load_settings().board_owner,
-                    start_overseer=start_overseer_process)
-    bridge.run(token=token)
+    run_chat(connection, wakers, source=source)
     connection.close()
-
-    # Done
-    return
 
 # Run main when executed directly
 if __name__ == "__main__":
