@@ -145,27 +145,26 @@ class DispatcherSettings:
     """
     When the dispatcher works and how long runs may take.
 
-    Attributes
-    ----------
-    timezone : str
+    --- Attributes ---
+    timezone
         IANA time zone for working hours, such as "America/New_York".
-    start_hour : int
+    start_hour
         First hour (0-23) in which runs may start.
-    end_hour : int
+    end_hour
         Hour (1-24) at which runs stop starting.
-    run_time_limit_minutes : int
+    run_time_limit_minutes
         Safety net for a stuck run: it is stopped after this long, its work is kept, and the
         next run resumes it. Agents are never told to stop early.
-    stall_hours : int
+    stall_hours
         An In Progress card with no run for this long is reported as stalled.
-    max_concurrent_runs : int
+    max_concurrent_runs
         Most workers running at once across all projects (managers don't count).
-    max_concurrent_checks : int
+    max_concurrent_checks
         Most build-and-test checks running at once across all projects (checks.py).
-    due_window_hours : int
+    due_window_hours
         A card due within this many hours goes ahead of routine work for run slots, and is
         reported if it isn't In Progress.
-    self_update : bool
+    self_update
         Whether each cycle first brings this machine's copy of the platform up to date with its
         origin's main branch (self_update.py). Off by default: turn it on only for a copy whose
         origin you control.
@@ -188,19 +187,18 @@ class ProjectEntry:
     """
     One managed project as listed in the registry.
 
-    Attributes
-    ----------
-    project : Project
+    --- Attributes ---
+    project
         Name, folder and board number.
-    active : bool
+    active
         Only active projects are dispatched.
-    daily_cap : int
+    daily_cap
         Maximum runs per worker per day (in the dispatcher's time zone).
-    manager : Member
+    manager
         The project's manager.
-    workers : List[Member]
+    workers
         The project's own workers; the first takes cards nobody is assigned to.
-    shared : List[Member]
+    shared
         The platform's shared workers, on every project's team too.
     """
 
@@ -218,27 +216,26 @@ class Registry:
     """
     Everything in platform.toml and projects.toml.
 
-    Attributes
-    ----------
-    dispatcher : DispatcherSettings
+    --- Attributes ---
+    dispatcher
         Schedule and limits.
-    entries : List[ProjectEntry]
+    entries
         Every listed project, active or not.
-    overseer : Member | None
+    overseer
         The platform's overseer, or None if there is none.
-    secretary : Member | None
+    secretary
         The optional secretary: a second top-level agent that runs exactly like the overseer, on
         its own channel, session and model. Hands anything beyond routine admin to the overseer.
-    accounts : Dict[str, Account]
+    accounts
         Every account by name: the built-in ones, the model server's and platform.toml's
         (accounts.py).
-    owner : str
+    owner
         How agents name the owner, the person they work for.
-    model_server : ModelServer | None
+    model_server
         The local model server this machine runs, if any (local_model.py).
-    worker_agent : str
+    worker_agent
         The tool a worker runs when it names none.
-    board_number : int
+    board_number
         The number of the board every project's cards are on.
     """
 
@@ -304,26 +301,20 @@ def parse_member(
     Build a team member from its inline settings, its worker file (if it names one), and the
     defaults, in that order of priority. Reads the files it names.
 
-    Parameters
-    ----------
-    item : Dict[str, Any]
+    --- Arguments ---
+    item
         The member's inline settings. Untyped because it is a config file.
-    defaults : Dict[str, str]
+    defaults
         Name and agent to use when neither the item nor its file sets them.
-    base : Path
+    base
         Folder that relative paths in the item are taken from (the registry's).
-    accounts : Dict[str, Account] | None
+    accounts
         Every account by name; None means only the built-in ones.
-    project_account : str | None
+    project_account
         The account the member's project names, if any.
-
-    Returns
-    -------
-    Member
+    --- Returns ---
         The team member.
-
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If a key is unknown, or the member is invalid.
     """
@@ -407,20 +398,14 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
     Turn the decoded config (platform.toml's keys plus projects.toml's `projects`, as
     merge_config makes it) into a Registry, validating it.
 
-    Parameters
-    ----------
-    document : Dict[str, Any]
+    --- Arguments ---
+    document
         Decoded TOML. Untyped because it is a config file.
-    base : Path
+    base
         Folder that relative paths (worker files, instructions) are taken from.
-
-    Returns
-    -------
-    Registry
+    --- Returns ---
         The validated registry.
-
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If a section or value is missing or invalid, or two projects (or two members of one
         team) share a name.
@@ -546,8 +531,7 @@ def merge_config(platform: Dict[str, Any], projects: Dict[str, Any]) -> Dict[str
     Return platform.toml's keys plus projects.toml's `projects`, checking each file holds only
     its own keys.
 
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If a key is in the wrong file or unknown.
     """
@@ -565,16 +549,12 @@ def load_registry(platform_path: Path = PLATFORM_PATH,
     """
     Read and validate platform.toml and projects.toml.
 
-    Parameters
-    ----------
-    platform_path : Path
+    --- Arguments ---
+    platform_path
         platform.toml's location. Defaults to the config folder's.
-    projects_path : Path
+    projects_path
         projects.toml's location. Defaults to the config folder's.
-
-    Returns
-    -------
-    Registry
+    --- Returns ---
         The validated registry.
     """
 
@@ -598,20 +578,14 @@ def find_entry(registry: Registry, name: str) -> ProjectEntry:
     """
     Return the registry entry for a project.
 
-    Parameters
-    ----------
-    registry : Registry
+    --- Arguments ---
+    registry
         The registry.
-    name : str
+    name
         Project name.
-
-    Returns
-    -------
-    ProjectEntry
+    --- Returns ---
         The matching entry.
-
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If no project has this name.
     """

@@ -85,18 +85,14 @@ def parse_reset_time(text: str, now: datetime, timezone: str) -> datetime | None
     """
     Return when a usage limit resets, from the agent's error text.
 
-    Parameters
-    ----------
-    text : str
+    --- Arguments ---
+    text
         The error, such as "You've hit your 5-hour limit · resets 11pm (America/New_York)".
-    now : datetime
+    now
         Time zone aware current time.
-    timezone : str
+    timezone
         The time zone to read a time in when the text names none (the dispatcher's).
-
-    Returns
-    -------
-    datetime | None
+    --- Returns ---
         The reset time (UTC), or None if the text gives none that makes sense. A time of day
         is its next occurrence; one that passed within JUST_PASSED means "about now", so the
         wait is JUST_PASSED_WAIT.
@@ -190,9 +186,7 @@ def record_limit(connection: sqlite3.Connection, account: Account, error: str | 
     Store until when the account waits, and alert the owner once if this is a new limit. The run
     that hit the limit was held back, so the limit has work waiting. Writes to the state store.
 
-    Returns
-    -------
-    datetime
+    --- Returns ---
         The reset time.
     """
     key = account.name
@@ -225,9 +219,7 @@ def clear_limit(connection: sqlite3.Connection, account: Account) -> bool:
     End the account's limit, if it had one, because a run on it got through; tell the owner it is
     running again if work waited for it. Writes to the state store.
 
-    Returns
-    -------
-    bool
+    --- Returns ---
         True if a limit was ended.
     """
     limit = clear_usage_limit(connection=connection, agent=account.name)

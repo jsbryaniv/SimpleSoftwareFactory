@@ -339,19 +339,18 @@ class PullRef:
     """
     A pull request that closes a card's issue when merged.
 
-    Attributes
-    ----------
-    number : int
+    --- Attributes ---
+    number
         Pull request number.
-    state : str
+    state
         OPEN, CLOSED or MERGED.
-    url : str
+    url
         Web address of the pull request.
-    repo : str
+    repo
         The repo it is in (owner/name). Empty if unknown (then the card's own).
-    mergeable : str
+    mergeable
         MERGEABLE, CONFLICTING or UNKNOWN (still being worked out by GitHub).
-    head_oid : str
+    head_oid
         The commit at the tip of the pull request's branch. Empty if unknown.
     """
 
@@ -369,21 +368,20 @@ class IssueRef:
     """
     The GitHub issue a card is, with what the dispatcher needs to know about it.
 
-    Attributes
-    ----------
-    node_id : str
+    --- Attributes ---
+    node_id
         GitHub's ID for the issue.
-    number : int
+    number
         Issue number in its repo.
-    repo : str
+    repo
         The repo, as "owner/name".
-    state : str
+    state
         OPEN or CLOSED.
-    open_blockers : List[int]
+    open_blockers
         Numbers of issues blocking this one that are still open.
-    pulls : List[PullRef]
+    pulls
         Pull requests that close this issue when merged, including closed and merged ones.
-    labels : List[str]
+    labels
         The issue's label names.
     """
 
@@ -402,33 +400,32 @@ class Card:
     """
     One card (project item) on a board.
 
-    Attributes
-    ----------
-    item_id : str
+    --- Attributes ---
+    item_id
         GitHub's ID for the card on its board, used to move it.
-    title : str
+    title
         Card title.
-    body : str
+    body
         Card description. Empty if none.
-    status : str | None
+    status
         Value of the Status field, or None if unset.
-    done_when : str | None
+    done_when
         Value of the Done when field, or None if unset.
-    issue : IssueRef | None
+    issue
         The card's issue, or None for a draft card.
-    base_branch : str | None
+    base_branch
         Value of the optional Base branch field, or None to use the repo's default branch.
-    worker : str | None
+    worker
         Value of the Worker field: the team member assigned to the card, or None if nobody.
-    start : str | None
+    start
         Value of the Start field: when it may be worked (see schedule.py), or None for now.
-    repeat : str | None
+    repeat
         Value of the Repeat field, such as "1d", or None if it doesn't repeat.
-    repeat_until : str | None
+    repeat_until
         Value of the Repeat until field, or None.
-    repos : Tuple[str, ...]
+    repos
         Other repos the card changes (owner/name), from the Repos field; empty if none.
-    due : str | None
+    due
         Value of the Due field: the card's deadline (ISO 8601), or None.
     """
 
@@ -453,25 +450,24 @@ class BoardSchema:
     """
     A board's identity and the IDs of the fields this module uses.
 
-    Attributes
-    ----------
-    project_id : str
+    --- Attributes ---
+    project_id
         GitHub's ID for the board itself.
-    title : str
+    title
         Board title.
-    status_field_id : str
+    status_field_id
         ID of the Status field.
-    status_option_ids : Dict[str, str]
+    status_option_ids
         Status name to option ID, for every name in STATUSES.
-    done_when_field_id : str
+    done_when_field_id
         ID of the Done when field.
-    worker_field_id : str
+    worker_field_id
         ID of the Worker field, or "" if the board has none yet.
-    worker_options : List[Dict[str, str]]
+    worker_options
         The Worker field's options as GitHub has them (id, name, color, description).
-    text_field_ids : Dict[str, str]
+    text_field_ids
         Every field without options (text fields such as Start), by name.
-    readme : str
+    readme
         The board's README.
     """
 
@@ -493,11 +489,10 @@ class Board:
     """
     Snapshot of one board.
 
-    Attributes
-    ----------
-    schema : BoardSchema
+    --- Attributes ---
+    schema
         Field and option IDs.
-    cards : List[Card]
+    cards
         Every non-archived card, in the board's manual order.
     """
 
@@ -527,18 +522,12 @@ def parse_board_schema(project_node: Dict[str, Any]) -> BoardSchema:
     """
     Read the board's ID and the field IDs this module needs.
 
-    Parameters
-    ----------
-    project_node : Dict[str, Any]
+    --- Arguments ---
+    project_node
         The raw "projectV2" object from QUERY_BOARD_PAGE. Untyped because it is raw API output.
-
-    Returns
-    -------
-    BoardSchema
+    --- Returns ---
         The board's identity and field IDs.
-
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If a required field or Status option is missing from the board.
     """
@@ -588,18 +577,12 @@ def parse_card(item_node: Dict[str, Any]) -> Card:
     """
     Read one card's title, description and field values.
 
-    Parameters
-    ----------
-    item_node : Dict[str, Any]
+    --- Arguments ---
+    item_node
         One raw item from QUERY_BOARD_PAGE. Untyped because it is raw API output.
-
-    Returns
-    -------
-    Card
+    --- Returns ---
         The parsed card.
-
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If the card's content cannot be read (for example an issue in a repo the token can't see).
     """
@@ -674,15 +657,11 @@ def parse_board(project_pages: List[Dict[str, Any]]) -> Board:
     """
     Combine raw board pages into one Board snapshot.
 
-    Parameters
-    ----------
-    project_pages : List[Dict[str, Any]]
+    --- Arguments ---
+    project_pages
         Raw "projectV2" objects, one per page, in page order.
         Untyped because they are raw API output.
-
-    Returns
-    -------
-    Board
+    --- Returns ---
         The schema plus every non-archived card in board order.
     """
 
@@ -781,18 +760,14 @@ def select_next_card(
     Return the top To Do card whose blockers are all closed and whose Start has come, in board
     order.
 
-    Parameters
-    ----------
-    board : Board
+    --- Arguments ---
+    board
         Board snapshot.
-    now : datetime | None
+    now
         Time zone aware current time; None ignores start times.
-    timezone : str
+    timezone
         The time zone a start without an offset is read in.
-
-    Returns
-    -------
-    Card | None
+    --- Returns ---
         The next card to work, or None if no To Do card is free to start.
     """
 
@@ -822,20 +797,14 @@ def find_card(board: Board, item_id: str) -> Card:
     """
     Return the card with this item ID.
 
-    Parameters
-    ----------
-    board : Board
+    --- Arguments ---
+    board
         Board snapshot.
-    item_id : str
+    item_id
         GitHub's ID for the card.
-
-    Returns
-    -------
-    Card
+    --- Returns ---
         The matching card.
-
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If no non-archived card has this ID.
     """
@@ -854,14 +823,10 @@ def format_card(card: Card) -> str:
     """
     Render a card as a few readable lines.
 
-    Parameters
-    ----------
-    card : Card
+    --- Arguments ---
+    card
         Card to render.
-
-    Returns
-    -------
-    str
+    --- Returns ---
         Text with title, ID and fields. The body is left out because cards have long bodies.
     """
 
@@ -902,20 +867,14 @@ def fetch_board_pages(settings: Settings, board_number: int) -> List[Dict[str, A
     """
     Download a board, following pagination until every item is read.
 
-    Parameters
-    ----------
-    settings : Settings
+    --- Arguments ---
+    settings
         Token and board owner.
-    board_number : int
+    board_number
         Board number, as shown in the board URL.
-
-    Returns
-    -------
-    List[Dict[str, Any]]
+    --- Returns ---
         Raw "projectV2" objects, one per page. Untyped because they are raw API output.
-
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If the owner has no board with this number.
     GitHubApiError
@@ -973,19 +932,15 @@ def load_board(settings: Settings, board_number: int, repo: str | None = None) -
     """
     Download a board from GitHub and parse it.
 
-    Parameters
-    ----------
-    settings : Settings
+    --- Arguments ---
+    settings
         Token and board owner.
-    board_number : int
+    board_number
         Board number, as shown in the board URL.
-    repo : str | None
+    repo
         A project's repo, as "owner/name", to keep only that project's cards. Every project
         shares one board, so the dispatcher and managers always pass it.
-
-    Returns
-    -------
-    Board
+    --- Returns ---
         Board snapshot.
     """
 
@@ -1006,19 +961,16 @@ def move_card(settings: Settings, board: Board, card: Card, status: str) -> None
     """
     Set a card's Status on its board. This writes to GitHub.
 
-    Parameters
-    ----------
-    settings : Settings
+    --- Arguments ---
+    settings
         Token used to authenticate.
-    board : Board
+    board
         Board snapshot holding the field and option IDs.
-    card : Card
+    card
         Card to move.
-    status : str
+    status
         One of STATUSES.
-
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If status is not one of STATUSES.
     GitHubApiError
@@ -1050,16 +1002,12 @@ def get_repository_id(settings: Settings, repo: str) -> str:
     """
     Return GitHub's ID for a repository.
 
-    Parameters
-    ----------
-    settings : Settings
+    --- Arguments ---
+    settings
         Token used to authenticate.
-    repo : str
+    repo
         The repo, as "owner/name".
-
-    Returns
-    -------
-    str
+    --- Returns ---
         The repository's node ID.
     """
 
@@ -1091,24 +1039,20 @@ def add_issue_card(
     Create an issue in the project's repo, add it to the board, and set its status.
     This writes to GitHub.
 
-    Parameters
-    ----------
-    settings : Settings
+    --- Arguments ---
+    settings
         Token used to authenticate.
-    board : Board
+    board
         Board snapshot holding the field and option IDs.
-    repo : str
+    repo
         The project's repo, as "owner/name".
-    title : str
+    title
         Card title.
-    body : str
+    body
         Card description (markdown).
-    status : str
+    status
         One of STATUSES.
-
-    Returns
-    -------
-    str
+    --- Returns ---
         The new card's item ID.
     """
 
@@ -1146,13 +1090,12 @@ def convert_draft_to_issue(settings: Settings, card: Card, repo: str) -> None:
     Make a draft card an issue in the project's repo. The card keeps its place, status and
     fields. This writes to GitHub.
 
-    Parameters
-    ----------
-    settings : Settings
+    --- Arguments ---
+    settings
         Token used to authenticate.
-    card : Card
+    card
         A draft card.
-    repo : str
+    repo
         The project's repo, as "owner/name".
     """
 
@@ -1265,8 +1208,7 @@ def wait_for_card(settings: Settings, board_number: int, item_id: str,
     Return the board (only the repo's cards, since every repo numbers its issues from 1) and a
     just-added card once GitHub shows it as an issue (it takes a moment).
 
-    Raises
-    ------
+    --- Raises ---
     RuntimeError
         If GitHub still doesn't show it after a few tries.
     """
@@ -1289,18 +1231,14 @@ def build_board_readme(projects: List[Dict[str, str]], overseer: str | None,
     Return the board's README: a table of every project (status, team, charter, repo, Discord
     channel) and how the board works.
 
-    Parameters
-    ----------
-    projects : List[Dict[str, str]]
+    --- Arguments ---
+    projects
         One row per project: name, status, team, repo ("owner/name", or "" if none), channel.
-    overseer : str | None
+    overseer
         The overseer's name, or None.
-    secretary : str | None
+    secretary
         The secretary's name, or None.
-
-    Returns
-    -------
-    str
+    --- Returns ---
         Markdown.
     """
     lines = [
@@ -1357,9 +1295,7 @@ def ensure_text_fields(settings: Settings, board: Board, names: Tuple[str, ...])
     """
     Create any of these text fields the board lacks. Writes to GitHub only when one is missing.
 
-    Returns
-    -------
-    bool
+    --- Returns ---
         True if a field was created (reload the board to see it).
     """
     missing = [name for name in names if name not in board.schema.text_field_ids]
@@ -1374,8 +1310,7 @@ def set_text_field(settings: Settings, board: Board, card: Card, name: str, text
     """
     Set a card's text field, or clear it when text is empty. This writes to GitHub.
 
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If the board has no text field with this name (ensure_text_fields adds them).
     """
@@ -1399,18 +1334,14 @@ def sync_worker_options(settings: Settings, board: Board, roles: Dict[str, str])
     option, keeping existing options (and the cards set to them). Writes to GitHub only when
     something is missing.
 
-    Parameters
-    ----------
-    settings : Settings
+    --- Arguments ---
+    settings
         Token used to authenticate.
-    board : Board
+    board
         Board snapshot.
-    roles : Dict[str, str]
+    roles
         Every team member's name to its role ("manager" or "worker"), across all projects.
-
-    Returns
-    -------
-    bool
+    --- Returns ---
         True if the field or its options changed (reload the board to see them).
     """
 
@@ -1446,16 +1377,12 @@ def sync_status_options(settings: Settings, board: Board) -> bool:
     Add each status in STATUSES that the board's Status field lacks, keeping the existing options
     (with their IDs, so the cards set to them stay). Writes to GitHub only when one is missing.
 
-    Parameters
-    ----------
-    settings : Settings
+    --- Arguments ---
+    settings
         Token used to authenticate.
-    board : Board
+    board
         Board snapshot.
-
-    Returns
-    -------
-    bool
+    --- Returns ---
         True if options were added (reload the board to see them).
     """
 
@@ -1483,8 +1410,7 @@ def set_card_worker(settings: Settings, board: Board, card: Card, name: str) -> 
     """
     Set a card's Worker field. This writes to GitHub.
 
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If the board has no Worker option with this name (sync_worker_options adds them).
     """

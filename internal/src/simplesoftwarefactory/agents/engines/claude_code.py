@@ -114,14 +114,10 @@ def build_unattended_settings(folder: Path) -> Dict[str, Any]:
     tools by deny rules ("//" starts an absolute path in a rule). That covers the platform's
     .env and the project's own .env.
 
-    Parameters
-    ----------
-    folder : Path
+    --- Arguments ---
+    folder
         The project folder the run works in.
-
-    Returns
-    -------
-    Dict[str, Any]
+    --- Returns ---
         Settings JSON, passed with --settings. Untyped because it is Claude Code's schema.
     """
 
@@ -171,25 +167,21 @@ def build_command(
     """
     Return the Claude Code command line for one unattended run. The task goes on stdin.
 
-    Parameters
-    ----------
-    session_ref : str | None
+    --- Arguments ---
+    session_ref
         Session ID to resume, or None to start a new session.
-    folder : Path
+    folder
         The project folder the run works in.
-    unrestricted : bool
+    unrestricted
         False for a worker: sandboxed, with only the allowed tools. True for a manager: the
         permissions of a regular Claude Code session, with no sandbox, in auto mode so that
         Claude Code's own safety check still screens each action.
-    new_session_ref : str | None
+    new_session_ref
         The ID to give a new session (when session_ref is None), so it is known up front.
-    model : str | None
+    model
         The model to run on, also when resuming (the session continues on it), or None for
         Claude Code's default.
-
-    Returns
-    -------
-    List[str]
+    --- Returns ---
         The command and its arguments.
     """
 
@@ -230,23 +222,19 @@ def build_environment(
     the run GitHub credentials (a manager acts on GitHub as the bot), an early compaction
     threshold (a worker), and an API key (a member on an api account).
 
-    Parameters
-    ----------
-    environment : Dict[str, str]
+    --- Arguments ---
+    environment
         The current environment, such as dict(os.environ).
-    github_token : str | None
+    github_token
         If given, set as GH_TOKEN and GITHUB_TOKEN, which `gh` (and git through gh's credential
         helper) use instead of any stored login.
-    compact_at : float | None
+    compact_at
         If given, the fraction of the context window at which the session is compacted, set as
         COMPACT_VARIABLE in whole percent (at least 1). If not, any inherited value is removed,
         so only the launcher decides.
-    api_key : str | None
+    api_key
         If given, set as ANTHROPIC_API_KEY, so the run is billed to that API account.
-
-    Returns
-    -------
-    Dict[str, str]
+    --- Returns ---
         The environment for the run.
     """
 
@@ -283,22 +271,18 @@ def parse_cli_result(
     """
     Interpret one finished Claude Code process.
 
-    Parameters
-    ----------
-    returncode : int
+    --- Arguments ---
+    returncode
         Process exit code.
-    stdout : str
+    stdout
         Standard output: one JSON result object when the run got that far.
-    stderr : str
+    stderr
         Standard error.
-    session_requested : str | None
+    session_requested
         The session ID the run tried to resume, if any.
-    model_requested : str | None
+    model_requested
         The model the run asked for (--model): a full ID or an alias such as "haiku".
-
-    Returns
-    -------
-    AgentRunResult
+    --- Returns ---
         The agent-neutral result. error is None only for a clean, non-error result.
     """
 
@@ -431,31 +415,27 @@ def _run_agent(
     Run Claude Code unattended in a project folder. Starts a process that may edit the folder.
     Workers run sandboxed (the defaults); managers run unrestricted with the bot's token.
 
-    Parameters
-    ----------
-    folder : Path
+    --- Arguments ---
+    folder
         Project folder; the run starts there and may only write there.
-    prompt : str
+    prompt
         The task message.
-    session_ref : str | None
+    session_ref
         Session ID to resume, or None for a new session.
-    timeout_seconds : float
+    timeout_seconds
         The run is stopped after this long and reported as timed out, its session resumable.
-    unrestricted : bool
+    unrestricted
         Run with a regular session's permissions instead of the sandbox (managers).
-    github_token : str | None
+    github_token
         GitHub token to give the run (managers: the bot's).
-    compact_at : float | None
+    compact_at
         Fraction of the context window at which the session is compacted (workers), or None for
         Claude Code's own default (managers).
-    model : str | None
+    model
         The model to run on, or None for Claude Code's default.
-    account : Account | None
+    account
         The account to bill; None (or a subscription) means the Claude login.
-
-    Returns
-    -------
-    AgentRunResult
+    --- Returns ---
         The agent-neutral result.
     """
 

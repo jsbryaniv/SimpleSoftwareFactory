@@ -49,16 +49,12 @@ def parse_time(text: str | None, timezone: str) -> datetime | None:
     """
     Return the time a field holds, time zone aware, or None if it is empty or can't be read.
 
-    Parameters
-    ----------
-    text : str | None
+    --- Arguments ---
+    text
         ISO 8601 with an offset (or Z), or a date alone.
-    timezone : str
+    timezone
         IANA time zone a date alone, or a time without an offset, is read in.
-
-    Returns
-    -------
-    datetime | None
+    --- Returns ---
         The time, or None.
     """
     if text is None or text.strip() == "":
@@ -112,22 +108,18 @@ def get_next_start(
     (or after now, if it has none), skipping times already past. None if the card doesn't
     repeat, or the next start would be after its Repeat until.
 
-    Parameters
-    ----------
-    start_text : str | None
+    --- Arguments ---
+    start_text
         This card's Start.
-    repeat_text : str | None
+    repeat_text
         This card's Repeat.
-    until_text : str | None
+    until_text
         This card's Repeat until.
-    now : datetime
+    now
         Time zone aware current time.
-    timezone : str
+    timezone
         The dispatcher's time zone.
-
-    Returns
-    -------
-    datetime | None
+    --- Returns ---
         The next copy's start, or None for no next copy.
     """
 

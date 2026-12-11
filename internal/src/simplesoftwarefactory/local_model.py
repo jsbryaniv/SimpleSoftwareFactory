@@ -67,23 +67,22 @@ class ModelServer:
     """
     A local model server, from platform.toml's [model_server] section.
 
-    Attributes
-    ----------
-    name : str
+    --- Attributes ---
+    name
         Its account's name (accounts.py), and how it is named in pings.
-    description : str
+    description
         What it runs, for its service's description.
-    image : str
+    image
         The server's Docker image.
-    model_dir : Path
+    model_dir
         The folder holding the model files, mounted read-only at /models.
-    model_file : str
+    model_file
         The model file to load, in model_dir (the first split, for a split model).
-    context : int
+    context
         The longest request it serves, in tokens.
-    arguments : str
+    arguments
         More server arguments, such as GPU layers and flash attention.
-    port : int
+    port
         Its port on this machine.
     """
 
@@ -121,8 +120,7 @@ def parse_model_server(section: Dict[str, Any]) -> ModelServer:
     """
     Return the model server a [model_server] section describes.
 
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If a key is unknown or a required one is missing.
     """

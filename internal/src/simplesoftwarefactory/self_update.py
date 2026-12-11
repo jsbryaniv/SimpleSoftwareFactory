@@ -85,13 +85,12 @@ class UpdateResult:
     """
     The result of bringing the platform up to date.
 
-    Attributes
-    ----------
-    old : str
+    --- Attributes ---
+    old
         The commit running before.
-    new : str
+    new
         The commit running after (the same as old if nothing changed or the update failed).
-    error : str | None
+    error
         Why the new commit was not deployed, or None.
     """
 
@@ -180,9 +179,7 @@ def update_platform() -> UpdateResult:
     Deploy the latest main if it passes the tests; otherwise keep the running commit.
     Writes to the platform's checkout, its virtual environment and the bridge's service.
 
-    Returns
-    -------
-    UpdateResult
+    --- Returns ---
         What was running, what runs now, and any error.
     """
 

@@ -28,37 +28,36 @@ class AgentRunResult:
     """
     The result of running an agent once, before the outcome file is checked.
 
-    Attributes
-    ----------
-    session_ref : str | None
+    --- Attributes ---
+    session_ref
         The agent's reference for the session it used, for resuming later. None if unknown.
-    error : str | None
+    error
         Why the run failed at the agent level (crash, timeout, refusal, usage limit).
         None if the agent finished normally.
-    session_lost : bool
+    session_lost
         True if the agent could not resume the requested session. The launcher retires it.
-    limited : bool
+    limited
         True if the agent refused the run because its usage limit was reached. Nothing was
         worked, so the card is retried later instead of counting as failed.
-    timed_out : bool
+    timed_out
         True if the run was stopped by the time limit. Its work so far is kept and the session
         (session_ref, chosen before the run started) is resumed next time.
-    context_full : bool
+    context_full
         True if the run died because its session no longer fit the model's context. The
         session is retired, and the card retried once in a fresh session before it is blocked.
-    input_tokens : int | None
+    input_tokens
         Input tokens used, if the agent reports them.
-    output_tokens : int | None
+    output_tokens
         Output tokens used, if the agent reports them.
-    cost_usd : float | None
+    cost_usd
         Cost the agent reports, if any.
-    model : str | None
+    model
         The model the run used, as the agent reports it (recorded in the run log), if known.
-    fresh_input_tokens : int | None
+    fresh_input_tokens
         Input tokens that were neither cache reads nor cache writes, if the agent says so.
-    cache_write_tokens : int | None
+    cache_write_tokens
         Input tokens written to the prompt cache, if the agent says so.
-    cache_read_tokens : int | None
+    cache_read_tokens
         Input tokens read from the prompt cache, if the agent says so.
     """
 

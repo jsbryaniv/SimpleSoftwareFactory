@@ -326,26 +326,22 @@ def build_command(
     """
     Build the `docker run` command for one unattended run. The task comes on stdin.
 
-    Parameters
-    ----------
-    folder : Path
+    --- Arguments ---
+    folder
         Absolute path of the project folder, mounted at /work.
-    home : Path
+    home
         The project's Qwen Code home, mounted at /home/worker.
-    session_ref : str | None
+    session_ref
         Session ID to resume, or None for a new session.
-    timeout_seconds : float
+    timeout_seconds
         Qwen Code's own wall-clock limit for the run.
-    new_session_ref : str | None
+    new_session_ref
         The ID to give a new session (when session_ref is None), so it is known up front.
-    environment : Dict[str, str]
+    environment
         The current environment; the bot's git identity is passed on from it.
-    key : str
+    key
         The model server's key (a local server ignores it).
-
-    Returns
-    -------
-    List[str]
+    --- Returns ---
         Command arguments.
     """
 
@@ -424,22 +420,18 @@ def parse_cli_result(
     """
     Interpret one finished Qwen Code container.
 
-    Parameters
-    ----------
-    returncode : int
+    --- Arguments ---
+    returncode
         Process exit code (WALL_TIME_EXIT_CODE means Qwen Code's own time limit ran out).
-    stdout : str
+    stdout
         Standard output: one JSON event per line, ending in a result when the run got that far.
-    stderr : str
+    stderr
         Standard error.
-    session_requested : str | None
+    session_requested
         The session ID the run tried to resume, if any.
-    session_used : str | None
+    session_used
         The session the run used (resumed or newly named), reported when the output has none.
-
-    Returns
-    -------
-    AgentRunResult
+    --- Returns ---
         The agent-neutral result. error is None only for a clean, non-error result.
     """
 
@@ -564,31 +556,27 @@ def _run_agent(
     (building the worker image on first use), a manager (unrestricted) on the host. Writes the
     member's Qwen Code home, and changes files in the folder (whatever the agent does).
 
-    Parameters
-    ----------
-    folder : Path
+    --- Arguments ---
+    folder
         Absolute path of the project folder.
-    prompt : str
+    prompt
         The task message.
-    session_ref : str | None
+    session_ref
         Session ID to resume, or None for a new session.
-    timeout : float
+    timeout
         Hard time limit for the run, in seconds.
-    compact_at : float | None
+    compact_at
         Fraction of the context window at which Qwen Code compacts the session, or None for
         Qwen Code's own default.
-    account : Account
+    account
         Where the model comes from (accounts.py).
-    model : str | None
+    model
         The model to ask for, or None for the account's own.
-    unrestricted : bool
+    unrestricted
         True for a manager: run on the host, with the bot's GitHub token.
-    github_token : str | None
+    github_token
         The bot's GitHub token, for an unrestricted run.
-
-    Returns
-    -------
-    AgentRunResult
+    --- Returns ---
         The agent-neutral result.
     """
 

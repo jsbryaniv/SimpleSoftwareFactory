@@ -131,9 +131,7 @@ like `main` on a real trial project. The first half is true; the trial is milest
 - [x] Every script is a module in `commands/`, run as `python -m simplesoftwarefactory.commands.<name>`;
       `scripts/` holds one-line wrappers.
 - [x] Every file passes the guide's lint rules: the list of exempt files in `internal/pyproject.toml` is gone.
-- [ ] The older files' docstrings moved to the guide's `--- Arguments ---` form (accounts, registry, projects,
-      health, self_update, config_sync, local_model, usage_limits, schedule, outcome, the GitHub API files, the
-      Claude Code and Qwen Code engines, the Docker checks). They still use the numpy form; no lint rule covers it.
+- [x] Every docstring in the guide's `--- Arguments ---` form.
 - [ ] `Settings.github_token`, `board_owner` and `github_host` removed (the GitHub engines still read
       them).
 

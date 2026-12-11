@@ -84,18 +84,12 @@ def extract_graphql_data(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     Return the "data" part of a GraphQL response, or raise if GitHub reported errors.
 
-    Parameters
-    ----------
-    payload : Dict[str, Any]
+    --- Arguments ---
+    payload
         Decoded JSON body of a GraphQL response. Untyped because it is raw API output.
-
-    Returns
-    -------
-    Dict[str, Any]
+    --- Returns ---
         The response's "data" object.
-
-    Raises
-    ------
+    --- Raises ---
     GitHubApiError
         If the response contains an "errors" field or has no data.
     """
@@ -129,22 +123,16 @@ def run_graphql(query: str, variables: Dict[str, Any], token: str, *, host: str 
     """
     Send a GraphQL query or mutation to GitHub and return its data.
 
-    Parameters
-    ----------
-    query : str
+    --- Arguments ---
+    query
         GraphQL query or mutation text.
-    variables : Dict[str, Any]
+    variables
         Values for the query's variables. Untyped because GraphQL variables vary per query.
-    token : str
+    token
         GitHub token used to authenticate.
-
-    Returns
-    -------
-    Dict[str, Any]
+    --- Returns ---
         The response's "data" object.
-
-    Raises
-    ------
+    --- Raises ---
     GitHubApiError
         If the HTTP request fails or GitHub reports errors.
     """
@@ -180,24 +168,18 @@ def run_rest(
     """
     Send a REST request to GitHub and return its decoded JSON.
 
-    Parameters
-    ----------
-    method : str
+    --- Arguments ---
+    method
         HTTP method, such as "GET" or "POST".
-    path : str
+    path
         Path after the API root, such as "/repos/owner/name/pulls".
-    token : str
+    token
         GitHub token used to authenticate.
-    body : Dict[str, Any] | None
+    body
         JSON body to send, if any. Untyped because request bodies vary per endpoint.
-
-    Returns
-    -------
-    Any
+    --- Returns ---
         The decoded JSON response, or None for an empty one. Untyped because it is raw API output.
-
-    Raises
-    ------
+    --- Raises ---
     GitHubApiError
         If GitHub answers with an HTTP error.
     """

@@ -100,23 +100,20 @@ class Project:
     """
     One managed project.
 
-    Parameters
-    ----------
-    name : str
+    --- Arguments ---
+    name
         Project name.
-    folder : Path
+    folder
         Absolute path to the project's folder (the owner's checkout; workers use their own copies).
-    board_number : int
+    board_number
         Number of the GitHub board the project's cards are on.
-    owner : str
+    owner
         How agents name the person who owns the platform (platform.toml's `owner`).
-    repo : str | None
+    repo
         The project's repo on the forge, as "owner/name". None reads it from the folder's origin.
-    branch : str | None
+    branch
         The branch cards start from and merge into. None uses the repo's default branch.
-
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If the folder is not absolute.
     """
@@ -141,41 +138,38 @@ class Member:
     """
     One team member.
 
-    Parameters
-    ----------
-    name : str
+    --- Arguments ---
+    name
         Display name, unique within the team, used in Discord, prompts and the board's Worker
         field.
-    agent : str
+    agent
         The agent tool it runs on. One of AGENTS.
-    scope : str
+    scope
         What it is for, in a sentence, so the manager knows which cards to give it.
         Empty if not set.
-    instructions : str
+    instructions
         Its own skills and rules, added to its task message. Empty if not set.
-    session : str
+    session
         A worker's session mode, one of SESSIONS: "long" (one session across cards) or
         "per_card" (a fresh session for each new card). Managers ignore it.
-    compact_at : float | None
+    compact_at
         Fraction of the context window (above 0, at most 1) at which a worker's session is
         compacted. None means the agent's DEFAULT_COMPACT_AT, or for managers and the overseer
         DEFAULT_ROLE_COMPACT_AT (set by the registry).
-    model : str | None
+    model
         The model the agent runs on, passed on every run, resumed ones included. For Claude
         Code, one of MODEL_ALIASES or a full claude- ID; the registry fills in the role's
         default (DEFAULT_CLAUDE_MODELS). For Qwen Code, the model on its account: left out, the
         local server's own model, or Qwen Plus's default. None means the agent's own default.
-    is_sandboxed : bool | None
+    is_sandboxed
         Whether its runs are contained. None means its role's usual way: workers are always contained,
         and a manager has the machine's access unless this is True, in which case it reaches the
         platform's commands through the command exchange (roles/command_exchange.py).
-    account : Account | None
+    account
         How its runs are paid for and where its model comes from (accounts.py). None means its
         tool's default (the registry always sets one; a member built without it, as in tests,
         gets accounts.get_fallback_account).
-
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If the name is empty, or the agent, session mode or compact_at is invalid.
     """

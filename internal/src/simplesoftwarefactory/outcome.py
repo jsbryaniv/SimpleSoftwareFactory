@@ -94,11 +94,10 @@ class FollowUp:
     """
     Out-of-scope work worth doing later.
 
-    Attributes
-    ----------
-    title : str
+    --- Attributes ---
+    title
         Short title for the Backlog card.
-    why : str
+    why
         Why it is worth doing, and why not now.
     """
 
@@ -112,23 +111,22 @@ class Outcome:
     """
     How one run ended, as reported by the agent.
 
-    Attributes
-    ----------
-    outcome : str
+    --- Attributes ---
+    outcome
         One of OUTCOMES.
-    summary : str
+    summary
         One line on what the run did, or why it is blocked.
-    question : str | None
+    question
         The question for the owner. Required when outcome is needs_owner.
-    follow_ups : List[FollowUp]
+    follow_ups
         Out-of-scope work worth doing later.
-    review : bool
+    review
         True if the agent asks the owner to review this work even though the card is merged
         automatically.
-    headline : str
+    headline
         One sentence for the owner's pings, at most HEADLINE_CHARS. Made from the summary's first
         sentence when the agent gives none.
-    warnings : List[str]
+    warnings
         What was fixed up or dropped in the optional fields, for the logs and the pull request.
     """
 
@@ -189,14 +187,10 @@ def coerce_follow_ups(raw: object) -> tuple[List[FollowUp], List[str]]:
     """
     Return the follow-ups that can be salvaged, and a warning for each one fixed up or dropped.
 
-    Parameters
-    ----------
-    raw : Any
+    --- Arguments ---
+    raw
         The payload's "follow_ups": normally a list of {"title", "why"} objects.
-
-    Returns
-    -------
-    tuple[List[FollowUp], List[str]]
+    --- Returns ---
         The follow-ups, and the warnings.
     """
 
@@ -250,18 +244,12 @@ def parse_outcome(payload: Dict[str, Any]) -> Outcome:
     Turn a decoded outcome file into an Outcome: strict for the required fields, lenient for
     the optional ones (fixes are listed in Outcome.warnings).
 
-    Parameters
-    ----------
-    payload : Dict[str, Any]
+    --- Arguments ---
+    payload
         The decoded JSON. Untyped because it comes from the agent.
-
-    Returns
-    -------
-    Outcome
+    --- Returns ---
         The validated outcome.
-
-    Raises
-    ------
+    --- Raises ---
     OutcomeError
         If "outcome" is unknown, "summary" is missing or empty, or a needs_owner has no valid
         "question".
@@ -336,18 +324,12 @@ def read_outcome_file(path: Path) -> Outcome:
     """
     Read the outcome file an agent wrote at the end of a run.
 
-    Parameters
-    ----------
-    path : Path
+    --- Arguments ---
+    path
         Location of the outcome file.
-
-    Returns
-    -------
-    Outcome
+    --- Returns ---
         The validated outcome.
-
-    Raises
-    ------
+    --- Raises ---
     OutcomeError
         If the file is missing, is not valid JSON, or breaks the format.
     """

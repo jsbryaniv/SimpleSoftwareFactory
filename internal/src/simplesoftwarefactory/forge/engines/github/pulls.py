@@ -84,13 +84,12 @@ class Feedback:
     """
     One comment, review or line comment on a pull request.
 
-    Attributes
-    ----------
-    ref : str
+    --- Attributes ---
+    ref
         GitHub's ID for it, so it is handed to the agent once.
-    author : str
+    author
         Login of whoever wrote it.
-    text : str
+    text
         What it says, with the file and line for line comments.
     """
 
@@ -106,14 +105,13 @@ class PullStatus:
     """
     A pull request's feedback and review decision, as fetch_pull_status reads them.
 
-    Attributes
-    ----------
-    feedback : List[Feedback]
+    --- Attributes ---
+    feedback
         Comments, reviews and line comments from people other than the bot.
-    decision : str | None
+    decision
         "changes" if a reviewer's latest word is a change request, "approved" if one approved
         and none asked for changes, or None (nothing decides it: no review, or dismissed).
-    changes_ref : str | None
+    changes_ref
         The ID of the change request that decides it, when decision is "changes".
     """
 
@@ -130,17 +128,13 @@ def parse_pull_feedback(pull_node: Dict[str, Any], ignore_login: str) -> List[Fe
     """
     Turn a pull request's comments and reviews into feedback, leaving out the bot's own.
 
-    Parameters
-    ----------
-    pull_node : Dict[str, Any]
+    --- Arguments ---
+    pull_node
         The raw "pullRequest" object from QUERY_PULL_FEEDBACK. Untyped because it is raw API
         output.
-    ignore_login : str
+    ignore_login
         The bot's login; what it wrote is not feedback.
-
-    Returns
-    -------
-    List[Feedback]
+    --- Returns ---
         Conversation comments first, then each review followed by its line comments.
     """
 
@@ -186,17 +180,13 @@ def parse_pull_status(pull_node: Dict[str, Any], ignore_login: str) -> PullStatu
     dismissed approval no longer counts, so a pull request whose approval a new push dismissed has
     no decision.
 
-    Parameters
-    ----------
-    pull_node : Dict[str, Any]
+    --- Arguments ---
+    pull_node
         The raw "pullRequest" object from QUERY_PULL_FEEDBACK. Untyped because it is raw API
         output.
-    ignore_login : str
+    ignore_login
         The bot's login; its reviews don't count.
-
-    Returns
-    -------
-    PullStatus
+    --- Returns ---
         The feedback, the decision ("changes", "approved" or None), and the ID of the change
         request that decides it, if any.
     """
@@ -237,24 +227,20 @@ def open_pull_request(
     """
     Open a pull request from a branch into the default branch. This writes to GitHub.
 
-    Parameters
-    ----------
-    settings : Settings
+    --- Arguments ---
+    settings
         Bot token.
-    repo : str
+    repo
         The repo, as "owner/name".
-    head : str
+    head
         The card's branch.
-    base : str
+    base
         The default branch.
-    title : str
+    title
         Pull request title.
-    body : str
+    body
         Pull request description, including "Closes #N" for the card's issue.
-
-    Returns
-    -------
-    PullRef
+    --- Returns ---
         The new pull request.
     """
 
@@ -295,20 +281,16 @@ def merge_pull(settings: Settings, repo: str, number: int, head_ref: str | None 
     Merge a pull request, as the bot, the way the owner would with the merge button. Retries briefly
     while GitHub is still checking a new pull request. This writes to GitHub.
 
-    Parameters
-    ----------
-    settings : Settings
+    --- Arguments ---
+    settings
         Bot token.
-    repo : str
+    repo
         The repo, as "owner/name".
-    number : int
+    number
         Pull request number.
-    head_ref : str | None
+    head_ref
         The commit the pull request must still end at, or None to merge whatever is there.
-
-    Returns
-    -------
-    str | None
+    --- Returns ---
         Why it could not be merged (conflicts, required checks not passing, ...), or None.
     """
 
@@ -342,15 +324,14 @@ def comment_on_pull(settings: Settings, repo: str, number: int, body: str) -> No
     """
     Add a comment to a pull request, as the bot. This writes to GitHub.
 
-    Parameters
-    ----------
-    settings : Settings
+    --- Arguments ---
+    settings
         Bot token.
-    repo : str
+    repo
         The repo, as "owner/name".
-    number : int
+    number
         Pull request number.
-    body : str
+    body
         The comment (markdown).
     """
 
@@ -394,20 +375,16 @@ def fetch_pull_feedback(
     """
     Download a pull request's comments and reviews as feedback.
 
-    Parameters
-    ----------
-    settings : Settings
+    --- Arguments ---
+    settings
         Bot token.
-    repo : str
+    repo
         The repo, as "owner/name".
-    number : int
+    number
         Pull request number.
-    ignore_login : str
+    ignore_login
         The bot's login; what it wrote is not feedback.
-
-    Returns
-    -------
-    List[Feedback]
+    --- Returns ---
         Everything people other than the bot wrote on it.
     """
 

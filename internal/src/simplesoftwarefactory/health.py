@@ -108,25 +108,21 @@ def check_local_servers(
     Check each local account's server; record outages, and ping the owner once when one has been
     down DOWN_ALERT_AFTER and once when it is back. Writes to the state store.
 
-    Parameters
-    ----------
-    connection : sqlite3.Connection
+    --- Arguments ---
+    connection
         Open state database.
-    accounts : List[Account]
+    accounts
         The local accounts to check (accounts.list_local_accounts).
-    now : datetime
+    now
         Time zone aware current time.
-    check : Callable[[Account], str | None]
+    check
         Returns why a server is down, or None (probe; replaced in tests).
-    explain : Callable[[], str | None]
+    explain
         Returns why this machine's own server fails (read_service_error; replaced in tests).
-    own_server : str | None
+    own_server
         The name of the model server this machine runs (platform.toml's [model_server]), whose
         service log explains its failures.
-
-    Returns
-    -------
-    List[str]
+    --- Returns ---
         One line per thing that happened, for logs.
     """
     lines = []

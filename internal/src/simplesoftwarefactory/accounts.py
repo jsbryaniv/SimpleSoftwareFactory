@@ -124,29 +124,28 @@ class Account:
     """
     One account.
 
-    Attributes
-    ----------
-    name : str
+    --- Attributes ---
+    name
         Its name, used in the config, the run log and usage limits.
-    billing : str
+    billing
         One of BILLINGS.
-    tool : str | None
+    tool
         The agent tool it is for, one of AGENTS; None for a local server (any tool that speaks
         the OpenAI API).
-    url : str | None
+    url
         For "api" and "local": the OpenAI-style base URL, as agents' containers reach it.
-    host_url : str | None
+    host_url
         The same, as processes on this machine itself reach it (managers, the health check).
         Defaults to url.
-    key : str | None
+    key
         The name of the .env variable holding its secret, if it has one.
-    context : int | None
+    context
         The model's context window in tokens, for "api" and "local" accounts.
-    model : str | None
+    model
         The model it serves (local) or a default model (api, subscription), if any.
-    max_runs : int | None
+    max_runs
         The most runs on it at once, managers and workers in every project; None for no cap.
-    default : bool
+    default
         True if it is its tool's default account of its billing type.
     """
 
@@ -262,21 +261,15 @@ def parse_accounts(tables: Dict[str, Any], server: ModelServer | None = None) ->
     Return every account by name: the built-in ones and the model server's, plus (or replaced
     by) platform.toml's [accounts] tables.
 
-    Parameters
-    ----------
-    tables : Dict[str, Any]
+    --- Arguments ---
+    tables
         The decoded [accounts] section, one table per account. Untyped because it is a config
         file.
-    server : ModelServer | None
+    server
         The local model server this machine runs, if any.
-
-    Returns
-    -------
-    Dict[str, Account]
+    --- Returns ---
         Accounts by name.
-
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If an account is invalid, or two defaults of one kind clash.
     """
@@ -347,28 +340,22 @@ def resolve_account(
     the billing it names; else its project's account, if the tool can use it; else the tool's
     default (Claude Code on its subscription, Qwen Code on the default local server).
 
-    Parameters
-    ----------
-    accounts : Dict[str, Account]
+    --- Arguments ---
+    accounts
         Every account by name (parse_accounts).
-    tool : str
+    tool
         The member's agent tool.
-    member_name : str
+    member_name
         The member's name, for error messages.
-    account_name : str | None
+    account_name
         The account the member names, if any.
-    billing : str | None
+    billing
         The billing the member names, if any.
-    project_account : str | None
+    project_account
         The account its project names, if any.
-
-    Returns
-    -------
-    Account
+    --- Returns ---
         The member's account.
-
-    Raises
-    ------
+    --- Raises ---
     ValueError
         If a named account is unknown or doesn't fit the tool or billing, or no account fits.
     """
