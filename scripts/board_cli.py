@@ -2,7 +2,7 @@
 """
 Runs the platform's `board` command, the same as `python -m simplesoftwarefactory.commands.board`.
 
-The command, its usage and its tests are in internal/src/simplesoftwarefactory/commands/board.py.
+The command, its usage and its tests are in src/simplesoftwarefactory/commands/board.py.
 """
 
 # Annotation imports

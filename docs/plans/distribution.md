@@ -15,8 +15,11 @@ owner's answer before the work starts; the answers given so far are under "Decis
       Phase 4).
 - [ ] Everything else.
 
+The code itself then moved from `internal/src/` to `src/`, the standard layout, since `internal/`
+held nothing else once `pyproject.toml` had left it.
+
 What changes for an existing clone: reinstall once with `pip install -e ".[dev]"` (the old
-`internal[dev]` path is gone), and the checks are now `pytest`, `ruff check internal scripts` and
+`internal[dev]` path is gone), and the checks are now `pytest`, `ruff check src scripts` and
 `pyright` from the root. Config, state and services stay where they are on Linux. On macOS the
 state folder moves from `~/.local/state` to `~/Library/Application Support`.
 

@@ -2,7 +2,7 @@
 """
 Runs the platform's `serve` command, the same as `python -m simplesoftwarefactory.commands.serve`.
 
-The command, its usage and its tests are in internal/src/simplesoftwarefactory/commands/serve.py.
+The command, its usage and its tests are in src/simplesoftwarefactory/commands/serve.py.
 """
 
 # Annotation imports

@@ -2,7 +2,7 @@
 """
 Runs the platform's `usage_report` command, the same as `python -m simplesoftwarefactory.commands.usage_report`.
 
-The command, its usage and its tests are in internal/src/simplesoftwarefactory/commands/usage_report.py.
+The command, its usage and its tests are in src/simplesoftwarefactory/commands/usage_report.py.
 """
 
 # Annotation imports

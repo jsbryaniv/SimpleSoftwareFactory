@@ -2,7 +2,7 @@
 """
 Runs the platform's `run_check` command, the same as `python -m simplesoftwarefactory.commands.run_check`.
 
-The command, its usage and its tests are in internal/src/simplesoftwarefactory/commands/run_check.py.
+The command, its usage and its tests are in src/simplesoftwarefactory/commands/run_check.py.
 """
 
 # Annotation imports

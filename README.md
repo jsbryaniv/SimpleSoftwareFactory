@@ -85,7 +85,7 @@ Mostly, though, you talk to the managers in Discord and review pull requests.
 ## Layout
 
 - `pyproject.toml`: the package's metadata and the settings of its tools
-- `internal/src/simplesoftwarefactory/`: the Python package
+- `src/simplesoftwarefactory/`: the Python package
 - `scripts/`: the commands above, each a one-line wrapper around a module in the package's
   `commands/`. Installing the package also puts one `ssf` command on the path that runs any of
   them (`ssf dispatch status`, `ssf board --project "Garden Planner" list`); `ssf` alone lists them
@@ -96,7 +96,7 @@ Mostly, though, you talk to the managers in Discord and review pull requests.
 
 ```bash
 .venv/bin/python -m pytest     # every module's test_file()
-.venv/bin/ruff check internal scripts
+.venv/bin/ruff check src scripts
 .venv/bin/pyright
 ```
 

@@ -2,7 +2,7 @@
 """
 Runs the platform's `prepare_repo` command, the same as `python -m simplesoftwarefactory.commands.prepare_repo`.
 
-The command, its usage and its tests are in internal/src/simplesoftwarefactory/commands/prepare_repo.py.
+The command, its usage and its tests are in src/simplesoftwarefactory/commands/prepare_repo.py.
 """
 
 # Annotation imports

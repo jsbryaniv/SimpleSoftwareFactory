@@ -1,5 +1,5 @@
 # Installed by the platform (scripts/install_review_labels.py). Do not edit here: edit the
-# platform's copy (internal/src/simplesoftwarefactory/repo_files/review-labels.yml) and reinstall.
+# platform's copy (src/simplesoftwarefactory/repo_files/review-labels.yml) and reinstall.
 #
 # Tags a card's issue as soon as the owner reviews its pull request, so the board shows which
 # cards in Review they have already looked at:

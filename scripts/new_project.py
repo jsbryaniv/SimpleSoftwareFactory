@@ -2,7 +2,7 @@
 """
 Runs the platform's `new_project` command, the same as `python -m simplesoftwarefactory.commands.new_project`.
 
-The command, its usage and its tests are in internal/src/simplesoftwarefactory/commands/new_project.py.
+The command, its usage and its tests are in src/simplesoftwarefactory/commands/new_project.py.
 """
 
 # Annotation imports

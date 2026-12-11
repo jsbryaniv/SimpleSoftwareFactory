@@ -157,7 +157,7 @@ def _test() -> tuple[bool, str | None]:
     if not _has_pytest():
         return False, "pytest cannot be imported, even after installing the dev extras"
     try:
-        tested = _run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "internal"],
+        tested = _run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
                       timeout=TEST_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         return False, f"the tests timed out after {TEST_TIMEOUT_SECONDS} seconds"

@@ -2,7 +2,7 @@
 """
 Runs the platform's `install_services` command, the same as `python -m simplesoftwarefactory.commands.install_services`.
 
-The command, its usage and its tests are in internal/src/simplesoftwarefactory/commands/install_services.py.
+The command, its usage and its tests are in src/simplesoftwarefactory/commands/install_services.py.
 """
 
 # Annotation imports

@@ -2,7 +2,7 @@
 """
 Runs the platform's `grant_access` command, the same as `python -m simplesoftwarefactory.commands.grant_access`.
 
-The command, its usage and its tests are in internal/src/simplesoftwarefactory/commands/grant_access.py.
+The command, its usage and its tests are in src/simplesoftwarefactory/commands/grant_access.py.
 """
 
 # Annotation imports

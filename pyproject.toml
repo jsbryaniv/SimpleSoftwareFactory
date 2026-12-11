@@ -56,7 +56,7 @@ build-backend = "hatchling.build"
 exclude = ["docs/plans"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["internal/src/simplesoftwarefactory"]
+packages = ["src/simplesoftwarefactory"]
 
 
 # ------------------------------------
@@ -66,7 +66,7 @@ packages = ["internal/src/simplesoftwarefactory"]
 [tool.ruff]
 line-length = 120
 cache-dir = ".cache/ruff"
-src = ["internal/src"]
+src = ["src"]
 target-version = "py312"
 
 # Enable exactly the codes the SoupCoder guide's check lines name
@@ -104,7 +104,7 @@ required-imports = ["from __future__ import annotations"]
 # ------------------------------------
 
 [tool.pyright]
-include = ["internal/src", "scripts"]
+include = ["src", "scripts"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 venvPath = "."
@@ -116,7 +116,7 @@ venv = ".venv"
 # ------------------------------------
 
 [tool.pytest.ini_options]
-testpaths = ["internal/src"]
+testpaths = ["src"]
 addopts = ["-p", "no:cacheprovider"]  # No .pytest_cache: the shims don't need it
 python_files = ["*.py"]
 python_functions = ["test_file"]

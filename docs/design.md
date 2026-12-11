@@ -252,7 +252,7 @@ Every member:
 
 ## 7. Components and engines
 
-The package is `internal/src/simplesoftwarefactory/`. Five jobs can each be done by more than one
+The package is `src/simplesoftwarefactory/`. Five jobs can each be done by more than one
 tool. Each has a folder with a `core.py`, which holds the functions the rest of the platform calls,
 and an `engines/` folder with one implementation per tool. `core.py` routes each call to the engine
 the config chose (`[engines]` in `platform.toml`); nothing outside an engine knows which tool is in
@@ -308,8 +308,7 @@ SimpleSoftwareFactory/
 │   └── plans/              # plans for work in progress
 ├── pyproject.toml          # the package's metadata and its tools' settings
 ├── scripts/                # one-line wrappers around the package's commands
-└── internal/               # the Python package
-    └── src/simplesoftwarefactory/
+└── src/simplesoftwarefactory/   # the Python package
 ```
 
 Every managed project gets a `project/` folder with its charter, roadmap and progress notes.

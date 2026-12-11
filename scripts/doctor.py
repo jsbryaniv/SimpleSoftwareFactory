@@ -2,7 +2,7 @@
 """
 Runs the platform's `doctor` command, the same as `python -m simplesoftwarefactory.commands.doctor`.
 
-The command, its usage and its tests are in internal/src/simplesoftwarefactory/commands/doctor.py.
+The command, its usage and its tests are in src/simplesoftwarefactory/commands/doctor.py.
 """
 
 # Annotation imports

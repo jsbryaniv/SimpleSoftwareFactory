@@ -2,7 +2,7 @@
 """
 Runs the platform's `pages` command, the same as `python -m simplesoftwarefactory.commands.pages`.
 
-The command, its usage and its tests are in internal/src/simplesoftwarefactory/commands/pages.py.
+The command, its usage and its tests are in src/simplesoftwarefactory/commands/pages.py.
 """
 
 # Annotation imports

@@ -2,7 +2,7 @@
 """
 Runs the platform's `setup` command, the same as `python -m simplesoftwarefactory.commands.setup`.
 
-The command, its usage and its tests are in internal/src/simplesoftwarefactory/commands/setup.py.
+The command, its usage and its tests are in src/simplesoftwarefactory/commands/setup.py.
 """
 
 # Annotation imports

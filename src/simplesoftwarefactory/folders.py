@@ -69,16 +69,16 @@ def find_clone_root(module_path: Path = Path(__file__)) -> Path | None:
 
     --- Arguments ---
     module_path
-        A file directly inside the package: <root>/internal/src/simplesoftwarefactory/<file>.
+        A file directly inside the package: <root>/src/simplesoftwarefactory/<file>.
     --- Returns ---
         The clone's root folder, or None.
     """
 
-    # The root is four folders up, and is a clone when it has the repo's markers
+    # The root is three folders up, and is a clone when it has the repo's markers
     parents = module_path.resolve().parents
     clone_root = None
-    if len(parents) > 3 and all((parents[3] / marker).exists() for marker in CLONE_MARKERS):
-        clone_root = parents[3]
+    if len(parents) > 2 and all((parents[2] / marker).exists() for marker in CLONE_MARKERS):
+        clone_root = parents[2]
 
     # Return output
     return clone_root
@@ -167,7 +167,7 @@ def test_file() -> None:
     # This file runs from a clone when the tests do; a file elsewhere does not
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder).resolve()
-        package = root / "internal" / "src" / APP_NAME
+        package = root / "src" / APP_NAME
         package.mkdir(parents=True)
         assert find_clone_root(package / "folders.py") is None
         for marker in CLONE_MARKERS:
