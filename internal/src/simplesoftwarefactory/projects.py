@@ -165,6 +165,10 @@ class Member:
         Code, one of MODEL_ALIASES or a full claude- ID; the registry fills in the role's
         default (DEFAULT_CLAUDE_MODELS). For Qwen Code, the model on its account: left out, the
         local server's own model, or Qwen Plus's default. None means the agent's own default.
+    is_sandboxed : bool | None
+        Whether its runs are contained. None means its role's usual way: workers are always contained,
+        and a manager has the machine's access unless this is True, in which case it reaches the
+        platform's commands through the command exchange (roles/command_exchange.py).
     account : Account | None
         How its runs are paid for and where its model comes from (accounts.py). None means its
         tool's default (the registry always sets one; a member built without it, as in tests,
@@ -184,6 +188,7 @@ class Member:
     compact_at   : float | None = None
     model        : str | None = None
     account      : Account | None = None
+    is_sandboxed : bool | None = None
 
     def __post_init__(self) -> None:
 

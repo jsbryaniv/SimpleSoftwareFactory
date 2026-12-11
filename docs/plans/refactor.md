@@ -151,8 +151,10 @@ function there runs much past 100 lines.
 - [x] `projects.toml` lists each project's `repo` and `branch`; the doctor checks them.
 - [x] Adopting an existing repo without any step that needs admin rights.
 - [x] Self-update only where it is asked for (`self_update = true` under `[dispatcher]`).
-- [ ] A board command for agents that holds no secrets.
-- [ ] Optional sandbox for managers.
+- [x] Platform commands for agents that hold no secrets: a sandboxed agent asks through
+      `.cache/platform/run`, and the platform runs the command with its own access and the agent's role
+      (`roles/command_exchange.py`).
+- [x] Optional sandbox for managers: `sandbox = true` on a project's manager.
 
 **Done when** a project runs end to end on Windows with one GitHub login and no Docker. Not yet
 tried on Windows: everything was built and tested on macOS.
@@ -232,6 +234,9 @@ Choices made along the way that are the owner's to overrule.
     `ssf-discord`, and `scripts/discord_bridge.py`. Renaming them touches the live install's data.
 14. **A worker added to a team becomes assignable after the next cycle** (when the board is prepared again).
 15. **The daily and monthly texts say "the owner"** where they used a name.
+16. **Only a manager can turn its sandbox on.** Workers are always sandboxed; the overseer and secretary keep
+    the machine's access, since setting up projects needs it. A sandboxed manager may ask for two commands, the
+    board and the checks, and may not name a file outside its folder in their arguments.
 
 ## Not in this plan
 

@@ -20,6 +20,10 @@ overseer asks or passes something on, or, with no messages waiting, for a card a
    pull request instead.
 
 Manager runs never count toward the daily cap.
+
+A manager with `sandbox = true` in projects.toml runs contained instead: it holds no token and cannot read the config
+folder, and it reaches the board command and the checks through the command exchange (command_exchange.py). Its own
+commits are still pushed for it after the run.
 """
 
 # Annotation imports
@@ -28,6 +32,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import sqlite3
     from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
+    from simplesoftwarefactory.roles.run import MemberRun
     from simplesoftwarefactory.settings import Settings
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry
     from simplesoftwarefactory.git_sync import GitLogin
@@ -70,6 +75,7 @@ from simplesoftwarefactory.projects import ROLE_MANAGER, ROLE_WORKER
 from simplesoftwarefactory.roles.questions import QUESTION_QUOTE_CHARS
 from simplesoftwarefactory.roles.run import finish_member_run, get_identity_environment, hold_limited_run
 from simplesoftwarefactory.roles.run import run_member, tell_limited
+from simplesoftwarefactory.roles.command_exchange import CommandWatcher, get_command_line
 from simplesoftwarefactory.git_sync import ensure_clone, get_default_branch, list_changed_files, prepare_branch
 from simplesoftwarefactory.git_sync import start_branch, sync_branch
 from simplesoftwarefactory.outcome import OutcomeError
@@ -114,6 +120,11 @@ QUESTION_LINE_CHARS = 120
 # The platform's commands a manager runs, as modules of this package
 BOARD_COMMAND = "simplesoftwarefactory.commands.board"
 CHECK_COMMAND = "simplesoftwarefactory.commands.run_check"
+
+# Their names, as a sandboxed manager asks for them, and all it may ask for
+COMMAND_BOARD    = "board"
+COMMAND_CHECK    = "run_check"
+MANAGER_COMMANDS = (COMMAND_BOARD, COMMAND_CHECK)
 
 # The order the digest lists the columns in: what needs attention first
 DIGEST_ORDER = (
@@ -580,6 +591,7 @@ def build_manager_prompt(
         overseer: str = "Overseer",
         card: Card | None = None,
         python: str = "python",
+        is_sandboxed: bool = False,
         due_window_hours: int = 48,
     ) -> str:
     """Return the manager's task message: for its waiting messages and the overseer's questions,
@@ -615,8 +627,10 @@ def build_manager_prompt(
         default_worker=entry.workers[0].name,
         purpose=purpose,
         task=task,
-        cli=f'{python} -m {BOARD_COMMAND} --project "{project_name}"',
-        run_check=f'{python} -m {CHECK_COMMAND} --project "{project_name}"',
+        cli=f'{get_command_line(COMMAND_BOARD, python=python, is_sandboxed=is_sandboxed)} --project "{project_name}"',
+        run_check=(
+            f'{get_command_line(COMMAND_CHECK, python=python, is_sandboxed=is_sandboxed)} --project "{project_name}"'
+        ),
         project_name=project_name,
         channel=get_channel_name(project_name=project_name),
         digest=DIGEST_RELATIVE,
@@ -1031,6 +1045,7 @@ def manage_once(work: ManagerPass) -> str:
     outcome_path = folder / MANAGER_OUTCOME_RELATIVE
     outcome_path.unlink(missing_ok=True)
     questions = [message for message in messages if message.kind == MESSAGE_QUESTION]
+    is_sandboxed = bool(manager.is_sandboxed)
     prompt = build_manager_prompt(
         entry,
         base,
@@ -1039,6 +1054,7 @@ def manage_once(work: ManagerPass) -> str:
         overseer=work.overseer_name or "Overseer",
         card=card,
         python=sys.executable,
+        is_sandboxed=is_sandboxed,
         due_window_hours=dispatcher.due_window_hours,
     )
 
@@ -1053,26 +1069,35 @@ def manage_once(work: ManagerPass) -> str:
             speaker=manager.name,
         )
 
-    # Run the agent in the manager's own session, with the machine's access
+    # Run the agent in the manager's own session: with the machine's access and the platform's token, or contained,
+    # holding no secret and reaching the platform's commands through the exchange
     session_key = manager.agent + MANAGER_SESSION_SUFFIX
-    member_run = run_member(
-        connection,
-        manager,
-        folder,
-        prompt,
-        project_name=project.name,
-        session_key=session_key,
-        session=get_live_session(connection=connection, project=project.name, agent=session_key),
-        card_id=MANAGER_RUN_CARD,
-        card_title=card.title if card is not None else "Manager",
-        trigger_kind=TRIGGER_OWN_CARD if card is not None else TRIGGER_MESSAGE,
-        timeout_seconds=dispatcher.run_time_limit_minutes * 60.0,
-        timezone=dispatcher.timezone,
-        is_sandboxed=False,
-        forge_token=login.token if login is not None else None,
-        environment=get_identity_environment(author, role=ROLE_MANAGER),
-        run=work.run,
-    )
+    environment = get_identity_environment(author, role=ROLE_MANAGER)
+    def run_now() -> MemberRun:
+        started = run_member(
+            connection,
+            manager,
+            folder,
+            prompt,
+            project_name=project.name,
+            session_key=session_key,
+            session=get_live_session(connection=connection, project=project.name, agent=session_key),
+            card_id=MANAGER_RUN_CARD,
+            card_title=card.title if card is not None else "Manager",
+            trigger_kind=TRIGGER_OWN_CARD if card is not None else TRIGGER_MESSAGE,
+            timeout_seconds=dispatcher.run_time_limit_minutes * 60.0,
+            timezone=dispatcher.timezone,
+            is_sandboxed=is_sandboxed,
+            forge_token=login.token if login is not None and not is_sandboxed else None,
+            environment=environment,
+            run=work.run,
+        )
+        return started
+    if is_sandboxed:
+        with CommandWatcher(folder=folder, commands=MANAGER_COMMANDS, environment=environment):
+            member_run = run_now()
+    else:
+        member_run = run_now()
     run_id = member_run.run_id
 
     # A usage limit: keep the messages queued for the next cycles, and say so once
@@ -1307,6 +1332,11 @@ def test_file() -> None:
     entry = make_entry(Path("/tmp/x"))
     prompt = build_manager_prompt(entry, "main", messages=["Push the walrus tip up."])
     assert "# Messages\n\nPush the walrus tip up." in prompt and "You are Editor" in prompt
+
+    # A sandboxed manager is told to reach the platform's commands through the exchange
+    prompt_sandboxed = build_manager_prompt(entry, "main", messages=["Hello."], is_sandboxed=True)
+    assert '.cache/platform/run board --project "Garden Planner"' in prompt_sandboxed
+    assert f"-m {BOARD_COMMAND}" not in prompt_sandboxed and f"-m {CHECK_COMMAND}" not in prompt_sandboxed
     assert "goes to every project's manager at once" not in prompt
     assert "- **Writer** (qwen_code on local, takes unassigned cards): Python tips." in prompt
     assert "- **Designer** (claude_code on claude-subscription)" in prompt
@@ -1486,6 +1516,16 @@ def test_file() -> None:
             assert (call.folder / DIGEST_RELATIVE).read_text().startswith("# Board: ")
             assert list_posts()[-1][0] == KIND_MANAGER_REPLY and "Planned it." in list_posts()[-1][1]
             assert list_pending_messages(connection=connection, project="Garden Planner") == []
+
+            # A manager with the sandbox on runs contained, without the token, with the commands' client in its folder
+            entry_sandboxed = replace(work.entry, manager=replace(work.entry.manager, is_sandboxed=True))
+            add_message(connection=connection, project="Garden Planner", text="Anything new?")
+            script.steps.append(make_step({"reply": "Nothing new."}))
+            assert "replied" in run_manager(replace(work, entry=entry_sandboxed))
+            call = script.calls[-1]
+            assert call.is_sandboxed and call.environment["SSF_ROLE"] == ROLE_MANAGER
+            assert (call.folder / ".cache" / "platform" / "run").is_file()
+            assert ".cache/platform/run board" in call.prompt
 
             # With no messages, it works its own card: escalating sends the card to Review with the question on top
             script.steps.append(make_step({"reply": "Made five cards.", "escalate": "Two more, or stop at five?"}))

@@ -132,7 +132,7 @@ DEFAULT_SECRETARY = {"name": "Secretary", "agent": AGENT_CLAUDE_CODE, "role": RO
 
 # Keys a team member may set
 MEMBER_KEYS = ("name", "agent", "scope", "instructions", "file", "session", "compact_at",
-               "model", "billing", "account")
+               "model", "billing", "account", "sandbox")
 
 
 # ------------------------------------
@@ -377,6 +377,13 @@ def parse_member(
         project_account=project_account,
     )
 
+    # The sandbox: only a manager chooses (workers are always contained, top agents never)
+    is_sandboxed = options.get("sandbox")
+    if is_sandboxed is not None and not isinstance(is_sandboxed, bool):
+        raise ValueError(f"{name}: sandbox must be true or false, got {is_sandboxed!r}")
+    if is_sandboxed is not None and defaults["role"] != ROLE_MANAGER:
+        raise ValueError(f"{name}: only a manager sets sandbox; workers are always sandboxed.")
+
     # Assemble member
     member = Member(
         name=name,
@@ -387,6 +394,7 @@ def parse_member(
         compact_at=float(compact_at) if compact_at is not None else None,
         model=model,
         account=account,
+        is_sandboxed=is_sandboxed,
     )
 
     # Return output
