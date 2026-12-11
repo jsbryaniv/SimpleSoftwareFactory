@@ -4,6 +4,11 @@ How the platform works. The [README](../README.md) says how to set it up; this s
 does and why. "You" is the owner: the person the agents work for, named by `owner` in
 `platform.toml`.
 
+This describes the platform with its default tools: a GitHub Projects board, GitHub for the code,
+Discord for chat, Claude Code for the agents and Docker for the checks. Each of those is an
+engine that can be swapped (section 7); where another engine behaves differently, it says so
+there.
+
 ## 1. Purpose
 
 Agents carry your projects forward on their own. Each project has a team of agent sessions that
@@ -46,8 +51,8 @@ Discord only when something needs you. There is no agent deciding when to work: 
    an escalation writes its question there. It logs the run and posts to Discord.
 7. **Review.** Merging the pull request moves the card to Done. Your comments on it wake the
    worker on the same card and branch, and its revision updates the pull request. Approving it
-   moves the card to Merge, the manager's queue, and requesting changes moves it back to In
-   Progress. Closing it unmerged moves the card to Blocked and pings you. A pull request that
+   (or moving an `owner-review` card to Merge yourself) moves the card to Merge, the manager's
+   queue, and requesting changes moves it back to In Progress. Closing it unmerged moves the card to Blocked and pings you. A pull request that
    conflicts with its base is queued for its worker to merge the base in and resolve, one at a
    time, top of the board first. The board is live: a sync runs every 2 minutes (the
    `ssf-sync` timer, `dispatch.py sync`), so an approval, merge, close or change request moves its
@@ -245,19 +250,51 @@ Every member:
 - **Usage logged** for every run: its own cost, its tokens and what started it.
   `scripts/usage_report.py` breaks it down.
 
-## 7. Components
+## 7. Components and engines
 
-| Component | What it does |
+The package is `internal/src/simplesoftwarefactory/`. Five jobs can each be done by more than one
+tool. Each has a folder with a `core.py`, which holds the functions the rest of the platform calls,
+and an `engines/` folder with one implementation per tool. `core.py` routes each call to the engine
+the config chose (`[engines]` in `platform.toml`); nothing outside an engine knows which tool is in
+use. Every job also has a `memory` engine, which the tests run on.
+
+| Job | Folder | Engines |
+|---|---|---|
+| The board | `board/` | `github_projects`; `web`, a board the platform hosts itself |
+| The code and its reviews | `forge/` | `github` (github.com or an Enterprise server, with a bot account or with your own login alone) |
+| The chat | `chat/` | `discord`; `web`, a chat page the platform hosts itself |
+| The agents | `agents/` | `claude_code`, `qwen_code`, `kiro`, chosen per team member |
+| The checks | `checks/` | `docker`, locked-down containers; `local`, plain processes |
+
+Where engines differ in what you see:
+
+- **The web board follows no pull requests,** and neither would most boards. The platform records
+  each card's pull requests in its own state store and moves the card itself, so nothing changes
+  for you except that the board shows no pull request link of its own.
+- **With one GitHub login** (`single_login = true`), GitHub won't take your approval of a pull
+  request the platform opened as you. Moving an `owner-review` card to Merge is the approval, on
+  any board; a manager cannot make that move.
+- **The local checks confine nothing.** The Docker checks run without network or credentials; the
+  local ones run with the machine's access.
+- **The web pages** (board and chat) are served by one small server on this machine, with an
+  optional password.
+
+The rest of the package:
+
+| Part | What it does |
 |---|---|
-| Config | `settings.py`, `registry.py`: the config folder's `platform.toml`, `projects.toml` and `.env`. |
-| Board helper | `board.py`: the only code that talks to the GitHub board. |
-| Launcher | `launcher.py` and `agents/`: starts or resumes a member's session with a task, and returns its outcome. |
-| Dispatcher | `dispatcher.py`: the cycle in section 2, plus the stall check and morning summary. |
-| Manager | `manager.py`: each project's planning agent. |
-| Overseer | `overseer.py`: the agent above the managers. |
-| Chat bridge | `chat/`: what the bridge does (`bridge.py`) and the engines that carry it; `chat/engines/discord_bot.py` is the only code that talks to Discord. |
-| Checks runner | `checks.py`: a project's declared builds and tests, in locked-down containers. |
-| State store | `state.py`: local SQLite for sessions, the run log, the message queue and usage. |
+| `settings.py`, `registry.py` | The config folder: `platform.toml`, `projects.toml` and `.env`. |
+| `datatypes/` | What every engine speaks: cards, pull requests, messages, runs. |
+| `dispatch/` | The cycle in section 2, in small steps: deciding, working a card, the review pass, notices, repeats. |
+| `roles/` | The worker, manager, overseer and secretary, all on one run path (`run.py`): session, run log, outcome, usage limits. |
+| `state/` | Local SQLite: sessions, the run log, the message queue, each card's pull requests, usage. |
+| `commands/` | What you run, each as `python -m simplesoftwarefactory.commands.<name>`: `dispatch`, `board`, `serve`, `chat`, `pages`, `doctor`, `setup`, `new_project`, `prepare_repo`, `grant_access`, `run_check`, `usage_report`, `install_services`. |
+| `utils/` | The function router, file locks, process control, the web pages' server. |
+
+A sandboxed agent cannot read the config folder or hold a token. Workers never need to: the
+platform acts on their outcome file. A manager with `sandbox = true` asks the platform to run the
+board command and the checks for it, through a small client in its folder
+(`roles/command_exchange.py`).
 
 ## 8. Repository layout
 
@@ -269,7 +306,7 @@ SimpleSoftwareFactory/
 │   ├── design.md           # this file
 │   ├── setup.md            # setting it up from scratch
 │   └── plans/              # plans for work in progress
-├── scripts/                # entry points: setup, doctor, dispatcher, board CLI, Discord bridge
+├── scripts/                # one-line wrappers around the package's commands
 └── internal/               # the Python package
     ├── pyproject.toml
     └── src/simplesoftwarefactory/

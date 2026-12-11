@@ -172,7 +172,8 @@ tried on Windows: everything was built and tested on macOS.
 
 - [ ] A second install from the branch runs beside the live one for several days.
 - [x] `docs/setup.md`, the README and `config.example/` cover the new engines and commands.
-- [ ] `docs/design.md` rewritten for the new shape.
+- [x] `docs/design.md` describes the engines, the package's parts and where engines differ. Its sections on
+      the cycle, the board and the agents still describe the default tools, which is what they do.
 
 **Done when** the trial is clean; then `refactor` merges into `main`.
 
