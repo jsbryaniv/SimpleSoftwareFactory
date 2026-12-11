@@ -2,6 +2,9 @@
 
 From nothing to a first card worked, in about an hour. You need:
 
+This is the default setup; [Other setups](#other-setups-choosing-the-tools) below covers running
+without a second GitHub account, GitHub Projects, Discord, Docker, systemd or Claude Code.
+
 - **A Linux machine that stays on,** with systemd (user services), Docker, git, the GitHub CLI
   (`gh`) and [uv](https://docs.astral.sh/uv/) (which brings Python 3.12 if the system's is
   older). The services, the workers' containers and the checks run there.
@@ -116,6 +119,54 @@ the cards. Or add one yourself:
 
 Within 15 minutes (during working hours) a worker picks it up, and a pull request arrives for
 you to review in `#needs-you`.
+
+## Other setups: choosing the tools
+
+The steps above are the default: GitHub Projects, Discord, Claude Code, Docker and systemd. Each
+job can be done by another tool, chosen under `[engines]` in `platform.toml`
+([config.example/](../config.example/) shows every key). The pieces are independent: change only
+what you need.
+
+**No second GitHub account.** Put your own token in `.env` as `GITHUB_TOKEN` and set
+`single_login = true` under `[github]`. The platform then acts as you: it never invites a bot or
+changes a repo's settings. GitHub won't let you approve your own pull request, so to approve an
+`owner-review` card, move it to **Merge** on the board; the manager merges it from there.
+
+**GitHub Enterprise.** Set `host = "github.example.com"` under `[github]`.
+
+**A repo you can't create or administer.** Clone it yourself, then add the project to
+`projects.toml` by hand with its `folder` and `repo` (and `branch`, if cards should start from one
+other than the default). Nothing is created or configured on the forge.
+
+**No GitHub Projects.** `board = "web"` gives you a board the platform hosts itself, at
+`http://127.0.0.1:8765/board`: a column per status, and a form to add, edit, move and close cards.
+
+**No Discord.** `chat = "web"` gives you a chat page the platform hosts itself, at
+`http://127.0.0.1:8765/`, with a channel per project. Both pages listen on this machine only. To
+reach them from another machine, set `host = "0.0.0.0"` under `[web]` and put `WEB_PASSWORD` in
+`.env`; the password travels unencrypted, so keep that to a network you trust.
+
+**No Docker.** `checks = "local"` runs a project's builds and tests as plain processes on the
+machine, with nothing confining them.
+
+**No systemd (Windows, macOS).** Skip step 5 and keep one terminal open with:
+
+```bash
+.venv/bin/python scripts/serve.py        # Windows: .venv\Scripts\python scripts\serve.py
+```
+
+It runs the board sync every 2 minutes, a cycle every 15, and the chat bridge, and writes their
+output to the logs folder it names. Run it or the services, not both.
+
+**Kiro in place of Claude Code.** Install the [Kiro CLI](https://kiro.dev/docs/cli/), run
+`kiro-cli login`, and set `agent = "kiro"` on the members that should use it: workers through
+`[defaults] worker_agent = "kiro"`, a manager with `manager = { name = "...", agent = "kiro" }`,
+an overseer the same way. Sandboxed members (workers) need Kiro's own command sandbox to start.
+The Kiro engine was written from Kiro's documentation and has not been run against a real
+install yet: expect to adjust it.
+
+After changing any of these, run `scripts/doctor.py`: it checks the tools your choices need, and
+nothing else.
 
 ## Optional: a local model
 

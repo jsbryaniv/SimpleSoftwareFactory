@@ -4,17 +4,21 @@
 
 [[projects]]
 name = "Garden Planner"
-folder = "~/Code/GardenPlanner"      # Your checkout of its GitHub repo
+folder = "~/Code/GardenPlanner"      # Your checkout of its repo
+repo = "ada-lovelace/garden-planner" # Its repo on the forge. Left out, it is read from the folder's origin
+# branch = "develop"                 # The branch cards start from and merge into, if not the repo's default
 active = true
 daily_cap = 10                       # Most runs per worker per day
 
 # Optional: the team. Left out, a manager named "Manager" and one worker named "Worker", both on
-# Claude Code (managers on Opus, workers on Haiku, unless they set `model`).
+# Claude Code (managers on Opus, workers on Haiku, unless they set `model`). Any member can set
+# `agent` to run on another tool, the manager included.
 manager = { name = "Gardener" }
 workers = [
   { name = "Sprout", scope = "Builds features and fixes bugs." },
   # { name = "Scribe", scope = "Writes the docs.", model = "sonnet" },
   # { name = "Seedling", agent = "qwen_code", billing = "local" },   # On the local model server
+  # { name = "Kira", agent = "kiro" },                               # On the Kiro CLI
   # { file = "workers/reviewer.toml" },                              # Defined in its own file
 ]
 # account = "team-claude"            # Optional: bill every member that can use it to this account

@@ -53,9 +53,8 @@ PLATFORM_TEMPLATE = """\
 owner = "{owner}"                    # How agents name you
 {overseer}
 [github]
-board_owner = "{board_owner}"        # The GitHub login that owns the board
-board = {board}                      # The board's number
-
+board_owner = "{board_owner}"        # The GitHub login that owns the board and the repos
+{board}
 [dispatcher]
 timezone = "{timezone}"
 start_hour = {start_hour}  # Cards are worked from here ...
@@ -64,6 +63,9 @@ run_time_limit_minutes = 180         # Safety net: a run still going is stopped 
 stall_hours = 6                      # An In Progress card with no run this long is reported
 max_concurrent_runs = 1              # Most workers running at once, across all projects
 """
+
+# The board's line, when the board is a GitHub Projects one
+BOARD_LINE = "board = {board}                      # The board's number\n"
 
 # The overseer's line, when there is one
 OVERSEER_LINE = ('overseer = { name = "Overseer" }   '
@@ -111,7 +113,7 @@ def build_platform(answers: Dict[str, str]) -> str:
         owner=answers["owner"].replace('"', ""),
         overseer=OVERSEER_LINE if answers["overseer"] == "y" else "",
         board_owner=answers["board_owner"],
-        board=int(answers["board"]),
+        board=BOARD_LINE.format(board=int(answers["board"])) if answers["board"] != "" else "",
         timezone=answers["timezone"],
         start_hour=int(answers["start_hour"]),
         end_hour=int(answers["end_hour"]),
@@ -213,8 +215,8 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
     print(f"Config folder: {CONFIG_DIR} (set {CONFIG_VARIABLE} first to use another).\n")
     answers = {
         "owner": ask("Your name, as the agents should call you"),
-        "board_owner": ask("Your GitHub login (owner of the board)", get_gh_login()),
-        "board": ask("The board's number (from its URL: .../projects/N)"),
+        "board_owner": ask("Your GitHub login (owner of the board and the repos)", get_gh_login()),
+        "board": ask("The GitHub board's number, from .../projects/N (empty for another board)", is_optional=True),
         "timezone": ask("Your time zone", detect_timezone()),
         "start_hour": ask("Work on cards from (hour, 0-23)", "7"),
         "end_hour": ask("... until (hour, 1-24)", "21"),
@@ -253,6 +255,7 @@ def test_file() -> None:
     assert registry.dispatcher.start_hour == 8 and registry.entries == []
     no_overseer = tomllib.loads(build_platform(answers={**answers, "overseer": "n"}))
     assert "overseer" not in no_overseer
+    assert "board" not in tomllib.loads(build_platform(answers={**answers, "board": ""}))["github"]
 
     # A default is taken on an empty answer; an empty answer without one is asked again
     replies = iter(["", "", "Ada"])

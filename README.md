@@ -8,6 +8,11 @@ when something needs you.
 It runs on one Linux machine of yours, using Claude Code (on your subscription or API key) and,
 optionally, a local model on your own GPU through Qwen Code.
 
+Those are the defaults, not requirements. Each job has interchangeable engines: the board can be
+one the platform hosts itself, so can the chat, checks can run without Docker, agents can run on
+the Kiro CLI, one GitHub login is enough, and a single `serve` command replaces the services on
+Windows or macOS. See [Other setups](docs/setup.md#other-setups-choosing-the-tools).
+
 ## How it works
 
 - **The board is the plan.** All your projects share one GitHub Projects board, a swimlane each.
@@ -60,7 +65,7 @@ Everything about your setup lives in one folder, `config/` beside the code (or t
 - `.env`: tokens and API keys.
 
 [config.example/](config.example/) has a working sample with every setting explained. Each
-team member can choose its tool (`claude_code` or `qwen_code`), its model, and how it is paid
+team member can choose its tool (`claude_code`, `qwen_code` or `kiro`), its model, and how it is paid
 for (`subscription`, `api` or `local`). Left out, everyone runs on Claude Code: managers and the
 overseer on Opus, workers on Haiku.
 
@@ -80,7 +85,8 @@ Mostly, though, you talk to the managers in Discord and review pull requests.
 ## Layout
 
 - `internal/src/simplesoftwarefactory/`: the Python package
-- `scripts/`: the commands above, each a thin entry point
+- `scripts/`: the commands above, each a one-line wrapper around a module in the package's
+  `commands/` (so `python -m simplesoftwarefactory.commands.dispatch status` is the same thing)
 - `config.example/`: a sample config folder
 - `docs/`: the design, the setup guide, and the plans
 

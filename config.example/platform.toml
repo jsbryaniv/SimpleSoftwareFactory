@@ -16,9 +16,30 @@ overseer = { name = "Overseer" }
 # Optional: workers defined once and on every project's team
 # shared_workers = [{ name = "Reviewer", scope = "Reviews code style." }]
 
+# Optional: the tool for each job. Left out, each job uses the tool shown here.
+# [engines]
+# board  = "github_projects"         # Where the cards are: github_projects, or web (a board the
+#                                    # platform hosts itself)
+# forge  = "github"                  # Where the code is hosted and reviewed
+# chat   = "discord"                 # Where you and the agents talk: discord, or web (a chat page
+#                                    # the platform hosts itself)
+# checks = "docker"                  # How builds and tests run: docker, or local (plain processes)
+
 [github]
-board_owner = "ada-lovelace"         # The GitHub login that owns the board (yours)
-board = 1                            # The board's number, from its URL: .../projects/1
+board_owner = "ada-lovelace"         # The GitHub login that owns the board and the repos (yours)
+board = 1                            # The board's number, from its URL: .../projects/1 (only for
+                                     # the github_projects board)
+# host = "github.example.com"        # A GitHub Enterprise server, if not github.com
+# single_login = true                # The token in .env is your own: there is no second account for
+                                     # the platform. It then never invites a bot or changes repo
+                                     # settings, and you approve a card by moving it to Merge.
+
+# Optional: where the web board and web chat are served. WEB_PASSWORD in .env makes the pages ask
+# for a password; set one before letting other machines reach them.
+# [web]
+# host = "127.0.0.1"                 # "0.0.0.0" lets other machines on the network open the pages
+# port = 8765
+# url = "http://my-machine:8765"     # The address links use, if not the host and port above
 
 [dispatcher]
 timezone = "America/New_York"        # Your time zone (IANA name)
@@ -35,7 +56,7 @@ max_concurrent_runs = 1              # Most workers running at once, across all 
 # Optional
 # [defaults]
 # worker_agent = "claude_code"       # The tool a worker runs when it names none: claude_code,
-#                                    # or qwen_code to use the local model below
+#                                    # kiro, or qwen_code to use the local model below
 
 # Optional: a local model server on this machine's GPU, for Qwen Code members.
 # scripts/install_services.py runs it as a service. Download the model file first.
@@ -49,8 +70,8 @@ max_concurrent_runs = 1              # Most workers running at once, across all 
 # arguments = "-ngl 99 --parallel 1 -fa on --jinja"
 # port = 8000
 
-# Optional: accounts beyond the built-in ones (claude-subscription, qwen-plus, and the model
-# server above). Secrets stay in .env; the account names the variable that holds them.
+# Optional: accounts beyond the built-in ones (claude-subscription, qwen-plus, kiro-login, and the
+# model server above). Secrets stay in .env; the account names the variable that holds them.
 # [accounts.team-claude]
 # billing = "api"                    # "subscription", "api" or "local"
 # tool = "claude_code"

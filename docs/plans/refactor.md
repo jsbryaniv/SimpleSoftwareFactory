@@ -81,7 +81,8 @@ internal/src/simplesoftwarefactory/
 ├── state/      # one module per group of tables, with a schema version
 ├── dispatch/   # cycle, pick, run, record, review
 ├── roles/      # worker, manager, overseer and secretary on one shared run path
-└── utils/      # function router, locks, processes
+├── commands/   # what you run: dispatch, board, serve, chat, doctor, setup, new_project, ...
+└── utils/      # function router, locks, processes, the web pages' server
 ```
 
 ## Milestones
@@ -100,8 +101,7 @@ Each milestone leaves the code it touched in its final style. Check a box when i
 - [x] `utils/function_router.py`, as in the motif.
 - [x] Portable file locks and process control in `utils/`, replacing direct `fcntl` and
       process-group calls.
-- [x] `datatypes/cards.py`: card, status, field, pull request and board, shared by every board engine.
-- [ ] `datatypes/`: account and message types (moved when agents and chat get their routers).
+- [x] `datatypes/`: cards, pull requests, messages and runs, shared by every engine.
 - [x] `state/` split into modules, with a schema version and ordered migrations.
 - [x] `docs/soupcoder/` deleted; the README and contributor notes point at the public guide.
 
@@ -110,57 +110,67 @@ database without changes.
 
 ### 2. Routers around today's behavior
 
-- [ ] `board`, `forge`, `chat`, `agents` and `checks` each have `core.py` and `engines/`, with the
+- [x] `board`, `forge`, `chat`, `agents` and `checks` each have `core.py` and `engines/`, with the
       current code moved in.
-- [ ] A `memory` engine for board, forge, chat and agents.
-- [ ] The config names each engine; left out, it means today's tools.
-- [ ] The agent contract covers everything callers pass: sandboxing, credentials, session,
+- [x] A `memory` engine for board, forge, chat and agents.
+- [x] The config names each engine (`[engines]` in platform.toml); left out, it means today's tools.
+- [x] The agent contract covers everything callers pass: sandboxing, credentials, session,
       model, and how an engine reports a usage limit and its reset time.
 
 **Done when** a full dispatch cycle runs offline on the memory engines, and the branch behaves
-like `main` on a real trial project.
+like `main` on a real trial project. The first half is true; the trial is milestone 6.
 
 ### 3. Core rewrite
 
-- [ ] One run path for worker, manager, overseer and secretary: session, run log, outcome,
-      usage limits.
-- [ ] `dispatch/` as small steps over a run context, replacing `work_project` and
-      `check_reviews`.
-- [ ] A card's pull requests, approvals and blockers tracked in state.
-- [ ] Prompts that name no specific tool; engines supply their own wording where needed.
-- [ ] The library no longer shells out to `scripts/`, changes `os.environ`, or reads paths at
-      import.
+- [x] One run path for worker, manager, overseer and secretary (`roles/run.py`): session, run log,
+      outcome, usage limits.
+- [x] `dispatch/` as small steps, replacing `work_project` and `check_reviews`. The old
+      `dispatcher.py`, `launcher.py`, `manager.py`, `overseer.py` and `repo_access.py` are deleted.
+- [x] A card's pull requests tracked in state, so a board that follows none still works.
+- [x] Prompts that name no specific tool.
+- [x] Every script is a module in `commands/`, run as `python -m simplesoftwarefactory.commands.<name>`;
+      `scripts/` holds one-line wrappers.
+- [ ] The older-style files restyled (accounts, registry, projects, health, self_update, config_sync,
+      local_model, usage_limits, schedule, outcome, the GitHub API files, the Claude Code and Qwen Code
+      engines, the Docker checks). They work and are typed; they are listed as exempt from the newer lint
+      rules in `internal/pyproject.toml`.
+- [ ] `Settings.github_token`, `board_owner` and `github_host` removed (the GitHub engines still read
+      them).
 
 **Done when** nothing in `dispatch/`, `roles/` or `state/` imports an engine by name, and no
 function there runs much past 100 lines.
 
 ### 4. Running under restrictions
 
-- [ ] `checks` engine `local`: plain processes, no Docker.
-- [ ] One portable scheduler process, replacing the systemd timers (which stay as one way to keep
-      it running).
-- [ ] Single-login mode: no bot account; the factory marks its own comments and commits so the
-      owner's are still heard.
-- [ ] Approval by moving the card, for owners who can't approve their own pull request.
-- [ ] `projects.toml` lists each project's repo and working branch; the doctor checks them.
-- [ ] Adopting an existing repo without any step that needs admin rights.
+- [x] `checks` engine `local`: plain processes, no Docker.
+- [x] One portable scheduler process: `commands/serve.py` runs the sync, the cycle and the chat bridge
+      from one terminal. The systemd timers stay as the other way.
+- [x] Single-login mode (`single_login = true` under `[github]`): no bot account, and no step that
+      needs admin rights.
+- [x] Approval by moving the card to Merge, for owners who can't approve their own pull request.
+- [x] `projects.toml` lists each project's `repo` and `branch`; the doctor checks them.
+- [x] Adopting an existing repo without any step that needs admin rights.
+- [x] Self-update only where it is asked for (`self_update = true` under `[dispatcher]`).
 - [ ] A board command for agents that holds no secrets.
 - [ ] Optional sandbox for managers.
 
-**Done when** a project runs end to end on Windows with one GitHub login and no Docker.
+**Done when** a project runs end to end on Windows with one GitHub login and no Docker. Not yet
+tried on Windows: everything was built and tested on macOS.
 
 ### 5. New engines
 
+- [x] `board` engine `web`: a board the platform hosts itself (in place of Vikunja, see the decisions).
+- [x] `chat` engine `web`: a chat page the platform hosts itself, on the same small server.
+- [x] `agents` engine `kiro`, written from Kiro's documentation and not yet run against a real install.
 - [ ] `board` engine `vikunja`.
-- [ ] `chat` engine `builtin`: a minimal local chat, hostable so another machine can reach it.
-- [ ] `agents` engine `kiro`.
 
 **Done when** a project runs with none of GitHub Projects, Discord or Claude Code.
 
 ### 6. Trial and merge
 
 - [ ] A second install from the branch runs beside the live one for several days.
-- [ ] `docs/design.md`, `docs/setup.md` and the README rewritten for the new shape.
+- [x] `docs/setup.md`, the README and `config.example/` cover the new engines and commands.
+- [ ] `docs/design.md` rewritten for the new shape.
 
 **Done when** the trial is clean; then `refactor` merges into `main`.
 
@@ -179,12 +189,17 @@ function there runs much past 100 lines.
 
 Where the branch stands, for whoever picks it up next.
 
-- **Board (milestone 2, in progress).** `board/core.py` routes ten operations to `engines/memory.py` and
-  `engines/github_projects/`. The GitHub engine's `core.py` fits the old board code, now `api.py` beside it, to the
-  shared types. The dispatcher, manager, overseer and scripts still import `api.py` directly; they move onto
-  `board/core.py` when they are rewritten in milestone 3, and `api.py` then loses the functions only they used.
-- **A board's engine travels with the board.** `load_board` takes a `BoardSource` (engine name plus the options the
-  engine needs); every later call routes by `board.source.engine`, so callers never pass an engine.
+- **Everything runs on the routers.** `board`, `forge`, `chat`, `agents` and `checks` each have a `core.py` that
+  routes to `engines/`. Nothing outside an engine imports one by name; the engine comes from the config
+  (`settings.py`) and travels in a source object (`BoardSource`, `ForgeSource`, `ChatSource`).
+- **Tests.** Every module has a `test_file()`; `pytest internal` runs them all (97), and `ruff` and `pyright`
+  pass with no errors. The dispatch and role tests run whole cycles on the memory engines.
+- **Never run for real on this branch:** the GitHub engines against GitHub, the Discord bridge, the systemd
+  installer, anything on Windows, and Kiro. The web chat and web board were run for real on a throwaway
+  config. The trial in milestone 6 is where the rest gets proven.
+- **Moving the live install onto this branch** means running `commands.install_services` again: the units now
+  start `python -m simplesoftwarefactory.commands.dispatch` and `commands.chat` instead of the scripts (the
+  scripts still work as wrappers, so the old units keep running until then).
 
 ## Decisions to confirm
 
@@ -192,13 +207,32 @@ Choices made along the way that are the owner's to overrule.
 
 1. **Board functions take no `engine` argument.** The motif's public function takes `engine=`; here the engine comes
    from the board's source, so it is chosen once in the config instead of at each of a hundred call sites.
-2. **One router per board operation,** ten in all, as the motif has it, rather than one router returning a whole
-   engine object.
+2. **One router per operation,** as the motif has it, rather than one router returning a whole engine object.
 3. **Line length is 120 and the lint rules are the guide's,** for new code. Files not yet rewritten are listed as
    exempt in `internal/pyproject.toml` and leave the list as they are rewritten.
 4. **The type checker is still pyright.** The guide's template uses mypy; switching is a separate, small change.
+5. **A web board instead of Vikunja.** The board for machines without GitHub Projects is one the platform hosts
+   itself: no install, no account, tested here. A Vikunja engine is still possible later and would be written
+   blind against its API.
+6. **Moving an owner-review card to Merge approves it.** The sync no longer sends such a card back to Review
+   when it finds no approval on the pull request; instead the manager's own move of it to Merge is refused, so
+   the move can only be the owner's.
+7. **Self-update is off unless asked for** (`self_update = true`).
+8. **Single-login mode skips the steps that need admin rights** (branch protection, inviting a bot) and is
+   named `single_login`. The forge's owner option reuses `board_owner`.
+9. **Commands are package modules** (`python -m simplesoftwarefactory.commands.board`), with `scripts/` kept
+   as wrappers. Managers open and merge pull requests through the board command (`open-pull`, `merge-pull`)
+   instead of `gh`.
+10. **The local checks engine confines nothing:** a check runs as a plain process with the machine's access.
+11. **Each project names its `repo` (and optionally `branch`) in projects.toml;** the new-project command
+    writes it. Without it the repo is read from the folder's origin, as before.
+12. **The web pages' password is HTTP Basic over plain HTTP.** Fine on one machine or a trusted network;
+    anything wider needs HTTPS in front.
+13. **Names kept for now:** the state table `cross_pulls`, the column `discord_message_id`, the service unit
+    `ssf-discord`, and `scripts/discord_bridge.py`. Renaming them touches the live install's data.
+14. **A worker added to a team becomes assignable after the next cycle** (when the board is prepared again).
+15. **The daily and monthly texts say "the owner"** where they used a name.
 
 ## Not in this plan
 
-Streaming agent output into chat, voice, a built-in board interface, and engines for Jira, Slack,
-Teams and GitLab. The routers are what make each of these a small, separate job later.
+Streaming agent output into chat, voice, and engines for Jira, Slack, Teams and GitLab. The routers are what make each of these a small, separate job later.
