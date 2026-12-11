@@ -37,6 +37,11 @@ class RunChatRouter(FunctionRouterBase[None]):
         from simplesoftwarefactory.chat.engines.discord_bot import run_chat_discord
         return run_chat_discord
 
+    # Load the web engine
+    def web(self) -> Callable[..., None]:
+        from simplesoftwarefactory.chat.engines.web import run_chat_web
+        return run_chat_web
+
 
 # The routers every chat call goes through
 _ROUTER_RUN_CHAT = RunChatRouter()

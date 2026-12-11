@@ -72,6 +72,7 @@ ENV_PATH      = CONFIG_DIR / ".env"
 ENV_GITHUB_TOKEN      = "GITHUB_TOKEN"
 ENV_DISCORD_BOT_TOKEN = "DISCORD_BOT_TOKEN"
 ENV_VIKUNJA_TOKEN     = "VIKUNJA_TOKEN"
+ENV_WEB_CHAT_PASSWORD = "WEB_CHAT_PASSWORD"
 
 # The jobs an engine is chosen for, each with the tool used when the config names none
 JOB_BOARD  = "board"
@@ -96,6 +97,7 @@ ENGINE_SECRETS = {
     "github_projects" : ENV_GITHUB_TOKEN,
     "discord"         : ENV_DISCORD_BOT_TOKEN,
     "vikunja"         : ENV_VIKUNJA_TOKEN,
+    "web"             : ENV_WEB_CHAT_PASSWORD,
 }
 
 # The option that carries an engine's secret, and the one that narrows a board to one project's repo
