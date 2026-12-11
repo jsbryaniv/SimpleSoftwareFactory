@@ -19,7 +19,7 @@ At the start of each timer cycle, update_platform:
 5. Restarts the Discord bridge (or reruns the service installer if it changed), so every
    process runs the new code. The caller then restarts the cycle itself in the new code.
 
-Only the timer's service updates itself, and only when platform.toml's [dispatcher] turns on
+Only the timer's service updates itself, and only when config.toml's [dispatcher] turns on
 `self_update`: then scripts/install_services.py sets SELF_UPDATE_VARIABLE in its unit. A cycle
 run by hand never touches the checkout. Turn it on only for a copy whose origin you control,
 since every push to that main branch then runs here.

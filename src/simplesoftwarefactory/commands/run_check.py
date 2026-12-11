@@ -37,7 +37,7 @@ from simplesoftwarefactory.checks.core import run_check
 from simplesoftwarefactory.checks.specs import CHECKS_DIR_RELATIVE, load_checks
 from simplesoftwarefactory.folders import STATE_DIR
 from simplesoftwarefactory.git_sync import checkout_ref, ensure_clone, ensure_local_exclude, get_default_branch
-from simplesoftwarefactory.registry import find_entry, load_registry
+from simplesoftwarefactory.registry import find_entry, get_default_project, load_registry
 from simplesoftwarefactory.settings import get_git_login, load_settings
 
 
@@ -126,7 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Create parser
     parser = argparse.ArgumentParser(prog="run_check", description="Run one of a project's checks.")
-    parser.add_argument("--project", required=True, help="Project name from projects.toml.")
+    parser.add_argument("--project", help="The project's name (default: the one whose repo this is run in).")
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("--check", help="The check to run.")
     choice.add_argument("--list", action="store_true", help="List the project's checks.")
@@ -150,7 +150,10 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
     arguments = build_parser().parse_args(arguments_line)
     settings = load_settings()
     registry = load_registry()
-    entry = find_entry(registry=registry, name=arguments.project)
+    try:
+        entry = find_entry(registry=registry, name=get_default_project(registry, arguments.project))
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     login = get_git_login(settings)
     folder = get_scratch_folder(entry.project.name)
     problem = ensure_clone(folder=folder, source=entry.project.folder, login=login)

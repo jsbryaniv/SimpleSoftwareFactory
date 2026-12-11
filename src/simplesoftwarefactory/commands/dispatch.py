@@ -54,7 +54,7 @@ from simplesoftwarefactory.config_sync import pull_config
 from simplesoftwarefactory.health import check_local_servers
 from simplesoftwarefactory.posts import KIND_FAILED, PLATFORM_NAME
 from simplesoftwarefactory.projects import get_project_repo
-from simplesoftwarefactory.registry import find_entry, find_member, load_registry
+from simplesoftwarefactory.registry import find_entry, find_member, get_default_project, load_registry
 from simplesoftwarefactory.self_update import SELF_UPDATE_VARIABLE, UPDATED_VARIABLE, update_platform
 from simplesoftwarefactory.settings import get_board_source, load_settings
 
@@ -444,10 +444,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     # One worker, manager or top-level agent in the foreground
     parser_work = commands.add_parser(COMMAND_WORK, help="Run a project's next card(s) now.")
-    parser_work.add_argument("--project", required=True, help="Project name from projects.toml.")
+    parser_work.add_argument("--project", help="The project's name (default: the one whose repo this is run in).")
     parser_work.add_argument("--worker", help="One worker's name (default: each in turn).")
     parser_manage = commands.add_parser(COMMAND_MANAGE, help="Answer the owner's messages with the manager.")
-    parser_manage.add_argument("--project", required=True, help="Project name from projects.toml.")
+    parser_manage.add_argument("--project", help="The project's name (default: the one whose repo this is run in).")
     parser_oversee = commands.add_parser(COMMAND_OVERSEE, help="Answer a top-level agent's waiting messages now.")
     parser_oversee.add_argument("--agent", default=None, help="The agent to run: the secretary, else the overseer.")
 
@@ -487,10 +487,16 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
     if arguments.command == COMMAND_SYNC:
         for text in sync_reviews(settings, connection, registry, start_manager=start_manager_process):
             print(f"{now.isoformat(timespec='seconds')} {text}")
+    project_name = ""
+    if arguments.command in (COMMAND_WORK, COMMAND_MANAGE):
+        try:
+            project_name = get_default_project(registry, arguments.project)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
     if arguments.command == COMMAND_WORK:
-        run_work_command(settings, connection, registry, arguments.project, worker_name=arguments.worker)
+        run_work_command(settings, connection, registry, project_name, worker_name=arguments.worker)
     if arguments.command == COMMAND_MANAGE:
-        run_manage_command(settings, connection, registry, arguments.project)
+        run_manage_command(settings, connection, registry, project_name)
     if arguments.command == COMMAND_OVERSEE:
         run_oversee_command(settings, connection, registry, agent_name=arguments.agent)
     if arguments.command == COMMAND_STATUS:
@@ -529,8 +535,9 @@ def test_file() -> None:
     assert parser.parse_args(["cycle", "--any-time"]).any_time
     assert parser.parse_args(["work", "--project", "Garden Planner"]).worker is None
     assert parser.parse_args(["oversee", "--agent", "Secretary"]).agent == "Secretary"
+    assert parser.parse_args(["manage"]).project is None
     with pytest.raises(SystemExit):
-        parser.parse_args(["manage"])
+        parser.parse_args(["sweep"])
 
     # A platform with one active project, one inactive one, and an overseer
     dispatcher = DispatcherSettings(

@@ -25,7 +25,7 @@ import argparse
 from simplesoftwarefactory.settings import load_settings
 from simplesoftwarefactory.projects import get_project_repo
 from simplesoftwarefactory.forge.core import prepare_repo
-from simplesoftwarefactory.registry import find_entry, load_registry
+from simplesoftwarefactory.registry import find_entry, get_default_project, load_registry
 
 
 # ------------------------------------
@@ -43,7 +43,7 @@ def prepare_project(forge: ForgeSource, registry: Registry, project_name: str) -
     registry
         The platform's projects.
     project_name
-        The project, by its name in projects.toml.
+        The project, by its name in config.toml.
     --- Returns ---
         One line per step taken.
     """
@@ -52,7 +52,9 @@ def prepare_project(forge: ForgeSource, registry: Registry, project_name: str) -
     entry = find_entry(registry=registry, name=project_name)
     repo = get_project_repo(entry.project)
     if repo is None:
-        raise ValueError(f"{entry.project.name} has no repo: set `repo` for it in projects.toml.")
+        raise ValueError(
+            f"{entry.project.name} has no repo: set `repo` in its project file or its block in config.toml.",
+        )
 
     # Prepare it
     lines = prepare_repo(forge, repo=repo)
@@ -80,12 +82,13 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
         prog="prepare_repo",
         description="Give a project's repo what the platform relies on.",
     )
-    parser.add_argument("--project", required=True, help="Project name from projects.toml.")
+    parser.add_argument("--project", help="The project's name (default: the one whose repo this is run in).")
     arguments = parser.parse_args(arguments_line)
 
     # Prepare, or stop with the reason
     try:
-        lines = prepare_project(load_settings().forge, load_registry(), arguments.project)
+        registry = load_registry()
+        lines = prepare_project(load_settings().forge, registry, get_default_project(registry, arguments.project))
     except ValueError as error:
         raise SystemExit(str(error)) from error
     print("\n".join(lines))
@@ -137,7 +140,7 @@ def test_file() -> None:
     assert store.prepared == ["ada/garden"] and len(lines) == 1
 
     # A project without a repo is refused, with what to do about it
-    with pytest.raises(ValueError, match="set `repo` for it"):
+    with pytest.raises(ValueError, match="set `repo` in its project file"):
         prepare_project(forge, make_registry(None), "Garden")
     assert store.prepared == ["ada/garden"]
 

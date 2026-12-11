@@ -12,7 +12,7 @@ Every managed project is a folder (usually its own git repo) with the same layou
 A project's team is one manager and one or more workers. Each member has a name (shown in
 Discord and used in prompts), the agent tool it runs on, an optional scope (what it is for, so
 the manager can assign cards), and optional instructions (its skills and rules, added to its
-task message). The registry builds these from projects.toml.
+task message). The registry builds these from config.toml.
 
 Each member also has an account (accounts.py): how its runs are paid for and where its model
 comes from, a subscription, API keys, or a local model server. Left out, Claude Code runs on the
@@ -68,7 +68,7 @@ MODEL_OPUS   = "claude-opus-5-5"
 MODEL_ALIASES   = ("haiku", "sonnet", "opus", "fable")
 MODEL_ID_PATTERN = re.compile(r"^claude-[a-z0-9][a-z0-9.-]*$")
 
-# The model a Claude Code member runs on when projects.toml sets none, by role: the cheapest
+# The model a Claude Code member runs on when config.toml sets none, by role: the cheapest
 # that works. The owner's rule: promote a role only once it has been shown not to be good enough.
 # Managers and the overseer run on Opus: the overseer has to be smart, and it is one agent.
 ROLE_WORKER   = "worker"
@@ -108,7 +108,7 @@ class Project:
     board_number
         Number of the GitHub board the project's cards are on.
     owner
-        How agents name the person who owns the platform (platform.toml's `owner`).
+        How agents name the person who owns the platform (config.toml's `owner`).
     repo
         The project's repo on the forge, as "owner/name". None reads it from the folder's origin.
     branch

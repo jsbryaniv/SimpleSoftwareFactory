@@ -8,7 +8,7 @@ Installs the platform on a Linux machine as systemd user units:
 - a sync timer (`ssf-sync`) that runs `commands.dispatch sync` every 2 minutes: the review pass
   only, no worker and no self-update, so the board follows pull request changes quickly.
 - the chat bridge (`commands.chat`), always running and restarted if it exits.
-- the local model server, if platform.toml has a [model_server] (local_model.py): its image in
+- the local model server, if config.toml has a [model_server] (local_model.py): its image in
   Docker serving the model on the GPU, around the clock. It listens on localhost, and on the
   ssf-local Docker network for local workers' containers (agents/qwen_code.py). It is
   restarted only when its unit changes, since loading takes a minute or two.
@@ -51,7 +51,7 @@ import subprocess
 from pathlib import Path
 
 # Local imports
-from simplesoftwarefactory.folders import CLONE_ROOT, CONFIG_DIR, STATE_DIR
+from simplesoftwarefactory.folders import CLONE_ROOT, CONFIG_PATH, STATE_DIR
 from simplesoftwarefactory.registry import load_registry
 from simplesoftwarefactory.self_update import SELF_UPDATE_VARIABLE
 from simplesoftwarefactory.agents.engines.qwen_code.core import NETWORK, SEARCH_CONTAINER
@@ -263,7 +263,7 @@ def build_service_path() -> str:
 
 # Render the local model server's unit
 def render_model_unit(server: ModelServer) -> str:
-    """Return the systemd unit that runs the model server from platform.toml."""
+    """Return the systemd unit that runs the model server from config.toml."""
     return LLM_TEMPLATE.format(
         description=server.description,
         container=MODEL_CONTAINER,
@@ -302,7 +302,7 @@ def install(*, print_only: bool) -> None:
     service = SERVICE_TEMPLATE.format(
         repo_root=get_working_dir(),
         path=build_service_path(),
-        config_dir=CONFIG_DIR,
+        config_dir=CONFIG_PATH,
         python=sys.executable,
         self_update=SELF_UPDATE_LINE if registry.dispatcher.self_update else "",
     )
@@ -310,13 +310,13 @@ def install(*, print_only: bool) -> None:
     sync_service = SYNC_SERVICE_TEMPLATE.format(
         repo_root=get_working_dir(),
         path=build_service_path(),
-        config_dir=CONFIG_DIR,
+        config_dir=CONFIG_PATH,
         python=sys.executable,
     )
     bridge = BRIDGE_TEMPLATE.format(
         repo_root=get_working_dir(),
         path=build_service_path(),
-        config_dir=CONFIG_DIR,
+        config_dir=CONFIG_PATH,
         python=sys.executable,
     )
     server = registry.model_server

@@ -10,8 +10,9 @@ talking the project through with the owner; the owner can run it too.
 2. **The owner's checkout** of it at --folder (default ~/Code/<RepoName>), with the project's charter (from
    --charter-file, or a skeleton to fill in), a README and a .gitignore, pushed to the repo.
 3. **What the platform relies on in the repo:** the forge adds its labels, settings and review automation.
-4. **The platform:** adds the project to projects.toml, with its repo, and pushes that if the config folder is in
-   git. Its channel appears within a minute, and its team on the board within a cycle.
+4. **The platform:** the project's own settings go into the repo (`.ssf/project.toml`) with its first files, and its
+   folder is added to config.toml, which is pushed if the config folder is in git. Its channel appears within a
+   minute, and its team on the board within a cycle.
 5. **Other repos** (--other-repo, repeatable), for a project known from the start to deliver elsewhere: the
    platform's account gets write access to each where the forge allows it, and the result is printed. Nothing is
    stored: cards still name their repos.
@@ -34,7 +35,6 @@ if TYPE_CHECKING:
 
 # Regular imports
 import argparse
-import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,9 +46,10 @@ from simplesoftwarefactory.config_sync import save_config
 from simplesoftwarefactory.git_sync import clone_repo, commit_and_push, get_default_branch
 from simplesoftwarefactory.posts import get_channel_name
 from simplesoftwarefactory.projects import AGENTS, CHARTER_RELATIVE
-from simplesoftwarefactory.registry import load_registry
+from simplesoftwarefactory.folders import CONFIG_PATH
+from simplesoftwarefactory.registry import PROJECT_FILE, build_project_file, load_registry, register_project
 from simplesoftwarefactory.repos import REPO_PATTERN
-from simplesoftwarefactory.settings import PLATFORM_PATH, PROJECTS_PATH, get_git_login, load_settings
+from simplesoftwarefactory.settings import get_git_login, load_settings
 
 
 # ------------------------------------
@@ -102,7 +103,7 @@ class ProjectPlan:
     repo
         Its repo, as "owner/name".
     folder_text
-        The owner's checkout of it, as written in projects.toml (`~` allowed).
+        The owner's checkout of it, as written in config.toml (`~` allowed).
     description
         One line for the repo and its README.
     charter_text
@@ -164,11 +165,11 @@ def get_repo_owner(forge: ForgeSource) -> str:
     return owner
 
 
-# Write a project's entry for projects.toml
-def build_entry(plan: ProjectPlan, *, default_agent: str) -> str:
+# Write a project's own file from its plan
+def build_own_file(plan: ProjectPlan, *, default_agent: str) -> str:
     """
-    Write the [[projects]] block for a new project, in projects.toml's format. The worker is written out only if
-    it is not the default: one "Worker" on the default tool.
+    Write the project's own file (registry.PROJECT_FILE) for a new project. The worker is written out only if it
+    is not the default: one "Worker" on the default tool.
 
     --- Arguments ---
     plan
@@ -176,40 +177,37 @@ def build_entry(plan: ProjectPlan, *, default_agent: str) -> str:
     default_agent
         The tool a worker runs on when its entry names none.
     --- Returns ---
-        The block, starting with an empty line.
+        The file's text.
     """
 
-    # The project, then its team where it differs from the default
-    lines = [
-        "",
-        "[[projects]]",
-        f"name = {json.dumps(plan.name)}",
-        f"folder = {json.dumps(plan.folder_text)}",
-        f"repo = {json.dumps(plan.repo)}",
-        f"active = {'true' if plan.is_active else 'false'}",
-        f"daily_cap = {DAILY_CAP}",
-    ]
-    if plan.manager_name is not None:
-        lines.append(f"manager = {{ name = {json.dumps(plan.manager_name)} }}")
-    if plan.worker_name is not None or plan.worker_agent != default_agent:
-        worker_name = json.dumps(plan.worker_name or "Worker")
-        lines.append(f"workers = [{{ name = {worker_name}, agent = {json.dumps(plan.worker_agent)} }}]")
-    entry = "\n".join(lines) + "\n"
+    # Leave out what the defaults already say
+    is_own_worker = plan.worker_name is not None or plan.worker_agent != default_agent
+    text = build_project_file(
+        name=plan.name,
+        daily_cap=DAILY_CAP,
+        repo=plan.repo,
+        manager_name=plan.manager_name,
+        worker_name=(plan.worker_name or "Worker") if is_own_worker else None,
+        worker_agent=plan.worker_agent if is_own_worker else None,
+    )
 
     # Return output
-    return entry
+    return text
 
 
 # Fill a new checkout with what every project starts with
-def write_first_files(folder: Path, plan: ProjectPlan) -> List[str]:
+def write_first_files(folder: Path, plan: ProjectPlan, *, default_agent: str) -> List[str]:
     """
-    Write the project's charter, README and .gitignore into its checkout, keeping any that are already there.
+    Write the project's charter, its own settings file, README and .gitignore into its checkout, keeping any that
+    are already there.
 
     --- Arguments ---
     folder
         The checkout.
     plan
         The project.
+    default_agent
+        The tool a worker runs on when its entry names none.
     --- Returns ---
         A line for the charter that was kept in place of the one given, if any.
     """
@@ -222,6 +220,14 @@ def write_first_files(folder: Path, plan: ProjectPlan) -> List[str]:
         charter.write_text(plan.charter_text or CHARTER_SKELETON.format(name=plan.name))
     elif plan.charter_text is not None:
         lines.append(f"Kept the charter already in {plan.repo}; the one given was not used")
+
+    # Its own settings, unless the repo already carries them
+    own_file = folder / PROJECT_FILE
+    if not own_file.exists():
+        own_file.parent.mkdir(parents=True, exist_ok=True)
+        own_file.write_text(build_own_file(plan, default_agent=default_agent))
+    else:
+        lines.append(f"Kept the {PROJECT_FILE} already in {plan.repo}")
 
     # A README and a .gitignore
     if not (folder / "README.md").exists():
@@ -239,14 +245,13 @@ def set_up_project(
         settings: Settings,
         registry: Registry,
         *,
-        platform_path: Path = PLATFORM_PATH,
-        projects_path: Path = PROJECTS_PATH,
+        config_path: Path = CONFIG_PATH,
         clone_url: str | None = None,
     ) -> List[str]:
     """
     Set up a project: its repo, the owner's checkout with its first files, what the platform relies on in the
-    repo, its entry in projects.toml, and access to its other repos. Writes to the forge, the checkout and the
-    config folder. A step that fails raises ValueError, or ToolError when the forge refuses.
+    repo, its place in the config's list of projects, and access to its other repos. Writes to the forge, the
+    checkout and the config folder. A step that fails raises ValueError, or ToolError when the forge refuses.
 
     --- Arguments ---
     plan
@@ -255,10 +260,8 @@ def set_up_project(
         Where the forge is.
     registry
         The platform, for the projects it has and its default worker tool.
-    platform_path
-        Where platform.toml is.
-    projects_path
-        Where projects.toml is.
+    config_path
+        Where the config file is.
     clone_url
         Where to clone the repo from. None builds the address from the forge's host.
     --- Returns ---
@@ -280,7 +283,7 @@ def set_up_project(
     problem = clone_repo(repo=plan.repo, folder=folder, login=login, url=clone_url)
     if problem is not None:
         raise ValueError(problem)
-    lines += write_first_files(folder, plan)
+    lines += write_first_files(folder, plan, default_agent=registry.worker_agent)
     branch = get_default_branch(folder=folder, login=login) or BRANCH_FIRST
     problem = commit_and_push(folder=folder, message=f"Set up {plan.name}", author=author, login=login, branch=branch)
     if problem is not None:
@@ -290,18 +293,16 @@ def set_up_project(
     # 3. What the platform relies on in the repo
     lines += prepare_repo(forge, repo=plan.repo)
 
-    # 4. The project's entry in projects.toml, committed and pushed if the config folder is in git
-    with open(projects_path, "a") as projects_file:
-        projects_file.write(build_entry(plan, default_agent=registry.worker_agent))
-    load_registry(platform_path=platform_path, projects_path=projects_path)
+    # 4. The project's place in the config, committed and pushed if the config folder is in git
+    register_project(plan.folder_text, config_path=config_path, is_active=plan.is_active)
     problem = save_config(
         message=f"Add the {plan.name} project",
         author=author,
         login=login,
-        config_dir=projects_path.parent,
+        config_dir=config_path.parent,
     )
     if problem is not None:
-        raise ValueError(f"Added to {projects_path} but could not push it: {problem}")
+        raise ValueError(f"Added to {config_path} but could not push it: {problem}")
     channel = get_channel_name(project_name=plan.name)
     lines.append(f"Added {plan.name!r} to the platform; its channel #{channel} appears shortly")
 
@@ -416,9 +417,9 @@ def test_file() -> None:
         worker_agent="qwen_code",
         manager_name="Gardener",
     )
-    project = tomllib.loads(build_entry(plan, default_agent="qwen_code"))["projects"][0]
+    project = tomllib.loads(build_own_file(plan, default_agent="qwen_code"))
     assert project["manager"] == {"name": "Gardener"} and "workers" not in project
-    assert (project["repo"], project["active"], project["daily_cap"]) == ("ada/GardenPlanner", True, 10)
+    assert (project["repo"], project["name"], project["daily_cap"]) == ("ada/GardenPlanner", "Garden Planner", 10)
     plan_other = ProjectPlan(
         name="X",
         repo="ada/X",
@@ -427,8 +428,8 @@ def test_file() -> None:
         worker_name="Sprout",
         is_active=False,
     )
-    project_other = tomllib.loads(build_entry(plan_other, default_agent="qwen_code"))["projects"][0]
-    assert project_other["workers"] == [{"name": "Sprout", "agent": "claude_code"}] and not project_other["active"]
+    project_other = tomllib.loads(build_own_file(plan_other, default_agent="qwen_code"))
+    assert project_other["workers"] == [{"name": "Sprout", "agent": "claude_code"}]
 
     # A new repo goes under the owner the forge names, else the platform's own account
     store = MemoryForge(owner="ada", permission_by_repo={"ada/site": Permission.READ, "grace/tools": Permission.NONE})
@@ -447,9 +448,8 @@ def test_file() -> None:
             root = Path(root_text)
             _git(folder=root, arguments=["init", "-q", "--bare", "-b", "main", "remote.git"])
             (root / "config").mkdir()
-            platform_path = root / "config" / "platform.toml"
-            projects_path = root / "config" / "projects.toml"
-            platform_path.write_text(platform_text)
+            config_path = root / "config" / "config.toml"
+            config_path.write_text(platform_text)
             settings = Settings(
                 board=BoardSource(engine="memory"),
                 forge=forge,
@@ -466,13 +466,12 @@ def test_file() -> None:
                 other_repos=("ada/site", "grace/tools"),
             )
             def set_up() -> List[str]:
-                registry = load_registry(platform_path=platform_path, projects_path=projects_path)
+                registry = load_registry(config_path=config_path)
                 lines = set_up_project(
                     plan_full,
                     settings,
                     registry,
-                    platform_path=platform_path,
-                    projects_path=projects_path,
+                    config_path=config_path,
                     clone_url=str(root / "remote.git"),
                 )
                 return lines
@@ -490,12 +489,13 @@ def test_file() -> None:
             shown = _git(folder=root / "remote.git", arguments=["show", f"main:{CHARTER_RELATIVE}"]).stdout
             assert shown == "# Charter\n\nGrow things.\n"
             files = _git(folder=root / "remote.git", arguments=["ls-tree", "--name-only", "main"]).stdout.split()
-            assert "README.md" in files and ".gitignore" in files
+            assert "README.md" in files and ".gitignore" in files and PROJECT_FILE.parts[0] in files
             author = _git(folder=root / "remote.git", arguments=["log", "-1", "--format=%an", "main"]).stdout.strip()
             assert author == "bot"
 
             # The project is in the registry with its repo, and can't be set up twice
-            registry_after = load_registry(platform_path=platform_path, projects_path=projects_path)
+            registry_after = load_registry(config_path=config_path)
+            assert "name" not in tomllib.loads(config_path.read_text())["projects"][0]
             project_after = registry_after.entries[0].project
             assert (project_after.name, project_after.repo) == ("Garden Planner", "ada/GardenPlanner")
             with pytest.raises(ValueError, match="already a project"):

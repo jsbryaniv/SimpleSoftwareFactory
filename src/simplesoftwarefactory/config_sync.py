@@ -146,7 +146,7 @@ def test_file() -> None:
         # A plain folder: nothing happens
         plain = root / "plain"
         plain.mkdir()
-        (plain / "projects.toml").write_text("")
+        (plain / "config.toml").write_text("")
         assert find_config_repo(config_dir=plain) is None
         assert save_config(message="m", author=author, login=None, config_dir=plain) is None
         assert pull_config(config_dir=plain, code_root=root) is None
@@ -157,12 +157,12 @@ def test_file() -> None:
         config.mkdir(parents=True)
         _git(folder=repo, arguments=["init", "-q", "-b", "main"])
         (repo / "other.txt").write_text("not config\n")
-        (config / "projects.toml").write_text("[[projects]]\n")
+        (config / "config.toml").write_text("[[projects]]\n")
         assert find_config_repo(config_dir=config) == repo
         assert save_config(message="Add a project", author=author, login=None,
                            config_dir=config) is None
         log = _git(folder=repo, arguments=["log", "--name-only", "--format=%s"]).stdout
-        assert "Add a project" in log and "config/projects.toml" in log
+        assert "Add a project" in log and "config/config.toml" in log
         assert "other.txt" not in log
 
         # A .env is never committed

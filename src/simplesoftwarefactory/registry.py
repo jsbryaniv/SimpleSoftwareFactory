@@ -2,12 +2,20 @@
 """
 Registry
 
-Reads the platform's two config files (settings.CONFIG_DIR): platform.toml, the owner and this
-machine's setup, and projects.toml, the projects. This is the only place that says which
-projects exist, where their folders are, who is on each team, and whether it is active. A
-project's cards are the board's issues in its folder's GitHub repo.
+Reads the platform's config (folders.CONFIG_PATH): one file, `config.toml`, with the owner and this
+machine's setup, and the list of projects. This is the only place that says which projects
+exist, where their folders are, who is on each team, and whether it is active. A project's
+cards are the board's issues in its folder's GitHub repo.
 
-platform.toml:
+A project's own settings (its name, repo, team and daily cap) may be written in a file in its
+repo, `.ssf/project.toml`, so they travel with the repo and are the same wherever it is run. The
+config then only names the folder. A key written in the config's block for the project wins over
+the same key in the project's file, so one machine can run a project its own way.
+
+config.toml:
+
+    version = 1                          # Optional: the format's version
+    state_dir = "state"                  # Only in a config that is not the default one (folders.py)
 
     owner = "Ada"                        # How agents name you in their messages and prompts
     overseer = { name = "Overseer" }     # Optional: above every project's manager; Opus unless set
@@ -38,12 +46,13 @@ platform.toml:
     [accounts.acme-claude]               # Optional: accounts beyond the built-in ones
     ...
 
-projects.toml:
+    [[projects]]                         # A project whose settings are in its repo's file
+    folder = "~/Code/ShedBuilder"
 
-    [[projects]]
+    [[projects]]                         # A project written out here
     name = "Garden Planner"
     folder = "~/Code/GardenPlanner"      # The owner's checkout of its repo
-    active = true
+    active = true                        # Optional: false stops this machine working it
     daily_cap = 10                       # Runs per worker per day
     manager = { name = "Gardener" }      # Optional; agent defaults to claude_code
     workers = [                          # Optional; defaults to one "Worker"
@@ -84,6 +93,23 @@ every project's team (assign one a card in any project by name).
 
 Folders and file paths may start with ~ so the same files work on any machine with the same
 layout; relative paths are taken from the config folder.
+
+.ssf/project.toml, in a project's repo:
+
+    version = 1
+    name = "Shed Builder"
+    daily_cap = 10
+    manager = { name = "Foreman" }
+    workers = [{ name = "Joiner", instructions = "joiner.md" }]
+
+It may hold a project's `name`, `repo`, `branch`, `daily_cap`, `manager` and `workers`. It arrives
+with a clone, written by someone else, so it may not say which account pays for a member's runs
+(`account`, `billing`), and the files its members name must be inside the repo; relative paths
+are taken from the `.ssf` folder.
+
+A process may be limited to one project by naming it in the SSF_PROJECT variable (`ssf serve`
+does this when run inside a project's repo): the registry then holds that project alone, and no
+overseer or secretary.
 """
 
 # Annotation imports
@@ -93,14 +119,16 @@ if TYPE_CHECKING:
     from typing import Any, Dict, List
 
 # Regular imports
+import os
+import json
 import tomllib
 from pathlib import Path
 from dataclasses import dataclass, field
 
 # Local imports
-from simplesoftwarefactory.settings import CONFIG_DIR, DEFAULT_ENGINES, ENGINE_TABLES, ENGINES_TABLE, JOB_BOARD
-from simplesoftwarefactory.folders import ConfigMissingError
-from simplesoftwarefactory.settings import PLATFORM_PATH, PROJECTS_PATH
+from simplesoftwarefactory.settings import DEFAULT_ENGINES, ENGINE_TABLES, ENGINES_TABLE, JOB_BOARD
+from simplesoftwarefactory.folders import CLONE_ROOT, CONFIG_DIR, CONFIG_FILE, CONFIG_PATH, STATE_KEY
+from simplesoftwarefactory.folders import ConfigError, ConfigMissingError, explain_missing_config
 from simplesoftwarefactory.local_model import ModelServer, parse_model_server
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, AGENTS, Member
 from simplesoftwarefactory.projects import Project
@@ -116,13 +144,30 @@ from simplesoftwarefactory.accounts import Account, parse_accounts, resolve_acco
 # --- Constants
 # ------------------------------------
 
-# What each config file may hold: the platform's own keys, and the tables of the engines (settings.py reads those)
-PLATFORM_KEYS = ("owner", "overseer", "secretary", "shared_workers", "dispatcher", "defaults", "model_server",
-                 "accounts", ENGINES_TABLE, *ENGINE_TABLES)
+# The format's version: a file with a later one was written for a newer release
+VERSION_KEY = "version"
+VERSION     = 1
+
+# What the config may hold: the platform's own keys, the tables of the engines (settings.py reads those), and the
+# projects
+CONFIG_KEYS = (VERSION_KEY, STATE_KEY, "owner", "overseer", "secretary", "shared_workers", "dispatcher", "defaults",
+               "model_server", "accounts", ENGINES_TABLE, *ENGINE_TABLES, "projects")
+
+# What a project's block in the config may hold, and which of those its own file may (the rest belong to the machine)
+PROJECT_KEYS      = ("name", "folder", "repo", "branch", "active", "daily_cap", "manager", "workers", "account")
+PROJECT_FILE_KEYS = (VERSION_KEY, "name", "repo", "branch", "daily_cap", "manager", "workers")
+
+# A project's own file, from its folder
+PROJECT_FILE = Path(".ssf") / "project.toml"
+
+# What a member in a project's own file may not set: which account pays is the machine's owner's to say
+MEMBER_KEYS_OWNER = ("account", "billing")
+
+# The environment variable that limits a process to one project, by name
+ONLY_VARIABLE = "SSF_PROJECT"
 
 # The board engine that finds its board by a number in [github]
 ENGINE_GITHUB_PROJECTS = "github_projects"
-PROJECTS_KEYS = ("projects",)
 
 # A team's defaults: Claude manages; workers run on [defaults] worker_agent, else Claude Code
 DEFAULT_MANAGER  = {"name": "Manager", "agent": AGENT_CLAUDE_CODE, "role": ROLE_MANAGER}
@@ -215,7 +260,7 @@ class ProjectEntry:
 @dataclass(frozen=True)
 class Registry:
     """
-    Everything in platform.toml and projects.toml.
+    Everything in the config and the projects' own files.
 
     --- Attributes ---
     dispatcher
@@ -228,7 +273,7 @@ class Registry:
         The optional secretary: a second top-level agent that runs exactly like the overseer, on
         its own channel, session and model. Hands anything beyond routine admin to the overseer.
     accounts
-        Every account by name: the built-in ones, the model server's and platform.toml's
+        Every account by name: the built-in ones, the model server's and the config's
         (accounts.py).
     owner
         How agents name the owner, the person they work for.
@@ -289,6 +334,124 @@ def _resolve(path_text: str, base: Path) -> Path:
     return path if path.is_absolute() else base / path
 
 
+# Refuse a path that leaves a project's folder
+def _check_inside(path: Path, root: Path | None) -> None:
+    """Raise ValueError if root is set and the path is not inside it: a project's file may only name its own."""
+    if root is not None and not path.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"{root / PROJECT_FILE} names {path}, which is outside the project's folder.")
+
+
+# Check a file's format version
+def _check_version(document: Dict[str, Any], path: Path) -> None:
+    """Raise ConfigError if the file was written for a later release than this one."""
+    version = document.get(VERSION_KEY, VERSION)
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise ConfigError(f"{path}: `{VERSION_KEY}` must be a whole number, got {version!r}.")
+    if version > VERSION:
+        raise ConfigError(
+            f"{path} is version {version}, written for a newer release than this one (which reads version "
+            f"{VERSION}). Upgrade the platform.",
+        )
+
+
+# Read a project's own file
+def read_project_file(folder: Path) -> Dict[str, Any] | None:
+    """
+    Read the settings a project keeps in its repo.
+
+    --- Arguments ---
+    folder
+        The project's folder.
+    --- Returns ---
+        The file's keys without its version, or None when the project has no file.
+    --- Raises ---
+    ValueError
+        If the file is not valid, or holds a key that belongs to the machine's config.
+    """
+
+    # No file: the project is written out in the config
+    path = folder / PROJECT_FILE
+    if not path.is_file():
+        return None
+
+    # Decode and check it
+    try:
+        document = tomllib.loads(path.read_text())
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(f"{path} is not valid TOML: {error}") from error
+    _check_version(document=document, path=path)
+    unknown = [key for key in document if key not in PROJECT_FILE_KEYS]
+    if len(unknown) > 0:
+        raise ValueError(
+            f"{path}: unknown keys {unknown}. It may hold {list(PROJECT_FILE_KEYS)}; the rest of a project's "
+            f"settings ({[key for key in PROJECT_KEYS if key not in PROJECT_FILE_KEYS]}) go in your own config.",
+        )
+    values = {key: value for key, value in document.items() if key != VERSION_KEY}
+
+    # Return output
+    return values
+
+
+# One project's settings, and where each came from
+@dataclass(frozen=True)
+class ProjectSettings:
+    """
+    A project's settings as decoded, before they are validated.
+
+    --- Attributes ---
+    folder
+        The project's folder.
+    values
+        The settings in effect, by key: the project's own file, overlaid by its block in the config.
+    origins
+        The file each key in effect was read from.
+    """
+
+    folder  : Path
+    values  : Dict[str, Any]
+    origins : Dict[str, Path]
+
+
+# Gather one project's settings from its block and its own file
+def read_project_settings(item: Dict[str, Any], *, base: Path, config_path: Path) -> ProjectSettings:
+    """
+    Combine a project's block in the config with the file in its repo, if it has one. The block wins.
+
+    --- Arguments ---
+    item
+        The project's block in the config. Untyped because it is a config file.
+    base
+        The folder a relative `folder` is taken from.
+    config_path
+        The config file, named as the origin of the block's keys.
+    --- Returns ---
+        The settings in effect and where each came from.
+    --- Raises ---
+    ValueError
+        If the block has no folder or an unknown key, or the project's file is not valid.
+    """
+
+    # Check the block
+    if "folder" not in item:
+        raise ValueError(f"A project in {config_path} has no `folder`: {dict(item)!r}")
+    unknown = [key for key in item if key not in PROJECT_KEYS]
+    if len(unknown) > 0:
+        raise ValueError(f"{config_path}: unknown project keys {unknown}. Known keys: {list(PROJECT_KEYS)}")
+    folder = _resolve(path_text=str(item["folder"]), base=base)
+
+    # Start from the project's own file, then lay the block over it
+    own = read_project_file(folder=folder) or {}
+    values = {**own, **item}
+    origins = {key: folder / PROJECT_FILE for key in own}
+    origins.update({key: config_path for key in item})
+
+    # Assemble output
+    settings = ProjectSettings(folder=folder, values=values, origins=origins)
+
+    # Return output
+    return settings
+
+
 # Build one team member from its config
 def parse_member(
     item: Dict[str, Any],
@@ -297,6 +460,7 @@ def parse_member(
     *,
     accounts: Dict[str, Account] | None = None,
     project_account: str | None = None,
+    root: Path | None = None,
 ) -> Member:
     """
     Build a team member from its inline settings, its worker file (if it names one), and the
@@ -313,6 +477,9 @@ def parse_member(
         Every account by name; None means only the built-in ones.
     project_account
         The account the member's project names, if any.
+    root
+        Set for a member written in a project's own file: the project's folder, which the files the member names
+        must be inside, and which marks the member as unable to choose its account.
     --- Returns ---
         The team member.
     --- Raises ---
@@ -325,6 +492,7 @@ def parse_member(
     instructions_base = base
     if "file" in item:
         file_path = _resolve(path_text=str(item["file"]), base=base)
+        _check_inside(path=file_path, root=root)
         options.update(tomllib.loads(file_path.read_text()))
         instructions_base = file_path.parent
     if "instructions" in item:
@@ -335,11 +503,18 @@ def parse_member(
     unknown = [key for key in options if key not in MEMBER_KEYS]
     if len(unknown) > 0:
         raise ValueError(f"Unknown team member keys {unknown}. Known keys: {list(MEMBER_KEYS)}")
+    refused = [key for key in options if key in MEMBER_KEYS_OWNER]
+    if root is not None and len(refused) > 0:
+        raise ValueError(
+            f"A member in {root / PROJECT_FILE} sets {refused}: which account pays for its runs is set in "
+            f"your own config, in the project's block.",
+        )
 
     # Read instructions
     instructions = ""
     if "instructions" in options:
         path = _resolve(path_text=str(options["instructions"]), base=instructions_base)
+        _check_inside(path=path, root=root)
         instructions = path.read_text().strip()
 
     # Read session settings (bool is an int in Python, so it is refused by name)
@@ -394,16 +569,25 @@ def parse_member(
 
 
 # Build the registry from the decoded config
-def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registry:
+def parse_registry(
+    document: Dict[str, Any],
+    base: Path = CONFIG_DIR,
+    *,
+    only: str | None = None,
+    config_path: Path | None = None,
+) -> Registry:
     """
-    Turn the decoded config (platform.toml's keys plus projects.toml's `projects`, as
-    merge_config makes it) into a Registry, validating it.
+    Turn the decoded config into a Registry, validating it. Reads each project's own file, if it has one.
 
     --- Arguments ---
     document
         Decoded TOML. Untyped because it is a config file.
     base
-        Folder that relative paths (worker files, instructions) are taken from.
+        Folder that relative paths (project folders, worker files, instructions) are taken from.
+    only
+        A project's name, to keep that project alone and no overseer or secretary. None or empty keeps everything.
+    config_path
+        The file the document was read from, for messages. None names the config file in the base folder.
     --- Returns ---
         The validated registry.
     --- Raises ---
@@ -412,7 +596,17 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
         team) share a name.
     """
 
+    # Check the file's version and keys
+    if config_path is None:
+        config_path = base / CONFIG_FILE
+    _check_version(document=document, path=config_path)
+    unknown = [key for key in document if key not in CONFIG_KEYS]
+    if len(unknown) > 0:
+        raise ValueError(f"{config_path}: unknown keys {unknown}. It may hold {list(CONFIG_KEYS)}.")
+
     # Read dispatcher settings
+    if "dispatcher" not in document:
+        raise ValueError(f"{config_path} needs a [dispatcher] table: the working hours and the limits on runs.")
     section = document["dispatcher"]
     dispatcher = DispatcherSettings(
         timezone=str(section["timezone"]),
@@ -440,11 +634,11 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
     # Read the owner and the board
     owner = str(document.get("owner", "")).strip()
     if owner == "":
-        raise ValueError("platform.toml needs `owner`: how agents name you, such as \"Ada\".")
+        raise ValueError("The config needs `owner`: how agents name you, such as \"Ada\".")
     github = document.get("github", {})
     board_engine = str(document.get(ENGINES_TABLE, {}).get(JOB_BOARD, DEFAULT_ENGINES[JOB_BOARD]))
     if board_engine == ENGINE_GITHUB_PROJECTS and "board" not in github:
-        raise ValueError("platform.toml's [github] section needs `board`: the board's number.")
+        raise ValueError("The config's [github] section needs `board`: the board's number.")
     board_number = int(github.get("board", 0))
 
     # Read the defaults, the model server and the accounts
@@ -469,41 +663,56 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
     secretary = None
     if "secretary" in document:
         if overseer is None:
-            raise ValueError("platform.toml sets a secretary but no overseer: the secretary hands "
+            raise ValueError("The config sets a secretary but no overseer: the secretary hands "
                              "anything beyond routine admin to the overseer.")
         secretary = parse_member(item=document["secretary"], defaults=DEFAULT_SECRETARY,
                                  base=base, accounts=accounts)
     shared = [parse_member(item=worker, defaults=default_worker, base=base, accounts=accounts)
               for worker in document.get("shared_workers", [])]
 
-    # Read projects
+    # Read projects, each from its block here and its own file
     entries: List[ProjectEntry] = []
     for item in document.get("projects", []):
+        settings = read_project_settings(item=item, base=base, config_path=config_path)
+        values = settings.values
+        name = str(values.get("name", settings.folder.name))
+        if "daily_cap" not in values:
+            raise ValueError(f"{name} needs `daily_cap`: the most runs per worker per day.")
         project = Project(
-            name=str(item["name"]),
-            folder=Path(str(item["folder"])).expanduser(),
+            name=name,
+            folder=settings.folder,
             board_number=board_number,
             owner=owner,
-            repo=str(item["repo"]) if "repo" in item else None,
-            branch=str(item["branch"]) if "branch" in item else None,
+            repo=str(values["repo"]) if "repo" in values else None,
+            branch=str(values["branch"]) if "branch" in values else None,
         )
-        project_account = str(item["account"]) if "account" in item else None
+        project_account = str(values["account"]) if "account" in values else None
         if project_account is not None and project_account not in accounts:
             raise ValueError(f"{project.name}: unknown account {project_account!r}. "
                              f"Known accounts: {sorted(accounts)}")
-        manager = parse_member(item=item.get("manager", {}), defaults=DEFAULT_MANAGER, base=base,
-                               accounts=accounts, project_account=project_account)
-        workers = [parse_member(item=worker, defaults=default_worker, base=base,
-                                accounts=accounts, project_account=project_account)
-                   for worker in item.get("workers", [{}])]
+
+        # A member written in the project's own file takes its paths from there, and stays inside the folder
+        def build_member(member_item: Dict[str, Any], defaults: Dict[str, str], key: str) -> Member:
+            is_own = settings.origins.get(key) not in (None, config_path)
+            member = parse_member(
+                item=member_item,
+                defaults=defaults,
+                base=(settings.folder / PROJECT_FILE).parent if is_own else base,
+                accounts=accounts,
+                project_account=project_account,
+                root=settings.folder if is_own else None,
+            )
+            return member
+        manager = build_member(values.get("manager", {}), DEFAULT_MANAGER, "manager")
+        workers = [build_member(worker, default_worker, "workers") for worker in values.get("workers", [{}])]
         names = [member.name.lower() for member in [manager, *workers, *shared]]
         if len(workers) == 0 or len(set(names)) != len(names):
             raise ValueError(f"{project.name} needs at least one worker, and every member of "
                              f"its team needs a different name, got {names}")
         entries.append(ProjectEntry(
             project=project,
-            active=bool(item["active"]),
-            daily_cap=int(item["daily_cap"]),
+            active=bool(values.get("active", True)),
+            daily_cap=int(values["daily_cap"]),
             manager=manager,
             workers=workers,
             shared=shared,
@@ -516,6 +725,15 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
         raise ValueError(f"Project names (and the overseer's and secretary's) must be unique, "
                          f"got {names}")
 
+    # Keep one project alone, when asked: its team, and nobody above it
+    if only:
+        entries = [entry for entry in entries if entry.project.name == only]
+        if len(entries) == 0:
+            raise ValueError(f"No project named {only!r} in {config_path} (asked for by {ONLY_VARIABLE}). "
+                             f"Known projects: {names}")
+        overseer = None
+        secretary = None
+
     # Assemble registry
     registry = Registry(dispatcher=dispatcher, entries=entries, overseer=overseer,
                         secretary=secretary, accounts=accounts, owner=owner,
@@ -526,52 +744,192 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
     return registry
 
 
-# Combine the two config files into one document
-def merge_config(platform: Dict[str, Any], projects: Dict[str, Any]) -> Dict[str, Any]:
+# Load the config file
+def load_registry(config_path: Path = CONFIG_PATH, *, only: str | None = None) -> Registry:
     """
-    Return platform.toml's keys plus projects.toml's `projects`, checking each file holds only
-    its own keys.
-
-    --- Raises ---
-    ValueError
-        If a key is in the wrong file or unknown.
-    """
-    for name, document, keys in (("platform.toml", platform, PLATFORM_KEYS),
-                                 ("projects.toml", projects, PROJECTS_KEYS)):
-        unknown = [key for key in document if key not in keys]
-        if len(unknown) > 0:
-            raise ValueError(f"{name}: unknown keys {unknown}. It may hold {list(keys)}.")
-    return {**platform, "projects": projects.get("projects", [])}
-
-
-# Load the config files
-def load_registry(platform_path: Path = PLATFORM_PATH,
-                  projects_path: Path = PROJECTS_PATH) -> Registry:
-    """
-    Read and validate platform.toml and projects.toml.
+    Read and validate the config, and each project's own file.
 
     --- Arguments ---
-    platform_path
-        platform.toml's location. Defaults to the config folder's.
-    projects_path
-        projects.toml's location. Defaults to the config folder's.
+    config_path
+        The config file. Defaults to the one in use.
+    only
+        A project's name, to keep that project alone. None takes it from the SSF_PROJECT variable, which is
+        usually unset; an empty name keeps every project whatever the variable says.
     --- Returns ---
         The validated registry.
+    --- Raises ---
+    ConfigMissingError
+        If there is no config file yet.
     """
 
-    # Decode the files (projects.toml may be missing before the first project)
-    if not platform_path.exists():
-        raise ConfigMissingError(f"No {platform_path.name} in {platform_path.parent}. Run "
-                         f"`ssf setup`, or set SSF_CONFIG to your config folder.")
-    platform = tomllib.loads(platform_path.read_text())
-    projects = tomllib.loads(projects_path.read_text()) if projects_path.exists() else {}
+    # Fail loudly when there is no config yet
+    if not config_path.exists():
+        raise ConfigMissingError(explain_missing_config(config_path, clone_root=CLONE_ROOT))
 
-    # Parse, taking relative paths from the config folder
-    registry = parse_registry(document=merge_config(platform=platform, projects=projects),
-                              base=projects_path.parent)
+    # Decode and parse it, taking relative paths from its folder
+    try:
+        document = tomllib.loads(config_path.read_text())
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(f"{config_path} is not valid TOML: {error}") from error
+    if only is None:
+        only = os.environ.get(ONLY_VARIABLE, "")
+    registry = parse_registry(document=document, base=config_path.parent, only=only, config_path=config_path)
 
     # Return output
     return registry
+
+
+# Say which project a command means when it names none
+def get_default_project(registry: Registry, name: str | None = None, *, folder: Path | None = None) -> str:
+    """
+    Return the project a command is about: the one it names, else the one whose repo it is run in, else the only
+    project there is.
+
+    --- Arguments ---
+    registry
+        The registry.
+    name
+        The project the command named, or None.
+    folder
+        The folder the command is run in. None is the current one.
+    --- Returns ---
+        The project's name.
+    --- Raises ---
+    ValueError
+        If no project is named and there is no single one to take.
+    """
+
+    # The one named, then the one here, then the only one
+    if name is None:
+        entry = find_entry_at(registry, folder if folder is not None else Path.cwd())
+        if entry is None and len(registry.entries) == 1:
+            entry = registry.entries[0]
+        if entry is None:
+            known = [entry.project.name for entry in registry.entries]
+            raise ValueError(f"Name the project with --project, or run this inside its repo. Projects: {known}")
+        name = entry.project.name
+
+    # Return output
+    return name
+
+
+# Write a project's own file
+def build_project_file(
+    *,
+    name: str,
+    daily_cap: int,
+    repo: str | None = None,
+    manager_name: str | None = None,
+    worker_name: str | None = None,
+    worker_agent: str | None = None,
+) -> str:
+    """
+    Write the text of a project's own file (PROJECT_FILE). The team is written out only where it is not the
+    default: a "Manager", and one "Worker" on the machine's default tool.
+
+    --- Arguments ---
+    name
+        The project's name.
+    daily_cap
+        The most runs per worker per day.
+    repo
+        Its repo on the forge, as owner/name. None leaves it to be read from the folder's git remote.
+    manager_name
+        The manager's name. None takes the default.
+    worker_name
+        The worker's name. None takes the default.
+    worker_agent
+        The tool the worker runs. None takes the machine's default.
+    --- Returns ---
+        The file's text.
+    """
+
+    # The project, then its team where it differs from the default
+    lines = [
+        "# This project's settings for SimpleSoftwareFactory. Whoever runs the project supplies their own logins.",
+        f"{VERSION_KEY} = {VERSION}",
+        f"name = {json.dumps(name)}",
+    ]
+    if repo is not None:
+        lines.append(f"repo = {json.dumps(repo)}")
+    lines.append(f"daily_cap = {daily_cap}")
+    if manager_name is not None:
+        lines.append(f"manager = {{ name = {json.dumps(manager_name)} }}")
+    if worker_name is not None or worker_agent is not None:
+        worker = [f"name = {json.dumps(worker_name or DEFAULT_WORKER['name'])}"]
+        if worker_agent is not None:
+            worker.append(f"agent = {json.dumps(worker_agent)}")
+        lines.append(f"workers = [{{ {', '.join(worker)} }}]")
+    text = "\n".join(lines) + "\n"
+
+    # Return output
+    return text
+
+
+# Add a project to the config
+def register_project(folder_text: str, *, config_path: Path = CONFIG_PATH, is_active: bool = True) -> Registry:
+    """
+    Add a project's folder to the config's list, so this machine runs it. Writes to the config file, and leaves it
+    as it was if the result does not read back.
+
+    --- Arguments ---
+    folder_text
+        The project's folder as it should be written (`~` allowed). Its settings are in its own file.
+    config_path
+        The config file.
+    is_active
+        Whether this machine works the project's cards from the start.
+    --- Returns ---
+        The registry with the project in it.
+    --- Raises ---
+    ValueError
+        If the folder is already a project, or the config with it added is not valid.
+    """
+
+    # A folder is listed once
+    folder = _resolve(path_text=folder_text, base=config_path.parent)
+    registry = load_registry(config_path=config_path, only="")
+    if any(entry.project.folder.resolve() == folder.resolve() for entry in registry.entries):
+        raise ValueError(f"{folder} is already a project in {config_path}.")
+
+    # Append its block, and check the whole config still reads
+    before = config_path.read_text()
+    lines = ["", "[[projects]]", f"folder = {json.dumps(folder_text)}"]
+    if not is_active:
+        lines.append("active = false")
+    config_path.write_text(before.rstrip("\n") + "\n" + "\n".join(lines) + "\n")
+    try:
+        registry = load_registry(config_path=config_path, only="")
+    except ValueError:
+        config_path.write_text(before)
+        raise
+
+    # Return output
+    return registry
+
+
+# Find the project a folder is in
+def find_entry_at(registry: Registry, folder: Path) -> ProjectEntry | None:
+    """
+    Return the project whose folder is this one or holds it, or None.
+
+    --- Arguments ---
+    registry
+        The registry.
+    folder
+        A folder, such as the one a command is run in.
+    --- Returns ---
+        The project there; the most deeply nested one when projects are inside each other.
+    """
+
+    # Keep the projects that hold the folder, and take the deepest
+    here = folder.resolve()
+    holding = [entry for entry in registry.entries if here.is_relative_to(entry.project.folder.resolve())]
+    holding.sort(key=lambda entry: len(entry.project.folder.resolve().parts))
+    entry = holding[-1] if len(holding) > 0 else None
+
+    # Return output
+    return entry
 
 
 # Find one project's entry by name
@@ -652,8 +1010,6 @@ def test_file() -> None:
     # A platform on another board needs no GitHub board number, and may carry the engines' own tables
     document_web = {**document, "github": {"board_owner": "ada"}, "engines": {"board": "web"}, "web": {"port": 9000}}
     assert parse_registry(document=document_web).board_number == 0
-    merged = merge_config(platform={"owner": "Ada", "engines": {"board": "web"}, "web": {}}, projects={})
-    assert merged["engines"] == {"board": "web"}
     assert entry.project.board_number == 7 and registry.owner == "Ada"
     assert registry.model_server is None and registry.worker_agent == AGENT_CLAUDE_CODE
 
@@ -683,18 +1039,91 @@ def test_file() -> None:
             raise AssertionError(f"Expected {expected!r}")
         except ValueError as error:
             assert expected in str(error), error
-    for platform_bad, projects_bad in (({"projects": []}, {}), ({}, {"dispatcher": {}})):
+    for bad_document, expected in (
+            ({**document, "platform": {}}, "unknown keys"),
+            ({**document, "version": 2}, "newer release"),
+            ({**document, "projects": [{"name": "Lost"}]}, "no `folder`"),
+            ({**document, "projects": [{"folder": "/nonexistent/x", "cap": 1}]}, "unknown project keys"),
+            ({**document, "projects": [{"folder": "/nonexistent/x"}]}, "needs `daily_cap`")):
         try:
-            merge_config(platform=platform_bad, projects=projects_bad)
-            raise AssertionError("Expected a key in the wrong file to raise")
+            parse_registry(document=bad_document)
+            raise AssertionError(f"Expected {expected!r}")
         except ValueError as error:
-            assert "unknown keys" in str(error)
-    platform_only = {key: value for key, value in document.items() if key != "projects"}
-    assert merge_config(platform=platform_only, projects={"projects": document["projects"]},
-                        ) == document
+            assert expected in str(error), error
+
+    # A project may keep its settings in its own repo: the config names the folder, and its block wins
+    import tempfile
+    with tempfile.TemporaryDirectory() as folder_text:
+        root = Path(folder_text).resolve()
+        shed = root / "shed"
+        (shed / PROJECT_FILE).parent.mkdir(parents=True)
+        (shed / PROJECT_FILE).write_text(
+            'version = 1\nname = "Shed Builder"\ndaily_cap = 4\nmanager = { name = "Foreman" }\n'
+            'workers = [{ name = "Joiner", instructions = "joiner.md" }]\n')
+        (shed / PROJECT_FILE).with_name("joiner.md").write_text("Measure twice.\n")
+        document_own = {**document, "projects": [*document["projects"], {"folder": "shed"}]}
+        registry_own = parse_registry(document=document_own, base=root)
+        entry_own = find_entry(registry=registry_own, name="Shed Builder")
+        assert (entry_own.daily_cap, entry_own.active, entry_own.manager.name) == (4, True, "Foreman")
+        assert entry_own.workers[0].instructions == "Measure twice." and entry_own.project.folder == shed
+        document_over = {**document, "projects": [{"folder": "shed", "daily_cap": 9, "active": False}]}
+        entry_over = parse_registry(document=document_over, base=root).entries[0]
+        assert entry_over.project.name == "Shed Builder"
+        assert (entry_over.daily_cap, entry_over.active) == (9, False)
+        settings_own = read_project_settings({"folder": "shed", "daily_cap": 9}, base=root, config_path=root / "c")
+        assert settings_own.origins["daily_cap"] == root / "c" and settings_own.origins["name"] == shed / PROJECT_FILE
+
+        # A project's file is written, its folder is registered once, and a config it breaks is left as it was
+        config_file = root / CONFIG_FILE
+        config_file.write_text(
+            'owner = "Ada"\n[engines]\nboard = "web"\n[dispatcher]\ntimezone = "UTC"\nstart_hour = 7\n'
+            "end_hour = 21\nrun_time_limit_minutes = 180\nstall_hours = 6\nmax_concurrent_runs = 1\n")
+        barn = root / "barn"
+        (barn / PROJECT_FILE).parent.mkdir(parents=True)
+        (barn / PROJECT_FILE).write_text(build_project_file(name="Barn", daily_cap=3, worker_name="Hand"))
+        registered = register_project(str(barn), config_path=config_file, is_active=False)
+        entry_barn = find_entry(registry=registered, name="Barn")
+        assert (entry_barn.daily_cap, entry_barn.active, entry_barn.workers[0].name) == (3, False, "Hand")
+        text_before = config_file.read_text()
+        for folder_bad, expected in ((str(barn), "already a project"), (str(root / "empty"), "daily_cap")):
+            try:
+                register_project(folder_bad, config_path=config_file)
+                raise AssertionError(f"Expected {expected!r}")
+            except ValueError as error:
+                assert expected in str(error), error
+        assert config_file.read_text() == text_before
+
+        # The project a folder is in, and one project kept alone with nobody above it
+        assert find_entry_at(registry_own, shed / ".ssf") == entry_own and find_entry_at(registry_own, root) is None
+        document_top = {**document_own, "overseer": {"name": "Overseer"}}
+        registry_one = parse_registry(document=document_top, base=root, only="Shed Builder")
+        assert [entry.project.name for entry in registry_one.entries] == ["Shed Builder"]
+        assert registry_one.overseer is None and parse_registry(document=document_top, base=root).overseer is not None
+
+        # A command that names no project means the one it is run in, else the only one there is
+        assert get_default_project(registry_own, folder=shed) == "Shed Builder"
+        assert get_default_project(registry_own, "Animal Facts", folder=shed) == "Animal Facts"
+        assert get_default_project(registry_one, folder=root) == "Shed Builder"
+        try:
+            get_default_project(registry_own, folder=root)
+            raise AssertionError("A project was guessed among several")
+        except ValueError as error:
+            assert "--project" in str(error)
+
+        # A project's file may not say who pays, hold the machine's keys, or name files outside its folder
+        (root / "secret.md").write_text("private\n")
+        for text, expected in (
+                ('daily_cap = 1\nworkers = [{ name = "A", billing = "api" }]\n', "which account pays"),
+                ('daily_cap = 1\naccount = "acme"\n', "go in your own config"),
+                ('daily_cap = 1\nworkers = [{ name = "A", instructions = "../../secret.md" }]\n', "outside")):
+            (shed / PROJECT_FILE).write_text(text)
+            try:
+                parse_registry(document=document_own, base=root)
+                raise AssertionError(f"Expected {expected!r}")
+            except ValueError as error:
+                assert expected in str(error), error
 
     # A named team, with a worker defined in a file whose instructions sit beside it
-    import tempfile
     with tempfile.TemporaryDirectory() as folder_text:
         folder = Path(folder_text)
         (folder / "workers").mkdir()

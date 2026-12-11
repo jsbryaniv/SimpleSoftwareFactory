@@ -53,7 +53,7 @@ def _get_settings(source: BoardSource) -> Settings:
     if OPTION_TOKEN not in source.options or OPTION_OWNER not in source.options:
         raise ValueError(
             "The GitHub board needs a token (GITHUB_TOKEN in the config folder's .env) and its owner "
-            "(`board_owner` under [github] in platform.toml).",
+            "(`board_owner` under [github] in config.toml).",
         )
     settings = Settings(
         github_token=source.options[OPTION_TOKEN],

@@ -18,7 +18,7 @@ Where posts go:
 Each post has a speaker, shown as its sender in Discord (the bridge posts through webhooks):
 the project's manager (its replies, and its answers to the overseer's questions), its worker
 (card moves, its replies and its questions), or "Platform" (summaries and every ping). Projects
-name their manager and worker in projects.toml. A post stored with its own speaker (the
+name their manager and worker in config.toml. A post stored with its own speaker (the
 overseer's relayed instructions and questions in a project's channel) is sent under that name.
 
 Channels are found by name: each project's channel is its name in lowercase with dashes

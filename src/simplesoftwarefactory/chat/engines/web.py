@@ -6,7 +6,7 @@ A chat the platform hosts itself: one web page, served from this machine, with a
 shared ones, where the owner writes to the agents and reads what they post. It needs no account anywhere and no
 package beyond Python's own. The messages are kept in a small database of its own beside the platform's state.
 
-It listens on this machine only unless platform.toml says otherwise:
+It listens on this machine only unless config.toml says otherwise:
 
     [engines]
     chat = "web"

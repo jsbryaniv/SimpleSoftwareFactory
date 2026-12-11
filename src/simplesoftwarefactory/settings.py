@@ -4,15 +4,13 @@ Settings
 
 Where the platform's configuration lives, and which tool does each of its jobs.
 
-All configuration is in one folder, CONFIG_DIR: `config/` beside the code (git-ignored, so a private config repo can be
-cloned there), or the folder the SSF_CONFIG variable names. It holds three files:
+All configuration is in one file, `config.toml` (folders.CONFIG_PATH): the owner, this machine's setup and the list of
+projects. The registry reads most of it; this module reads the parts that choose and configure tools. Beside it may be:
 
-- `platform.toml`: the owner and this machine's setup. The registry reads most of it; this module reads the parts that
-  choose and configure tools.
-- `projects.toml`: the projects and their teams (the registry).
-- `.env`: secrets only, such as access tokens. Never committed.
+- `.env`: secrets only, such as access tokens. Never committed. Optional: the same names set in the process environment
+  work too, and win.
 
-Each job that more than one tool can do has an engine, chosen in `platform.toml`:
+Each job that more than one tool can do has an engine, chosen in `config.toml`:
 
     [engines]                    # Optional: left out, each job uses the tool shown here
     board  = "github_projects"   # Where the cards are
@@ -47,7 +45,8 @@ from dotenv import dotenv_values
 
 # Local imports
 from simplesoftwarefactory.git_sync import GitLogin
-from simplesoftwarefactory.folders import CONFIG_DIR, CONFIG_VARIABLE, ConfigMissingError
+from simplesoftwarefactory.folders import CLONE_ROOT, CONFIG_DIR, CONFIG_PATH, ENV_FILE
+from simplesoftwarefactory.folders import ConfigError, ConfigMissingError, explain_missing_config
 from simplesoftwarefactory.datatypes.cards import BoardSource
 from simplesoftwarefactory.datatypes.pulls import ForgeSource
 from simplesoftwarefactory.datatypes.messages import ChatSource
@@ -57,10 +56,8 @@ from simplesoftwarefactory.datatypes.messages import ChatSource
 # --- Constants
 # ------------------------------------
 
-# The config folder's files
-PLATFORM_PATH = CONFIG_DIR / "platform.toml"
-PROJECTS_PATH = CONFIG_DIR / "projects.toml"
-ENV_PATH      = CONFIG_DIR / ".env"
+# The secrets file, beside the config
+ENV_PATH = CONFIG_DIR / ENV_FILE
 
 # Environment variable names
 ENV_GITHUB_TOKEN      = "GITHUB_TOKEN"
@@ -80,12 +77,12 @@ DEFAULT_ENGINES = {
     JOB_CHECKS : "docker",
 }
 
-# The platform.toml table an engine's options come from, where it is not the engine's own name
+# The config.toml table an engine's options come from, where it is not the engine's own name
 ENGINE_SECTIONS = {
     "github_projects" : "github",
 }
 
-# The platform.toml tables that belong to the engines: the one that chooses them, and the ones that configure them
+# The config.toml tables that belong to the engines: the one that chooses them, and the ones that configure them
 ENGINES_TABLE = "engines"
 ENGINE_TABLES = ("github", "discord", "vikunja", "web")
 
@@ -169,13 +166,13 @@ def get_forge_host(settings: Settings) -> str:
 # Collect what one engine needs from the config and the secrets
 def get_engine_options(engine: str, platform: Mapping[str, Any], environment: Mapping[str, str]) -> Dict[str, Any]:
     """
-    Build an engine's options: its table in platform.toml, and its secret as `token` when one is set.
+    Build an engine's options: its table in config.toml, and its secret as `token` when one is set.
 
     --- Arguments ---
     engine
         The engine's name.
     platform
-        The decoded platform.toml.
+        The decoded config.toml.
     environment
         The secrets, by variable name.
     --- Returns ---
@@ -204,7 +201,7 @@ def parse_settings(environment: Mapping[str, str], platform: Mapping[str, Any]) 
     environment
         The secrets, by variable name: the `.env` overlaid by the process environment.
     platform
-        The decoded platform.toml.
+        The decoded config.toml.
     --- Returns ---
         The platform's tools.
     """
@@ -212,7 +209,7 @@ def parse_settings(environment: Mapping[str, str], platform: Mapping[str, Any]) 
     # Read the chosen engines, falling back to the defaults
     chosen = platform.get(ENGINES_TABLE, {})
     if not isinstance(chosen, dict) or any(job not in DEFAULT_ENGINES for job in chosen):
-        raise ValueError(f"[engines] in {PLATFORM_PATH} may set only {', '.join(DEFAULT_ENGINES)}.")
+        raise ValueError(f"[engines] in {CONFIG_PATH} may set only {', '.join(DEFAULT_ENGINES)}.")
     engines = {job: str(chosen.get(job, default)).strip() for job, default in DEFAULT_ENGINES.items()}
 
     # Build one source per job
@@ -237,28 +234,31 @@ def parse_settings(environment: Mapping[str, str], platform: Mapping[str, Any]) 
 
 
 # Load the settings from the config folder and the process environment
-def load_settings(env_path: Path = ENV_PATH, platform_path: Path = PLATFORM_PATH) -> Settings:
+def load_settings(env_path: Path = ENV_PATH, config_path: Path = CONFIG_PATH) -> Settings:
     """
-    Read the `.env` file and platform.toml and build the settings, without changing the process environment.
+    Read the `.env` file and the config and build the settings, without changing the process environment.
 
     --- Arguments ---
     env_path
-        Where the `.env` file is.
-    platform_path
-        Where platform.toml is.
+        Where the `.env` file is. It may be missing: the process environment can hold the secrets.
+    config_path
+        Where the config file is.
     --- Returns ---
         The platform's tools.
+    --- Raises ---
+    ConfigMissingError
+        If there is no config file yet.
     """
 
     # Fail loudly when there is no config yet
-    if not platform_path.exists():
-        raise ConfigMissingError(
-            f"No {platform_path.name} in {platform_path.parent}. Run `ssf setup`, or set {CONFIG_VARIABLE} to "
-            f"your config folder.",
-        )
+    if not config_path.exists():
+        raise ConfigMissingError(explain_missing_config(config_path, clone_root=CLONE_ROOT))
 
     # Read the files and build the settings
-    platform = tomllib.loads(platform_path.read_text())
+    try:
+        platform = tomllib.loads(config_path.read_text())
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(f"{config_path} is not valid TOML: {error}") from error
     settings = parse_settings(environment=read_environment(env_path=env_path), platform=platform)
 
     # Return output
@@ -367,17 +367,17 @@ def test_file() -> None:
     # Loading the files never exports the .env's values to child processes
     with tempfile.TemporaryDirectory() as folder:
         env_path = Path(folder) / ".env"
-        platform_path = Path(folder) / "platform.toml"
+        config_path = Path(folder) / "config.toml"
         env_path.write_text("GITHUB_TOKEN=ghp_secret\nDISCORD_BOT_TOKEN=abc\n")
         try:
-            load_settings(env_path=env_path, platform_path=platform_path)
-            raise AssertionError("A missing platform.toml was accepted")
-        except ValueError as error:
-            assert "platform.toml" in str(error) and CONFIG_VARIABLE in str(error)
-        platform_path.write_text('[github]\nboard_owner = "octocat"\n')
+            load_settings(env_path=env_path, config_path=config_path)
+            raise AssertionError("A missing config was accepted")
+        except ConfigMissingError as error:
+            assert "config.toml" in str(error)
+        config_path.write_text('[github]\nboard_owner = "octocat"\n')
         saved = {name: os.environ.pop(name) for name in (ENV_GITHUB_TOKEN, ENV_DISCORD_BOT_TOKEN) if name in os.environ}
         try:
-            settings_loaded = load_settings(env_path=env_path, platform_path=platform_path)
+            settings_loaded = load_settings(env_path=env_path, config_path=config_path)
             assert settings_loaded.forge.options[OPTION_TOKEN] == "ghp_secret"
             assert settings_loaded.chat.options[OPTION_TOKEN] == "abc"
             assert ENV_GITHUB_TOKEN not in os.environ

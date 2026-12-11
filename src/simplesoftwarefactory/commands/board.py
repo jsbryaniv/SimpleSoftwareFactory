@@ -6,7 +6,7 @@ Read and change one project's cards from the terminal. Managers use it to run th
 uses it across projects, and the owner can use it too. Cards are named by number. It is a thin wrapper: it builds
 a board action, checks it, and carries it out through the board's engine, which also posts card moves to the chat.
 
-Usage (with --project, as named in projects.toml):
+Usage (with --project, as named in config.toml):
     python -m simplesoftwarefactory.commands.board --project "Garden Planner" list
     ... show 12
     ... add --title "..." --body-file body.md --done-when "..." [--worker NAME] [--status Backlog]
@@ -86,7 +86,7 @@ from simplesoftwarefactory.roles.worker import reset_session
 from simplesoftwarefactory.git_sync import get_default_branch
 from simplesoftwarefactory.posts import KIND_RELAYED
 from simplesoftwarefactory.projects import get_project_repo
-from simplesoftwarefactory.registry import find_entry, find_member, load_registry
+from simplesoftwarefactory.registry import find_entry, find_entry_at, find_member, load_registry
 from simplesoftwarefactory.repos import find_bad_repos, parse_repos
 from simplesoftwarefactory.settings import get_board_source, get_git_login, load_settings
 
@@ -762,7 +762,7 @@ def run_command(call: BoardCall, arguments: argparse.Namespace) -> List[str]:
         reason = getattr(arguments, "reason", None)
         lines = [run_pause_command(call, command, project_name=arguments.project, reason=reason)]
     elif arguments.project is None:
-        raise ValueError(f"{command} needs --project")
+        raise ValueError(f"{command} needs --project, or to be run inside the project's repo")
     else:
         lines = run_project_command(call, arguments)
 
@@ -808,7 +808,10 @@ def build_parser() -> argparse.ArgumentParser:
     # Create parser
     statuses = [str(status) for status in Status]
     parser = argparse.ArgumentParser(prog="board", description="Read and change one project's cards.")
-    parser.add_argument("--project", help="Project name from projects.toml (most commands need it).")
+    parser.add_argument(
+        "--project",
+        help="The project's name; most commands need one (default: the one whose repo this is run in).",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     # Reading
@@ -906,10 +909,15 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
 
     # Parse arguments and load the platform
     arguments = build_parser().parse_args(arguments_line)
+    registry = load_registry()
+    is_about_one = arguments.command not in (*REMINDER_COMMANDS, *PAUSE_COMMANDS)
+    if arguments.project is None and is_about_one:
+        entry_here = find_entry_at(registry, Path.cwd())
+        arguments.project = entry_here.project.name if entry_here is not None else None
     connection = open_state()
     call = BoardCall(
         settings=load_settings(),
-        registry=load_registry(),
+        registry=registry,
         connection=connection,
         environment=dict(os.environ),
         now=datetime.now(UTC),

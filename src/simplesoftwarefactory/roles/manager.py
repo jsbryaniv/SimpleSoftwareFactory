@@ -21,7 +21,7 @@ overseer asks or passes something on, or, with no messages waiting, for a card a
 
 Manager runs never count toward the daily cap.
 
-A manager with `sandbox = true` in projects.toml runs contained instead: it holds no token and cannot read the config
+A manager with `sandbox = true` in config.toml runs contained instead: it holds no token and cannot read the config
 folder, and it reaches the board command and the checks through the command exchange (command_exchange.py). Its own
 commits are still pushed for it after the run.
 """

@@ -15,8 +15,8 @@ built-in ones need no setup beyond a login on this machine:
 - "qwen-plus": Qwen Code on a Qwen Plus plan, through Qwen Code's own sign-in (run `qwen`, then
   /auth), QWEN_PLUS_CREDENTIALS. Its default model is QWEN_PLUS_MODEL, and it runs one session at
   a time (`max_runs`), since the plan is meant for one person.
-A local model server this machine runs (platform.toml's [model_server], local_model.py) is an
-account too, named after it. More are added in platform.toml as [accounts.NAME] tables, for
+A local model server this machine runs (config.toml's [model_server], local_model.py) is an
+account too, named after it. More are added in config.toml as [accounts.NAME] tables, for
 example API keys for one project, or a model server on a second machine:
 
     [accounts.acme-claude]            # Claude Code billed to the Acme API account
@@ -37,7 +37,7 @@ tool's default account of that kind (the only one, or the one marked `default = 
 may set `account` for all its members whose tool can use it. Left out, Claude Code uses the
 Claude subscription and Qwen Code the default local server.
 
-Secrets live in the config folder's .env (settings.ENV_PATH), hidden from workers; platform.toml
+Secrets live in the config folder's .env (settings.ENV_PATH), hidden from workers; config.toml
 names them only. Usage limits are kept per account (usage_limits.py), so one account's limit
 never holds up another's runs.
 
@@ -222,7 +222,7 @@ def get_builtin_accounts() -> Dict[str, Account]:
 # The local account of a model server this machine runs
 def get_server_account(server: ModelServer) -> Account:
     """Return the account for a [model_server]: local, at its addresses, with its window, and
-    the default local account unless platform.toml marks another."""
+    the default local account unless config.toml marks another."""
     return Account(name=server.name, billing=BILLING_LOCAL, url=server.get_url(),
                    host_url=server.get_host_url(), context=server.context, model=MODEL_NAME,
                    default=True)
@@ -255,11 +255,11 @@ DEFAULT_BILLINGS = {
 # --- Functions
 # ------------------------------------
 
-# Build the accounts: the built-in ones, the model server's, and platform.toml's tables
+# Build the accounts: the built-in ones, the model server's, and config.toml's tables
 def parse_accounts(tables: Dict[str, Any], server: ModelServer | None = None) -> Dict[str, Account]:
     """
     Return every account by name: the built-in ones and the model server's, plus (or replaced
-    by) platform.toml's [accounts] tables.
+    by) config.toml's [accounts] tables.
 
     --- Arguments ---
     tables
@@ -279,7 +279,7 @@ def parse_accounts(tables: Dict[str, Any], server: ModelServer | None = None) ->
     if server is not None:
         accounts[server.name] = get_server_account(server=server)
 
-    # Add platform.toml's
+    # Add config.toml's
     for name, table in tables.items():
         unknown = [key for key in table if key not in ACCOUNT_KEYS]
         if len(unknown) > 0:
@@ -302,7 +302,7 @@ def parse_accounts(tables: Dict[str, Any], server: ModelServer | None = None) ->
             default=bool(table.get("default", False)),
         )
 
-    # A platform.toml default replaces the built-in default of its kind
+    # A config.toml default replaces the built-in default of its kind
     for name, account in list(accounts.items()):
         if account.default and name in tables:
             for other_name, other in accounts.items():
@@ -405,7 +405,7 @@ def resolve_account(
     defaults = [account for account in candidates if account.default] or candidates
     if len(defaults) != 1:
         raise ValueError(f"{member_name}: {tool} has no account to run on. Give it "
-                         f"`billing` or `account`, or set up a [model_server] in platform.toml.")
+                         f"`billing` or `account`, or set up a [model_server] in config.toml.")
     return defaults[0]
 
 
@@ -500,7 +500,7 @@ def test_file() -> None:
         except ValueError as error:
             assert expected in str(error) and "M:" in str(error), error
 
-    # Accounts from platform.toml: an API account, a second local server made the default
+    # Accounts from config.toml: an API account, a second local server made the default
     tables = {
         "acme-claude": {"billing": "api", "tool": "claude_code", "key": "ACME_KEY"},
         "desktop2": {"billing": "local", "url": "http://desktop2:8000/v1/", "context": 131072,

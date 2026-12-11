@@ -120,7 +120,7 @@ def check_local_servers(
     explain
         Returns why this machine's own server fails (read_service_error; replaced in tests).
     own_server
-        The name of the model server this machine runs (platform.toml's [model_server]), whose
+        The name of the model server this machine runs (config.toml's [model_server]), whose
         service log explains its failures.
     --- Returns ---
         One line per thing that happened, for logs.

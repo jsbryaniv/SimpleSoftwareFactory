@@ -11,21 +11,23 @@ Usage:
     ssf --version           the installed version
     ssf COMMAND --help      one command's own usage
     ssf COMMAND ARGUMENTS   run it
+    ssf --config FILE COMMAND ...   use another config file than the default (the same as setting SSF_CONFIG)
+
+Nothing of the platform is imported before the config is chosen: where its files are is worked out once, when the
+first module loads (folders.py).
 """
 
 # Annotation imports
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from typing import Callable, Sequence
+    from typing import Callable, MutableMapping, Sequence
 
 # Regular imports
+import os
 import sys
 import importlib
 from importlib.metadata import version
-
-# Local imports
-from simplesoftwarefactory.folders import ConfigMissingError
 
 
 # ------------------------------------
@@ -40,9 +42,12 @@ COMMANDS_PACKAGE = "simplesoftwarefactory.commands"
 
 # The commands in the order a new install meets them: the name typed, with what it does
 COMMANDS = {
-    "setup"            : "Make the config folder by asking a few questions.",
+    "init"             : "Set up the repo you are in as a project (and the platform, the first time).",
+    "setup"            : "Make this machine's config by asking a few questions.",
     "doctor"           : "Check this machine is ready, and say how to fix what is not.",
-    "new-project"      : "Set up a new project on the platform.",
+    "add"              : "Add a repo that has its own project file to this machine's projects.",
+    "new-project"      : "Start a new project: its repo, its first files and its place here.",
+    "config"           : "Show every setting in effect and the file it came from.",
     "serve"            : "Keep the platform running from this terminal.",
     "install-services" : "Keep the platform running as Linux services instead.",
     "dispatch"         : "Run the dispatcher by hand, or ask its status.",
@@ -61,6 +66,10 @@ VERSION_WORDS = ("-V", "--version", "version")
 
 # The package whose installed version is the platform's
 PACKAGE = "simplesoftwarefactory"
+
+# The option that names the config file, and the variable it sets for this process and those it starts
+CONFIG_OPTION   = "--config"
+CONFIG_VARIABLE = "SSF_CONFIG"
 
 
 # ------------------------------------
@@ -100,7 +109,7 @@ def format_usage() -> str:
 
     # One aligned line per command
     width = max(len(name) for name in COMMANDS)
-    lines = [f"usage: {PROGRAM} COMMAND [ARGUMENTS]", "", "Commands:"]
+    lines = [f"usage: {PROGRAM} [{CONFIG_OPTION} FILE] COMMAND [ARGUMENTS]", "", "Commands:"]
     for name, summary in COMMANDS.items():
         lines.append(f"  {name.ljust(width)}  {summary}")
     lines.extend(["", f"`{PROGRAM} COMMAND --help` shows one command's own usage; `{PROGRAM} --version` the version."])
@@ -119,6 +128,7 @@ def main(
     arguments_line: Sequence[str] | None = None,
     *,
     load: Callable[[str], object] = importlib.import_module,
+    environment: MutableMapping[str, str] | None = None,
 ) -> None:
     """
     Entry point for the `ssf` command.
@@ -128,10 +138,23 @@ def main(
         The command line after the program's name. None reads the process's own.
     load
         Imports a command's module by name.
+    environment
+        Where the chosen config file is recorded. None is the process's own environment.
     """
 
-    # With no command named, list them
+    # Take the config file's name off the front, and record it before anything of the platform loads
     line = list(arguments_line) if arguments_line is not None else sys.argv[1:]
+    if environment is None:
+        environment = os.environ
+    if len(line) > 0 and (line[0] == CONFIG_OPTION or line[0].startswith(f"{CONFIG_OPTION}=")):
+        name, _, value = line.pop(0).partition("=")
+        if value == "" and len(line) > 0:
+            value = line.pop(0)
+        if value == "":
+            raise SystemExit(f"{PROGRAM}: {CONFIG_OPTION} needs a file.")
+        environment[CONFIG_VARIABLE] = os.path.abspath(os.path.expanduser(value))
+
+    # With no command named, list them
     if len(line) == 0 or line[0] in HELP_WORDS:
         print(format_usage())
         return
@@ -143,10 +166,11 @@ def main(
     module_name = get_module_name(line[0])
     if module_name is None:
         raise SystemExit(f"{PROGRAM}: no command named {line[0]!r}.\n\n{format_usage()}")
-    module = load(module_name)
+    from simplesoftwarefactory.folders import ConfigError
     try:
+        module = load(module_name)
         module.main(line[1:])  # type: ignore[attr-defined]
-    except ConfigMissingError as error:
+    except ConfigError as error:
         raise SystemExit(f"{PROGRAM}: {error}") from error
 
     # Done
@@ -189,13 +213,21 @@ def test_file() -> None:
     ]
 
     # A command run before the platform is set up ends with one line saying so
+    from simplesoftwarefactory.folders import ConfigMissingError
     def fail(line: Sequence[str]) -> None:
-        raise ConfigMissingError("No platform.toml. Run `ssf setup`.")
+        raise ConfigMissingError("No config. Run `ssf setup`.")
     try:
         main(["doctor"], load=lambda module_name: SimpleNamespace(main=fail))
         raise AssertionError("a missing config went unreported")
     except SystemExit as error:
-        assert str(error) == "ssf: No platform.toml. Run `ssf setup`."
+        assert str(error) == "ssf: No config. Run `ssf setup`."
+
+    # The config file named on the line is recorded for the command, in either spelling, and taken off the line
+    for config_line in (["--config", "/x/work.toml"], ["--config=/x/work.toml"]):
+        chosen: dict[str, str] = {}
+        main([*config_line, "dispatch", "status"], load=load, environment=chosen)
+        assert chosen == {CONFIG_VARIABLE: os.path.abspath("/x/work.toml")}
+        assert calls.pop() == (f"{COMMANDS_PACKAGE}.dispatch", ["status"])
 
     # No command lists them and runs nothing; an unknown one is an error
     main([], load=load)

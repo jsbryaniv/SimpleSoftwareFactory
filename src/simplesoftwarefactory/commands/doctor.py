@@ -39,9 +39,9 @@ from simplesoftwarefactory.chat.core import DISCORD_MISSING
 from simplesoftwarefactory.forge.core import get_identity, get_permission
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_KIRO, AGENT_QWEN_CODE, get_project_repo
 from simplesoftwarefactory.registry import load_registry
-from simplesoftwarefactory.folders import CONFIG_DIR, CONFIG_VARIABLE
-from simplesoftwarefactory.settings import ENV_PATH, OPTION_HOST, OPTION_TOKEN
-from simplesoftwarefactory.settings import PLATFORM_PATH, PROJECTS_PATH, load_settings
+from simplesoftwarefactory.folders import CLONE_ROOT, CONFIG_PATH, CONFIG_VARIABLE, STATE_DIR
+from simplesoftwarefactory.folders import explain_missing_config
+from simplesoftwarefactory.settings import ENV_PATH, OPTION_HOST, OPTION_TOKEN, load_settings
 
 
 # ------------------------------------
@@ -115,33 +115,22 @@ class Check:
 # --- Checks
 # ------------------------------------
 
-# The config folder's files
+# The config file and the secrets beside it
 def check_config() -> List[Check]:
     """
-    Check the config folder and its three files, without loading them.
+    Check the config file is there, without loading it, and that the secrets file is the owner's alone.
 
     --- Returns ---
-        One check per file, and one for the secrets file's permissions when others can read it.
+        One check for the config file, one for the state folder in use, and one for the secrets file's permissions
+        when others can read it.
     """
 
-    # The folder itself
-    where = f"{CONFIG_DIR} (set {CONFIG_VARIABLE} to use another folder)"
-    if not CONFIG_DIR.is_dir():
-        fix = f"Run `{COMMAND_PREFIX} setup` to make it."
-        return [Check(name="Config folder", is_ok=False, detail=f"{where} doesn't exist", fix=fix)]
-    checks = [Check(name="Config folder", is_ok=True, detail=where)]
-
-    # Its files; projects.toml may be missing until the first project
-    fixes = {
-        PLATFORM_PATH : f"Run `{COMMAND_PREFIX} setup`.",
-        PROJECTS_PATH : f"Optional until the first project: `{COMMAND_PREFIX} new-project` makes it.",
-        ENV_PATH      : f"Run `{COMMAND_PREFIX} setup`, or make it by hand: {SETUP_GUIDE} lists its keys.",
-    }
-    for path, fix in fixes.items():
-        if path.is_file():
-            checks.append(Check(name=path.name, is_ok=True, detail="found"))
-        else:
-            checks.append(Check(name=path.name, is_ok=path == PROJECTS_PATH, detail=f"{path} is missing", fix=fix))
+    # The config file, or how to make it (or move one of the older layout)
+    where = f"{CONFIG_PATH} (`ssf --config FILE` or {CONFIG_VARIABLE} names another)"
+    if not CONFIG_PATH.is_file():
+        fix = explain_missing_config(CONFIG_PATH, clone_root=CLONE_ROOT)
+        return [Check(name="Config", is_ok=False, detail=f"{CONFIG_PATH} is missing", fix=fix)]
+    checks = [Check(name="Config", is_ok=True, detail=where), Check(name="State", is_ok=True, detail=str(STATE_DIR))]
 
     # Secrets are the owner's alone, where the system has file modes
     if os.name == "posix" and ENV_PATH.is_file() and ENV_PATH.stat().st_mode & 0o077:
@@ -282,7 +271,7 @@ def check_github_token(settings: Settings, *, get: Callable[..., Any] = requests
     if not is_single_login and login.lower() == str(options.get("board_owner", "")).lower():
         fix = (
             "Use a separate account for the platform, so agents never act as you; or, if this machine can have only "
-            "your login, set single_login = true under [github] in platform.toml."
+            "your login, set single_login = true under [github] in config.toml."
         )
         checks.append(Check(name="Platform account", is_ok=False, detail=f"{login} is the owner's account", fix=fix))
 
@@ -308,7 +297,8 @@ def check_forge_and_board(settings: Settings) -> List[Check]:
         account = get_identity(settings.forge)
         checks.append(Check(name="Forge account", is_ok=True, detail=f"{account.name} on {settings.forge.engine}"))
     except (RuntimeError, ValueError, KeyError, OSError) as error:
-        fix = f"Put the account's token in {ENV_PATH}, and check [engines] and the forge's table in platform.toml."
+        fix = (f"Put the account's token in {ENV_PATH} or the environment, and check [engines] and the forge's "
+               f"table in {CONFIG_PATH.name}.")
         checks.append(Check(name="Forge account", is_ok=False, detail=str(error)[:DETAIL_CHARS], fix=fix))
     if settings.forge.engine == ENGINE_GITHUB:
         checks += check_github_token(settings)
@@ -319,7 +309,7 @@ def check_forge_and_board(settings: Settings) -> List[Check]:
         detail = f"\"{board.title}\" on {settings.board.engine}, {len(board.cards)} cards"
         checks.append(Check(name="Board", is_ok=True, detail=detail))
     except (RuntimeError, ValueError, KeyError, OSError) as error:
-        fix = f"Check the board's table in platform.toml and that the platform's account can edit it ({SETUP_GUIDE})."
+        fix = f"Check the board's table in config.toml and that the platform's account can edit it ({SETUP_GUIDE})."
         checks.append(Check(name="Board", is_ok=False, detail=str(error)[:DETAIL_CHARS], fix=fix))
 
     # Return output
@@ -389,14 +379,14 @@ def check_projects(settings: Settings | None, registry: Registry) -> List[Check]
         project = entry.project
         name = project.name
 
-        # Its folder exists, and its repo is named in projects.toml or readable from the folder's origin
+        # Its folder exists, and its repo is named in config.toml or readable from the folder's origin
         if not project.folder.is_dir():
-            fix = "Clone the project's repo there, or fix `folder` in projects.toml."
+            fix = "Clone the project's repo there, or fix `folder` in config.toml."
             checks.append(Check(name=name, is_ok=False, detail=f"{project.folder} doesn't exist", fix=fix))
             continue
         repo = get_project_repo(project)
         if repo is None:
-            fix = f"Add `repo = \"owner/name\"` to {name}'s entry in projects.toml."
+            fix = f"Add `repo = \"owner/name\"` to {name}'s project file, or its block in config.toml."
             detail = f"no repo is set, and {project.folder}'s origin doesn't name one"
             checks.append(Check(name=name, is_ok=False, detail=detail, fix=fix))
             continue
@@ -422,7 +412,7 @@ def check_projects(settings: Settings | None, registry: Registry) -> List[Check]
 # The local model server
 def check_model_server(registry: Registry, *, get: Callable[..., Any] = requests.get) -> List[Check]:
     """
-    Check the local model server answers, if platform.toml has one.
+    Check the local model server answers, if config.toml has one.
 
     --- Arguments ---
     registry
@@ -508,16 +498,16 @@ def run_checks(*, is_offline: bool) -> List[Check]:
     try:
         registry = load_registry()
         detail = f"owner {registry.owner}, {len(registry.entries)} project(s)"
-        checks.append(Check(name="platform.toml and projects.toml", is_ok=True, detail=detail))
+        checks.append(Check(name="Settings and projects", is_ok=True, detail=detail))
     except (ValueError, KeyError, OSError) as error:
-        fix = f"See {SETUP_GUIDE}."
-        checks.append(Check(name="platform.toml and projects.toml", is_ok=False, detail=str(error), fix=fix))
+        fix = f"`{COMMAND_PREFIX} config` shows each setting and its file. See {SETUP_GUIDE}."
+        checks.append(Check(name="Settings and projects", is_ok=False, detail=str(error), fix=fix))
     try:
         settings = load_settings()
         detail = f"board {settings.board.engine}, forge {settings.forge.engine}, chat {settings.chat.engine}"
         checks.append(Check(name="Engines", is_ok=True, detail=f"{detail}, checks {settings.checks}"))
     except (ValueError, KeyError, OSError) as error:
-        fix = "Check [engines] in platform.toml, and the secrets in .env."
+        fix = f"Check [engines] in {CONFIG_PATH.name}, and the secrets in .env or the environment."
         checks.append(Check(name="Engines", is_ok=False, detail=str(error), fix=fix))
 
     # The tools, the projects, then what needs the network

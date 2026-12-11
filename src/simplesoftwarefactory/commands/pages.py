@@ -4,7 +4,7 @@ Pages Command
 
 Serves the web board's page on its own, until stopped, for a platform whose board is the web one but whose chat is
 somewhere else. With the web chat, the chat command serves both pages and this one is not needed. It listens where
-platform.toml's [web] table says (this machine only, port 8765, unless set), and asks for WEB_PASSWORD when the .env
+config.toml's [web] table says (this machine only, port 8765, unless set), and asks for WEB_PASSWORD when the .env
 has one.
 
 Usage:
@@ -21,11 +21,12 @@ if TYPE_CHECKING:
     from simplesoftwarefactory.utils.web_pages import Route
 
 # Regular imports
+import os
 import time
 import argparse
 
 # Local imports
-from simplesoftwarefactory.registry import load_registry
+from simplesoftwarefactory.registry import ONLY_VARIABLE, load_registry
 from simplesoftwarefactory.projects import get_project_repo
 from simplesoftwarefactory.utils.web_pages import start_pages
 from simplesoftwarefactory.settings import OPTION_TOKEN, load_settings
@@ -109,6 +110,9 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
     # Parse arguments
     parser = argparse.ArgumentParser(prog="pages", description="Serve the web board's page until stopped.")
     parser.parse_args(arguments_line)
+
+    # The board is every project's, even when what started this is limited to one
+    os.environ.pop(ONLY_VARIABLE, None)
 
     # Find what to serve
     settings = load_settings()

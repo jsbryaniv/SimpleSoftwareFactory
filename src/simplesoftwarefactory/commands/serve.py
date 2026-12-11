@@ -10,16 +10,22 @@ machines without them (Windows, macOS) or for trying the platform out. Run one o
 A job is never started while its last start is still running, so a slow cycle is skipped, not doubled. Stop it with
 Ctrl+C: the chat bridge stops with it; agents already started finish their runs.
 
+Run inside a project's repo, it keeps that project alone running, with no overseer: the jobs it starts are limited
+to it (registry.ONLY_VARIABLE). Anywhere else, or with --all, it runs every project. A project is only ever worked
+by one runner at a time, so this and the services, or two of these, can be up together.
+
 Usage:
-    python -m simplesoftwarefactory.commands.serve
+    ssf serve                  # the project whose repo you are in, else every project
+    ssf serve --all            # every project, wherever you are
+    ssf serve --project NAME   # one project, from anywhere
 """
 
 # Annotation imports
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from pathlib import Path
     from typing import Callable, Dict, List, Protocol, Sequence, Tuple
+    from simplesoftwarefactory.registry import Registry
     from simplesoftwarefactory.settings import Settings
 
     # What the loop needs of a started process
@@ -30,13 +36,16 @@ if TYPE_CHECKING:
         def terminate(self) -> None: ...  # noqa: D102
 
 # Regular imports
+import os
 import sys
 import time
 import argparse
 import subprocess
+from pathlib import Path
 from dataclasses import dataclass
 
 # Local imports
+from simplesoftwarefactory.registry import ONLY_VARIABLE, find_entry_at, load_registry
 from simplesoftwarefactory.settings import load_settings
 from simplesoftwarefactory.dispatch.processes import COMMAND_MODULE, LOG_DIR, get_log_path
 
@@ -91,6 +100,44 @@ class Job:
 # ------------------------------------
 # --- Functions
 # ------------------------------------
+
+# Say which projects to run
+def choose_project(registry: Registry, name: str | None, *, is_all: bool, folder: Path) -> str | None:
+    """
+    Return the one project to keep running, or None for all of them.
+
+    --- Arguments ---
+    registry
+        Every project.
+    name
+        The project asked for by name, or None.
+    is_all
+        Whether every project was asked for.
+    folder
+        The folder the command is run in.
+    --- Returns ---
+        The project named, else the one whose repo the folder is in unless all were asked for, else None.
+    --- Raises ---
+    SystemExit
+        If the project named does not exist, or one is named along with all.
+    """
+
+    # The one named must exist
+    if name is not None and is_all:
+        raise SystemExit("Give --project or --all, not both.")
+    if name is not None and all(entry.project.name != name for entry in registry.entries):
+        known = [entry.project.name for entry in registry.entries]
+        raise SystemExit(f"No project named {name!r}. Projects: {known}")
+
+    # Otherwise the one here, unless all were asked for
+    only = name
+    if only is None and not is_all:
+        entry = find_entry_at(registry, folder)
+        only = entry.project.name if entry is not None else None
+
+    # Return output
+    return only
+
 
 # Say what to keep running
 def list_jobs(settings: Settings) -> List[Job]:
@@ -257,11 +304,21 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
 
     # Parse arguments
     parser = argparse.ArgumentParser(prog="serve", description="Keep the platform running from this terminal.")
-    parser.parse_args(arguments_line)
+    parser.add_argument("--all", action="store_true", help="Every project, even when run inside one's repo.")
+    parser.add_argument("--project", help="One project, by name, from anywhere.")
+    arguments = parser.parse_args(arguments_line)
+
+    # Which projects: the one named, the one whose repo this is run in, or all of them. The jobs are told through
+    # the environment they are started in.
+    only = choose_project(load_registry(only=""), arguments.project, is_all=arguments.all, folder=Path.cwd())
+    os.environ.pop(ONLY_VARIABLE, None)
+    if only is not None:
+        os.environ[ONLY_VARIABLE] = only
+    scope = f"the {only} project (--all runs every project)" if only is not None else "every project"
 
     # Serve until interrupted
     jobs = list_jobs(load_settings())
-    print(f"Running {', '.join(job.name for job in jobs)}. Logs are in {LOG_DIR}. Ctrl+C stops.")
+    print(f"Running {', '.join(job.name for job in jobs)} for {scope}. Logs are in {LOG_DIR}. Ctrl+C stops.")
     serve(jobs)
 
     # Done
@@ -278,11 +335,35 @@ def test_file() -> None:
 
     # Import test tools
     import tempfile
-    from pathlib import Path
+    from simplesoftwarefactory.registry import parse_registry
     from simplesoftwarefactory.settings import Settings
     from simplesoftwarefactory.datatypes.cards import BoardSource
     from simplesoftwarefactory.datatypes.pulls import ForgeSource
     from simplesoftwarefactory.datatypes.messages import ChatSource
+
+    # In a project's repo it is that project; elsewhere, or when asked, every project
+    def make_registry(names: Sequence[str]) -> Registry:
+        document = {
+            "owner": "Ada",
+            "engines": {"board": "web"},
+            "dispatcher": {"timezone": "UTC", "start_hour": 7, "end_hour": 21, "run_time_limit_minutes": 180,
+                           "stall_hours": 6, "max_concurrent_runs": 1},
+            "projects": [{"name": name, "folder": f"/nonexistent/{name}", "daily_cap": 1} for name in names],
+        }
+        registry = parse_registry(document=document)
+        return registry
+    registry = make_registry(["garden", "shed"])
+    here = Path("/nonexistent/garden/beds")
+    assert choose_project(registry, None, is_all=False, folder=here) == "garden"
+    assert choose_project(registry, None, is_all=True, folder=here) is None
+    assert choose_project(registry, "shed", is_all=False, folder=here) == "shed"
+    assert choose_project(registry, None, is_all=False, folder=Path("/nonexistent")) is None
+    for name, is_all in (("barn", False), ("shed", True)):
+        try:
+            choose_project(registry, name, is_all=is_all, folder=here)
+            raise AssertionError("A wrong choice of project was accepted")
+        except SystemExit:
+            pass
 
     # A process that ends when the test says so
     class FakeProcess:

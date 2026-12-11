@@ -2,7 +2,7 @@
 """
 Local Model
 
-A local model server this machine runs for the platform, set up in platform.toml's optional
+A local model server this machine runs for the platform, set up in config.toml's optional
 [model_server] section: llama.cpp (or any server image that takes llama.cpp's arguments) in
 Docker, on the GPU, serving one model to agents over the OpenAI API. scripts/install_services.py
 starts it as a service, and the registry turns it into a local account (accounts.py) named after
@@ -48,7 +48,7 @@ from dataclasses import dataclass
 MODEL_CONTAINER = "ssf-local-model"
 MODEL_NAME      = "local"
 
-# Its port on this machine when platform.toml sets none
+# Its port on this machine when config.toml sets none
 DEFAULT_PORT = 8000
 
 # Keys the [model_server] section may set, and those it must
@@ -65,7 +65,7 @@ REQUIRED_KEYS = ("name", "image", "model_dir", "model_file", "context")
 @dataclass(frozen=True)
 class ModelServer:
     """
-    A local model server, from platform.toml's [model_server] section.
+    A local model server, from config.toml's [model_server] section.
 
     --- Attributes ---
     name
@@ -115,7 +115,7 @@ class ModelServer:
 # --- Functions
 # ------------------------------------
 
-# Build the model server from platform.toml's section
+# Build the model server from config.toml's section
 def parse_model_server(section: Dict[str, Any]) -> ModelServer:
     """
     Return the model server a [model_server] section describes.

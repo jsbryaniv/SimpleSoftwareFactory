@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from simplesoftwarefactory.datatypes.messages import ChatSource
 
 # Regular imports
+import os
 import argparse
 from dataclasses import replace
 
@@ -31,6 +32,9 @@ from simplesoftwarefactory.board.core import get_board_url
 from simplesoftwarefactory.commands.pages import build_board_routes
 from simplesoftwarefactory.dispatch.processes import start_manager_process, start_top_agent_process
 from simplesoftwarefactory.dispatch.processes import start_worker_processes
+from simplesoftwarefactory.dispatch.slots import LOCK_DIR
+from simplesoftwarefactory.registry import ONLY_VARIABLE
+from simplesoftwarefactory.utils.locks import try_lock
 
 
 # ------------------------------------
@@ -40,6 +44,9 @@ from simplesoftwarefactory.dispatch.processes import start_worker_processes
 # The chat options that carry the board's address, for the links the bridge shows, and the pages to serve with it
 OPTION_BOARD_URL = "board_url"
 OPTION_ROUTES    = "routes"
+
+# The lock that keeps the bridge to one on a machine
+BRIDGE_LOCK = "chat-bridge.lock"
 
 
 # ------------------------------------
@@ -116,12 +123,21 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="chat", description="Run the chat bridge until stopped.")
     parser.parse_args(arguments_line)
 
+    # The chat is every project's, even when what started this is limited to one, and one bridge serves it: a
+    # second would take the first one's messages
+    os.environ.pop(ONLY_VARIABLE, None)
+    lock_file = try_lock(path=LOCK_DIR / BRIDGE_LOCK)
+    if lock_file is None:
+        print("A chat bridge is already running on this machine, so this one is not needed.", flush=True)
+        return
+
     # Run the bridge until stopped
     connection = open_state()
     try:
         run_chat(connection, build_wakers(), source=build_source(load_settings()))
     finally:
         connection.close()
+        lock_file.close()
 
     # Done
     return
