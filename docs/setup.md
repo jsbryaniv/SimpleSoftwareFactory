@@ -1,5 +1,25 @@
 # Setting it up
 
+## The short way: one repo
+
+With git, a GitHub token and an agent tool (such as Claude Code) logged in, install the code
+(step 1 below), then in any repo of yours:
+
+```bash
+ssf init       # the first time, asks about you and your tools; then makes this repo a project
+ssf doctor     # checks everything, says how to fix it
+ssf serve      # works this project's cards until you stop it
+```
+
+`ssf init` offers a board and a chat page the platform serves itself
+(`http://127.0.0.1:8765/board` and `http://127.0.0.1:8765/`), and acts on GitHub as you. It
+writes two things: your own config, once, and `.ssf/project.toml` in the repo, which you commit.
+Run it in another repo and that project joins the first; `ssf serve --all` then works them all.
+
+The rest of this page is the full setup, for a machine that works your projects around the clock.
+
+## The full setup
+
 From nothing to a first card worked, in about an hour. You need:
 
 This is the default setup; [Other setups](#other-setups-choosing-the-tools) below covers running
@@ -24,9 +44,9 @@ uv venv --python 3.12 --seed .venv      # --seed adds pip, which self-update use
 .venv/bin/pip install -e ".[dev]"
 ```
 
-Run every command below from this folder with `.venv/bin/python`, or activate the venv first.
-The install also adds one `ssf` command that runs any of them: `.venv/bin/ssf doctor` is the same
-as `.venv/bin/python scripts/doctor.py`, and `.venv/bin/ssf` alone lists them.
+Activate the environment (`source .venv/bin/activate`) so `ssf` is on your path, or write
+`.venv/bin/ssf` each time.
+The install adds one `ssf` command, used throughout this page; `ssf` alone lists what it can do.
 
 ## 2. GitHub
 
@@ -54,30 +74,33 @@ as `.venv/bin/python scripts/doctor.py`, and `.venv/bin/ssf` alone lists them.
 4. In your server, set the server's notifications to @mentions only. Once the bot has made
    `#needs-you`, set that channel to notify on all messages, so only pings buzz.
 
-## 4. The config folder
+## 4. The config
 
 ```bash
-.venv/bin/python scripts/setup.py
+ssf setup
 ```
 
-It asks for your name, your GitHub login, the board's number, your time zone and working hours,
-whether you want an overseer, and the two tokens, and writes the config folder: `config/` beside
-the code (or the folder in `SSF_CONFIG`), holding:
+It asks for your name, where the cards and the chat are (answer `github` and `discord` for this
+setup), your GitHub login, the board's number, whether the platform has its own GitHub account
+(yes, here), your time zone and working hours, whether you want an overseer, and the two tokens.
+It writes your config in the per-user config folder (`~/.config/simplesoftwarefactory` on Linux;
+`ssf config path` prints it):
 
 | File | Holds |
 |---|---|
-| `platform.toml` | You, the board, working hours, defaults, a local model server, accounts |
-| `projects.toml` | The projects and their teams |
-| `.env` | The tokens and any API keys: never committed |
+| `config.toml` | You, the tools, working hours, defaults, a local model server, accounts, and the list of projects |
+| `.env` | The tokens and any API keys: never committed. Environment variables of the same names work too |
 
-Every setting is explained in [config.example/](../config.example/). If you say yes to git, the
-folder is a git repo of its own: push it to a private repo of yours to keep its history, and the
+A project's own settings (its name, team and daily cap) are not here but in its repo, in
+`.ssf/project.toml`. `ssf config` shows every setting in effect and which file it came from, and
+every setting is explained in [config.example/](../config.example/). If you say yes to git, the
+config's folder is a git repo of its own: push it to a private repo of yours to keep its history, and the
 platform pulls it each cycle and commits its own edits there (`.env` stays out).
 
 Then check everything:
 
 ```bash
-.venv/bin/python scripts/doctor.py
+ssf doctor
 ```
 
 It says what is wrong and how to fix it. Projects come in step 6, so a project check can wait.
@@ -85,16 +108,16 @@ It says what is wrong and how to fix it. Projects come in step 6, so a project c
 ## 5. Start the services
 
 ```bash
-.venv/bin/python scripts/install_services.py
+ssf install-services
 sudo loginctl enable-linger $USER     # keep them running when you are logged out
 ```
 
 This installs systemd user services: the dispatcher's timer (a cycle every 15 minutes), the board
 sync timer (`ssf-sync`, every 2 minutes, which keeps pull request approvals and merges on the
 board quickly), the Discord bridge, a SearXNG search server for local workers, the checks proxy,
-and the local model server if `platform.toml` has one. Their names start with `ssf-`. Check them with
+and the local model server if `config.toml` has one. Their names start with `ssf-`. Check them with
 `systemctl --user list-timers`, `journalctl --user -u ssf-discord` and
-`.venv/bin/python scripts/dispatch.py status`. The bot makes its Discord channels on its first
+`ssf dispatch status`. The bot makes its Discord channels on its first
 connection.
 
 ## 6. A first project
@@ -103,19 +126,20 @@ Write a short charter: why the project exists, what success looks like, and what
 may not do. Then:
 
 ```bash
-.venv/bin/python scripts/new_project.py --name "Garden Planner" --charter-file charter.md
+ssf new-project --name "Garden Planner" --charter-file charter.md
 ```
 
 It creates a private repo on your account (or adopts one with `--repo you/name`), invites the bot
 with Write, adds the labels and the review workflow, writes the charter and a README, clones your
-checkout to `~/Code/GardenPlanner`, and adds the project to `projects.toml`. With an overseer, you
+checkout to `~/Code/GardenPlanner` with its `.ssf/project.toml`, and adds the folder to your
+config's projects. For a repo that already exists, run `ssf init` inside your checkout instead. With an overseer, you
 can instead describe the project to her in `#overseer` and she runs it for you.
 
 Talk to the project's manager in its Discord channel: tell it what you want first, and it writes
 the cards. Or add one yourself:
 
 ```bash
-.venv/bin/python scripts/board_cli.py --project "Garden Planner" add --title "Hello" \
+ssf board --project "Garden Planner" add --title "Hello" \
     --done-when "The README says hello." --status "To Do"
 ```
 
@@ -125,7 +149,7 @@ you to review in `#needs-you`.
 ## Other setups: choosing the tools
 
 The steps above are the default: GitHub Projects, Discord, Claude Code, Docker and systemd. Each
-job can be done by another tool, chosen under `[engines]` in `platform.toml`
+job can be done by another tool, chosen under `[engines]` in `config.toml`
 ([config.example/](../config.example/) shows every key). The pieces are independent: change only
 what you need.
 
@@ -136,9 +160,14 @@ changes a repo's settings. GitHub won't let you approve your own pull request, s
 
 **GitHub Enterprise.** Set `host = "github.example.com"` under `[github]`.
 
-**A repo you can't create or administer.** Clone it yourself, then add the project to
-`projects.toml` by hand with its `folder` and `repo` (and `branch`, if cards should start from one
-other than the default). Nothing is created or configured on the forge.
+**A repo you can't create or administer.** Clone it yourself and run `ssf init` in it. Nothing is
+created or configured on the forge. Set `branch` in its `.ssf/project.toml` if cards should start
+from a branch other than the default. If you would rather not add a file to the repo, write the
+project out in your own `config.toml` instead, as [config.example/](../config.example/) shows.
+
+**A second, separate factory on one machine,** for example to keep work and personal projects
+apart: `ssf --config ~/work/config.toml setup`, then use `--config` (or `SSF_CONFIG`) with every
+command. It keeps its own board, history and locks in the `state` folder beside its config.
 
 **No GitHub Projects.** `board = "web"` gives you a board the platform hosts itself, at
 `http://127.0.0.1:8765/board`: a column per status, and a form to add, edit, move and close cards.
@@ -154,7 +183,7 @@ machine, with nothing confining them.
 **No systemd (Windows, macOS).** Skip step 5 and keep one terminal open with:
 
 ```bash
-.venv/bin/python scripts/serve.py        # Windows: .venv\Scripts\python scripts\serve.py
+ssf serve --all
 ```
 
 It runs the board sync every 2 minutes, a cycle every 15, and the chat bridge, and writes their
@@ -167,15 +196,15 @@ an overseer the same way. Sandboxed members (workers) need Kiro's own command sa
 The Kiro engine was written from Kiro's documentation and has not been run against a real
 install yet: expect to adjust it.
 
-After changing any of these, run `scripts/doctor.py`: it checks the tools your choices need, and
+After changing any of these, run `ssf doctor`: it checks the tools your choices need, and
 nothing else.
 
 ## Optional: a local model
 
-To run workers on your own GPU for free, add a `[model_server]` to `platform.toml` (see
+To run workers on your own GPU for free, add a `[model_server]` to `config.toml` (see
 config.example/), download its model file into `model_dir`, set `[defaults] worker_agent =
 "qwen_code"` (or `agent = "qwen_code"` on single workers), install Qwen Code
-(`npm install -g @qwen-code/qwen-code`), and rerun `scripts/install_services.py`. Measure the
+(`npm install -g @qwen-code/qwen-code`), and rerun `ssf install-services`. Measure the
 context window your GPU holds (load the server with a candidate `context`, check `nvidia-smi`,
 leave some headroom).
 

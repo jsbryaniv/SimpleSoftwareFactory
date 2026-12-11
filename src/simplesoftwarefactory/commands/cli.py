@@ -166,7 +166,11 @@ def main(
     module_name = get_module_name(line[0])
     if module_name is None:
         raise SystemExit(f"{PROGRAM}: no command named {line[0]!r}.\n\n{format_usage()}")
-    from simplesoftwarefactory.folders import ConfigError
+    # Working out where the platform's files are can itself refuse the config (folders.py), as a ValueError
+    try:
+        from simplesoftwarefactory.folders import ConfigError
+    except ValueError as error:
+        raise SystemExit(f"{PROGRAM}: {error}") from error
     try:
         module = load(module_name)
         module.main(line[1:])  # type: ignore[attr-defined]

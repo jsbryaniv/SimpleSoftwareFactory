@@ -1,13 +1,14 @@
-# The projects the platform runs. Only active ones are worked. scripts/new_project.py adds new
-# ones here (it creates the repo, sets it up and makes your checkout); you can also add one by hand
-# for a repo that is already set up.
+# One project's own settings. This file lives in the project's repo at .ssf/project.toml and is
+# committed with it, so everyone who runs the project gets the same team. `ssf init` writes it.
+#
+# It holds no secrets and cannot say which account pays for a run (`account`, `billing`): those
+# belong to each person's own config. The files it names must be inside the repo; relative paths
+# are taken from the .ssf folder.
 
-[[projects]]
+version = 1                          # Optional: this file's format
 name = "Garden Planner"
-folder = "~/Code/GardenPlanner"      # Your checkout of its repo
 repo = "ada-lovelace/garden-planner" # Its repo on the forge. Left out, it is read from the folder's origin
 # branch = "develop"                 # The branch cards start from and merge into, if not the repo's default
-active = true
 daily_cap = 10                       # Most runs per worker per day
 
 # Optional: the team. Left out, a manager named "Manager" and one worker named "Worker", both on
@@ -19,8 +20,7 @@ manager = { name = "Gardener" }
 workers = [
   { name = "Sprout", scope = "Builds features and fixes bugs." },
   # { name = "Scribe", scope = "Writes the docs.", model = "sonnet" },
-  # { name = "Seedling", agent = "qwen_code", billing = "local" },   # On the local model server
   # { name = "Kira", agent = "kiro" },                               # On the Kiro CLI
+  # { name = "Reviewer", instructions = "reviewer.md" },             # Its rules, in .ssf/reviewer.md
   # { file = "workers/reviewer.toml" },                              # Defined in its own file
 ]
-# account = "team-claude"            # Optional: bill every member that can use it to this account

@@ -42,54 +42,67 @@ Windows or macOS. See [Other setups](docs/setup.md#other-setups-choosing-the-too
 
 ## Setting it up
 
-You need a Linux machine that stays on (systemd, Docker, git, `gh`, uv), Claude Code,
-a second GitHub account for the bot, and a Discord server of your own.
-[docs/setup.md](docs/setup.md) walks through it step by step; in short:
+The quickest start is one repo, with the board and chat the platform serves itself. You need git,
+a GitHub token, and an agent tool such as Claude Code, logged in.
 
 ```bash
 git clone https://github.com/jsbryaniv/SimpleSoftwareFactory.git && cd SimpleSoftwareFactory
 uv venv --python 3.12 --seed .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/python scripts/setup.py              # writes the config folder
-.venv/bin/python scripts/doctor.py             # checks everything, says how to fix it
-.venv/bin/python scripts/install_services.py   # the dispatcher, Discord bridge and helpers
-.venv/bin/python scripts/new_project.py --name "Garden Planner" --charter-file charter.md
+source .venv/bin/activate
+
+cd ~/Code/MyRepo
+ssf init       # the first time, asks about you and your tools; then makes this repo a project
+ssf doctor     # checks everything, says how to fix it
+ssf serve      # works this project's cards; the board is at http://127.0.0.1:8765/board
 ```
+
+Run `ssf init` in a second repo and it joins the first: `ssf serve --all` (or the Linux services,
+`ssf install-services`) then works every project from one place, with nothing to merge.
+
+The full setup, on a Linux machine that stays on with a GitHub Projects board, Discord, a second
+GitHub account for the bot, Docker and systemd, is in [docs/setup.md](docs/setup.md).
 
 ## Configuration
 
-Everything about your setup lives in one folder, `config/` beside the code (or the folder in
-`SSF_CONFIG`), kept out of this repo:
+Settings belong either to you or to a project:
 
-- `platform.toml`: you, the board, working hours, defaults, a local model server, accounts;
-- `projects.toml`: the projects and their teams;
-- `.env`: tokens and API keys.
+- **Yours** are in one file, `config.toml`, in your per-user config folder (`ssf config path` says
+  where): you, the board and chat tools, working hours, accounts, and the list of projects.
+  Tokens sit beside it in `.env`, or in environment variables.
+- **A project's** are in its repo, in `.ssf/project.toml`, committed with it: its name, team and
+  daily cap. It holds no secrets, so a teammate who clones the repo gets the team and supplies
+  their own logins.
 
-[config.example/](config.example/) has a working sample with every setting explained. Each
-team member can choose its tool (`claude_code`, `qwen_code` or `kiro`), its model, and how it is paid
-for (`subscription`, `api` or `local`). Left out, everyone runs on Claude Code: managers and the
-overseer on Opus, workers on Haiku.
+`ssf config` shows every setting in effect and the file it came from.
+[config.example/](config.example/) has a working sample of both files with every setting
+explained. Each team member can choose its tool (`claude_code`, `qwen_code` or `kiro`), its model,
+and how it is paid for (`subscription`, `api` or `local`). Left out, everyone runs on Claude Code:
+managers and the overseer on Opus, workers on Haiku.
+
+`ssf --config FILE` (or `SSF_CONFIG`) runs a second, separate factory on the same machine, which
+keeps its own state.
 
 ## Everyday use
 
 ```bash
-python scripts/dispatch.py status                          # next card per project, recent alerts
-python scripts/board_cli.py --project "Garden Planner" list
-python scripts/board_cli.py --project "Garden Planner" --help   # add, move, edit, link, close ...
-python scripts/board_cli.py pause                          # stop card work; resume undoes it
-python scripts/run_check.py --project "Garden Planner" --check tests   # a project's checks
-python scripts/usage_report.py                             # what each project costs
+ssf dispatch status                               # next card per project, recent alerts
+ssf board list                                    # inside a project's repo
+ssf board --project "Garden Planner" list         # from anywhere
+ssf board --help                                  # add, move, edit, link, close ...
+ssf board pause                                   # stop card work; resume undoes it
+ssf run-check --check tests                       # one of a project's checks
+ssf usage-report                                  # what each project costs
 ```
 
-Mostly, though, you talk to the managers in Discord and review pull requests.
+Mostly, though, you talk to the managers in the chat and review pull requests.
 
 ## Layout
 
 - `pyproject.toml`: the package's metadata and the settings of its tools
 - `src/simplesoftwarefactory/`: the Python package
-- `scripts/`: the commands above, each a one-line wrapper around a module in the package's
-  `commands/`. Installing the package also puts one `ssf` command on the path that runs any of
-  them (`ssf dispatch status`, `ssf board --project "Garden Planner" list`); `ssf` alone lists them
-- `config.example/`: a sample config folder
+- `scripts/`: one-line wrappers that run the same commands as `ssf` straight from a clone
+  (`python scripts/dispatch.py status` is `ssf dispatch status`)
+- `config.example/`: a sample `config.toml`, project file and `.env`
 - `docs/`: the design, the setup guide, and the plans
 
 ## Development

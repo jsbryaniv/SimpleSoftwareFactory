@@ -1,8 +1,8 @@
 # Config design
 
 How the platform is configured, for one repo or for every project on a machine. This is the
-design agreed in discussion on 2026-12-11. Nothing here is built yet; the code still reads
-`platform.toml` and `projects.toml` from one folder.
+design agreed in discussion on 2026-12-11. It is built, on the `refactor` branch; "What is built"
+below says what was checked and what was left.
 
 ## The idea
 
@@ -19,10 +19,15 @@ not two modes, and there is only ever one factory per machine.
 # ~/.config/simplesoftwarefactory/config.toml
 version = 1
 owner = "Ada"
-projects = ["~/Code/garden", "~/Code/shed"]
 
 [engines]
 board = "web"
+
+[[projects]]
+folder = "~/Code/garden"
+
+[[projects]]
+folder = "~/Code/shed"
 ```
 
 ```toml
@@ -38,6 +43,7 @@ workers = [{ name = "Digger", agent = "kiro" }]
 - **One repo.** `cd` into it, `ssf init`, `ssf serve`. The first `ssf init` on a machine also makes
   the user file, asking for the logins and tools once. Later ones only ask about the project.
 - **Every project.** `ssf serve --all`, or the always-on service, runs every registered project.
+  `ssf serve` outside any project's repo does the same.
 - **A team.** The project file is committed, so a teammate who clones the repo gets the team
   setup and supplies only their own logins.
 
@@ -72,8 +78,9 @@ project's state covers it, and is left for when someone needs it.
 
 - **Which project a command means:** `--project` if given; otherwise the repo the command is run
   in, if it has a project file; otherwise every registered project.
-- **Precedence:** built-in defaults, then the user file, then the project file, then environment
-  variables, then command-line options.
+- **Precedence:** built-in defaults, then the project's own file, then the project's block in
+  the user file. The block wins because it is the more specific: this project, on this machine.
+  Secrets come from the `.env`, and from environment variables, which win.
 - **Where the user file is:** `--config`, then `SSF_CONFIG`, then the per-user config folder.
   Never beside the code.
 - **A second, separate factory on one machine** is a second user file, named with `--config` or
@@ -82,10 +89,19 @@ project's state covers it, and is left for when someone needs it.
 - **Inline projects.** A project's block may be written in the user file with the same keys, for
   repos that files cannot be added to. Today's installs are this case, so they keep working, and
   blocks move into repos one at a time.
+- **The chat and the board page are the machine's, never one project's.** A chat bridge limited to
+  one project would take the other projects' messages and drop them. So `ssf serve` in a repo
+  limits the card work to that project, while the bridge it starts serves every project, and a
+  second bridge on the same machine steps aside.
 - **Locks.** One per project, so a `ssf serve` in a repo and the service never work it at once.
   Account locks stay machine-wide.
-- **What a project file may not set.** Secrets, and which account a token goes to: the file
-  arrives with a clone and its reader did not write it.
+- **What a project file may not set.** Secrets, and which account pays for a run (`account`,
+  `billing`): the file arrives with a clone and its reader did not write it. The files it names
+  (worker files, instructions) must be inside the repo, so it cannot have an agent read anything
+  else on the machine.
+- **Where a project's file is read from.** The owner's checkout of the repo, not the agents'
+  working copies. An agent's change to it does nothing until it is merged and the owner's
+  checkout has it.
 - **`ssf config show`** prints each setting in effect and the file it came from.
 - **`version`** in both files, so a later release can change the format and say what to update.
 
@@ -98,21 +114,36 @@ project's state covers it, and is left for when someone needs it.
 
 `ssf doctor` names these steps when it finds the old files.
 
-## Build order
+## What is built
 
-1. One user file in the per-user folder, `--config`, secrets from `.env` or the environment, and
-   the doctor message for old layouts.
-2. The project file in a repo, the list of registered folders, `ssf init` and `ssf add`.
-3. Which-project resolution from the current folder, `ssf serve` for one and `--all` for all, and
-   per-project locks.
-4. `ssf config show`.
+- One `config.toml` in the per-user folder, `ssf --config` and `SSF_CONFIG`, `state_dir` for a
+  config that is not the default one, secrets from the `.env` or the environment, and the message
+  that says how to move a config of the older layout.
+- `.ssf/project.toml`, its limits, and the block that wins over it.
+- `ssf init`, `ssf add`, `ssf config`, and `ssf new-project` writing the project's file into the
+  new repo.
+- `ssf serve` for the project it is run in, `--all`, and `--project`; `ssf board`, `ssf dispatch`,
+  `ssf run-check` and `ssf prepare-repo` taking the project from the folder they are run in.
+- `ssf setup` offering the self-hosted board and chat and a single GitHub login first.
+
+Checked by hand, in a throwaway home folder on macOS: a first `ssf init` making the config and
+the project, a second project joining it, `ssf config`, the board from inside each repo, the
+one-project limit, and a second config refused until it named its own state folder.
+
+Not checked: any of this against GitHub, on Linux or on Windows, and the move of a real install.
+
+Left out, on purpose:
+
+- A board page served on another port when the usual one is taken.
+- The `version` key is checked, but there is no second version yet, so nothing migrates.
 
 ## Open choices
 
-1. The project file's name: `.ssf/project.toml` (room for more files later) or `ssf.toml` at the
-   repo root (easier to spot).
-2. Whether a plain `ssf serve` inside a repo runs that project only (as written above) or every
-   project, with a flag for the other.
+1. The project file's name. Built as `.ssf/project.toml`; a single `ssf.toml` at the repo root
+   was the alternative.
+2. What a plain `ssf serve` inside a repo does. Built as that project only.
+3. `ssf setup` defaults, for a newcomer: no overseer, no git repo for the config's folder, and the
+   platform acting as the owner on GitHub. Each is one question with the other answer available.
 
 ## Left for later
 

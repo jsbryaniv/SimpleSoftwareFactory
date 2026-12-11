@@ -318,7 +318,8 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
 
     # Serve until interrupted
     jobs = list_jobs(load_settings())
-    print(f"Running {', '.join(job.name for job in jobs)} for {scope}. Logs are in {LOG_DIR}. Ctrl+C stops.")
+    names = ", ".join(job.name for job in jobs)
+    print(f"Running {names} for {scope}. Logs are in {LOG_DIR}. Ctrl+C stops.", flush=True)
     serve(jobs)
 
     # Done

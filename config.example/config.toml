@@ -1,6 +1,12 @@
-# The platform's settings: who it works for, the board, the schedule and the defaults.
-# Copy this folder (or run scripts/setup.py) to make your own; the code reads `config/` beside it,
-# or the folder named by the SSF_CONFIG environment variable.
+# This machine's settings: who the platform works for, its tools, the schedule, and the projects it
+# runs. `ssf setup` writes your own, in the per-user config folder (`ssf config path` says where);
+# `ssf --config FILE` or the SSF_CONFIG environment variable names another file.
+
+version = 1                          # Optional: this file's format
+
+# Only in a config that is not the default one: where that factory keeps its own state (its board,
+# history and locks), from this file's folder. Two factories never share a state folder.
+# state_dir = "state"
 
 owner = "Ada"                        # Your name, as agents use it in their messages
 
@@ -59,7 +65,7 @@ max_concurrent_runs = 1              # Most workers running at once, across all 
 #                                    # kiro, or qwen_code to use the local model below
 
 # Optional: a local model server on this machine's GPU, for Qwen Code members.
-# scripts/install_services.py runs it as a service. Download the model file first.
+# `ssf install-services` runs it as a service. Download the model file first.
 # [model_server]
 # name = "gpu-box"                   # Its account's name, used by members with billing = "local"
 # description = "llama.cpp, Qwen3 30B-A3B Q4_K_M"
@@ -77,3 +83,27 @@ max_concurrent_runs = 1              # Most workers running at once, across all 
 # tool = "claude_code"
 # key = "TEAM_ANTHROPIC_KEY"         # The .env variable holding the API key
 # max_runs = 2                       # Optional: most runs on this account at once
+
+# The projects this machine runs. `ssf init` (in a repo), `ssf add` and `ssf new-project` add them.
+#
+# A project's own settings (name, repo, team, daily cap) live in a file in its repo,
+# .ssf/project.toml, so they travel with it: see project.toml beside this file. The block here then
+# only names the folder. Anything written in the block wins over the repo's file, so this machine
+# can run a project its own way.
+
+[[projects]]
+folder = "~/Code/GardenPlanner"      # Your checkout of its repo, which has a .ssf/project.toml
+# active = false                     # Listed, but not worked by this machine
+# daily_cap = 4                      # This machine's own limit, over the repo's
+# account = "team-claude"            # Bill every member that can use it to this account. Which
+                                     # account pays can only be said here, never in the repo's file.
+
+# A project can also be written out here in full, for a repo you would rather not add a file to.
+# The keys are the same as in project.toml, plus the ones above.
+# [[projects]]
+# name = "Shed Builder"
+# folder = "~/Code/ShedBuilder"
+# repo = "ada-lovelace/shed-builder"
+# daily_cap = 10
+# manager = { name = "Foreman" }
+# workers = [{ name = "Joiner", agent = "qwen_code", billing = "local" }]

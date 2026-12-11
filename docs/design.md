@@ -2,7 +2,7 @@
 
 How the platform works. The [README](../README.md) says how to set it up; this says what it
 does and why. "You" is the owner: the person the agents work for, named by `owner` in
-`platform.toml`.
+`config.toml`.
 
 This describes the platform with its default tools: a GitHub Projects board, GitHub for the code,
 Discord for chat, Claude Code for the agents and Docker for the checks. Each of those is an
@@ -19,7 +19,7 @@ Discord only when something needs you. There is no agent deciding when to work: 
 ## 2. How a cycle works
 
 1. **Wake.** The dispatcher runs every 15 minutes during working hours (`[dispatcher]` in
-   `platform.toml`). Each wake can first bring the machine's copy of the platform up to date with
+   `config.toml`). Each wake can first bring the machine's copy of the platform up to date with
    its main branch, deploying a new version only if its tests pass, and pulls the config folder
    if it is a git repo.
 2. **Check.** For each active project, it skips the project if its worker is already running, if
@@ -65,7 +65,7 @@ board stays accurate even if a run crashes.
 ## 3. The board
 
 - **One GitHub Projects board for every project,** owned by your account (`[github]` in
-  `platform.toml`). Its Kanban view has a column per status and a swimlane per project (grouped
+  `config.toml`). Its Kanban view has a column per status and a swimlane per project (grouped
   by repository); a project's cards are the board's issues in its repo. The board's README links
   each project's charter, roadmap, repo and Discord channel.
 - **A bot moves the cards.** The platform acts as a separate GitHub machine account with Write
@@ -102,7 +102,7 @@ board stays accurate even if a run crashes.
 - **Cards can change other repos.** A card's optional **Repos** field lists other repos it works in
   (`owner/name`). The bot needs Write on each, checked when the card is added or edited, at project
   setup and before each run. Missing access on one of your repos goes to the Overseer (or the
-  Secretary, when there is one), who grants it with your `gh` login (`scripts/grant_access.py`); anyone else's repo pings you. The platform
+  Secretary, when there is one), who grants it with your `gh` login (`ssf grant-access`); anyone else's repo pings you. The platform
   clones each repo inside the worker's folder (`.repos/owner/name`), on a branch prefixed by the
   project, pushes it after every run, and on done opens a pull request there. Those are never
   merged automatically. The card follows all its pull requests, and its description links them
@@ -124,7 +124,7 @@ board stays accurate even if a run crashes.
 ## 4. The agents
 
 Each project has a team: one manager and one or more workers, each with its own name and
-persistent session, set in `projects.toml`. Each member has an agent tool, an optional scope
+persistent session, set in the project's file (`.ssf/project.toml` in its repo) or its block in `config.toml`. Each member has an agent tool, an optional scope
 (what it is for) and an optional instructions file (its skills and rules); a worker can be defined
 once in a worker file and reused. The board's **Worker** field names who works each card; the
 first worker takes cards nobody is assigned to.
@@ -147,7 +147,7 @@ first worker takes cards nobody is assigned to.
   each), always read from its default branch. The worker asks for one by name; the platform runs
   it in a locked-down container (no capabilities, resource limits, only the worker's folder, and
   no network or only package registries through an allowlisting proxy) and hands back the exit
-  code and output. Anyone can run the same checks with `scripts/run_check.py`.
+  code and output. Anyone can run the same checks with `ssf run-check`.
 - **Workers suggest follow-ups; the manager decides** which become cards.
 
 Every member:
@@ -164,11 +164,11 @@ Every member:
   its tool (`claude_code` or `qwen_code`), its `billing` how it is paid for (a `subscription`
   login, `api` keys, or a `local` model server), and its `model`. Accounts (`accounts.py`) are the
   named ways to pay: built in are the Claude subscription, Qwen Plus, and the local model server
-  if `platform.toml` has one; `[accounts.NAME]` tables add API keys (named, kept in `.env`) or
+  if `config.toml` has one; `[accounts.NAME]` tables add API keys (named, kept in `.env`) or
   other machines' servers. An account may cap its runs at once (`max_runs`).
 - **Runs the cheapest model that works.** Left out, Claude workers run on Haiku and managers on
   Opus. The overseer is the exception: it runs on Opus, because it has to be smart, and it is one
-  agent, so the cost is small. A `model` key in `platform.toml` changes it. Promote a role only
+  agent, so the cost is small. A `model` key in `config.toml` changes it. Promote a role only
   once it has been shown not to be good enough. Each run's model is in
   the run log and the digests, so a promotion can be judged.
 - **Gets only what it needs:** the card, a pointer to the charter, and the plans. Not the whole
@@ -191,15 +191,15 @@ Every member:
   no project work herself.
 - **The Secretary** is an optional copy of the Overseer, with another name, in its own channel
   (`#secretary`), on its own session, notes and model (Haiku by default, `secretary = { name =
-  "Secretary" }` in `platform.toml`). It is for day-to-day admin: it gets the daily update and the
+  "Secretary" }` in `config.toml`). It is for day-to-day admin: it gets the daily update and the
   platform's notices (missing repo access, late answers) in place of the Overseer, and it passes
   anything bigger to her with a hand-over, which is queued for her once and never sent back.
   Reminders fire to the agent that set them, and a manager's answer goes back to whoever asked.
   Without a secretary, nothing changes.
-- **New projects are one command:** `scripts/new_project.py` creates a private repo (or adopts
+- **New projects are one command:** `ssf new-project` creates a private repo (or adopts
   one), sets it up (the bot invited, labels, merged branches deleted, the review workflow, the
-  charter, a README), makes your checkout, and adds the project to `projects.toml`.
-- **Shared workers** (`shared_workers` in `platform.toml`) are defined once and are on every
+  charter, a README), makes your checkout, and adds the project to the config's list.
+- **Shared workers** (`shared_workers` in `config.toml`) are defined once and are on every
   project's team.
 
 ## 5. Discord
@@ -248,14 +248,14 @@ Every member:
 - **Stall check.** A card In Progress with no run going is reported.
 - **Daily run cap per worker,** and no runs for a project with nothing to do.
 - **Usage logged** for every run: its own cost, its tokens and what started it.
-  `scripts/usage_report.py` breaks it down.
+  `ssf usage-report` breaks it down.
 
 ## 7. Components and engines
 
 The package is `src/simplesoftwarefactory/`. Five jobs can each be done by more than one
 tool. Each has a folder with a `core.py`, which holds the functions the rest of the platform calls,
 and an `engines/` folder with one implementation per tool. `core.py` routes each call to the engine
-the config chose (`[engines]` in `platform.toml`); nothing outside an engine knows which tool is in
+the config chose (`[engines]` in `config.toml`); nothing outside an engine knows which tool is in
 use. Every job also has a `memory` engine, which the tests run on.
 
 | Job | Folder | Engines |
@@ -283,7 +283,7 @@ The rest of the package:
 
 | Part | What it does |
 |---|---|
-| `settings.py`, `registry.py` | The config folder: `platform.toml`, `projects.toml` and `.env`. |
+| `folders.py`, `settings.py`, `registry.py` | Where the config and state are, and reading them: `config.toml`, each project's `.ssf/project.toml`, and `.env`. |
 | `datatypes/` | What every engine speaks: cards, pull requests, messages, runs. |
 | `dispatch/` | The cycle in section 2, in small steps: deciding, working a card, the review pass, notices, repeats. |
 | `roles/` | The worker, manager, overseer and secretary, all on one run path (`run.py`): session, run log, outcome, usage limits. |
@@ -301,7 +301,7 @@ board command and the checks for it, through a small client in its folder
 ```
 SimpleSoftwareFactory/
 ├── README.md
-├── config.example/         # a sample config folder: platform.toml, projects.toml, .env.example
+├── config.example/         # a sample config.toml, project.toml and .env.example
 ├── docs/
 │   ├── design.md           # this file
 │   ├── setup.md            # setting it up from scratch

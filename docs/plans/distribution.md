@@ -11,6 +11,8 @@ owner's answer before the work starts; the answers given so far are under "Decis
       installed into a clean environment with no clone, ran `ssf doctor` and `ssf dispatch status`
       against a config in the per-user folder (macOS only so far).
 - [x] Phase 2, items 1 to 5: `pyproject.toml` at the root with full metadata; Discord is an extra.
+- [x] Phase 10: the config for one repo and for many ([config.md](config.md) says what was built
+      and checked). `ssf setup` offers the self-hosted board and chat first (Phase 3, item 4).
 - [ ] Phase 1, item 7: the clean-install check as something that runs on every change (with
       Phase 4).
 - [ ] Everything else.
@@ -18,10 +20,17 @@ owner's answer before the work starts; the answers given so far are under "Decis
 The code itself then moved from `internal/src/` to `src/`, the standard layout, since `internal/`
 held nothing else once `pyproject.toml` had left it.
 
-What changes for an existing clone: reinstall once with `pip install -e ".[dev]"` (the old
-`internal[dev]` path is gone), and the checks are now `pytest`, `ruff check src scripts` and
-`pyright` from the root. Config, state and services stay where they are on Linux. On macOS the
-state folder moves from `~/.local/state` to `~/Library/Application Support`.
+What changes for an existing install when it moves to this branch:
+
+1. Reinstall once with `pip install -e ".[dev]"` (the old `internal[dev]` path is gone).
+2. Move the config: append `projects.toml` to the end of `platform.toml`, save the result as
+   `config.toml` in the per-user folder (`ssf config path` prints it), and move `.env` beside it.
+   Any command says this when it finds the old files.
+3. Rerun `ssf install-services`.
+
+The checks are now `pytest`, `ruff check src scripts` and `pyright` from the root. State and
+services stay where they are on Linux. On macOS the state folder moves from `~/.local/state` to
+`~/Library/Application Support`.
 
 ## The target
 

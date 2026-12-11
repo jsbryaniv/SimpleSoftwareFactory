@@ -30,7 +30,7 @@ from dotenv import dotenv_values
 # Local imports
 from simplesoftwarefactory.folders import CLONE_ROOT, CONFIG_PATH, STATE_DIR
 from simplesoftwarefactory.folders import ConfigMissingError, explain_missing_config
-from simplesoftwarefactory.registry import load_registry, read_project_settings
+from simplesoftwarefactory.registry import PROJECT_FILE, load_registry, read_project_settings
 from simplesoftwarefactory.settings import DEFAULT_ENGINES, ENGINE_SECRETS, ENGINES_TABLE, ENV_PATH
 
 
@@ -152,10 +152,13 @@ def describe_config(
     # The files in use
     document = tomllib.loads(config_path.read_text())
     lines = [f"Config: {config_path}", f"State:  {state_dir}", "", "This machine:"]
+    def name_origin(origin: Path) -> str:
+        return config_path.name if origin == config_path else PROJECT_FILE.as_posix()
 
     # The machine's settings, and the engines left to their defaults
     rows: List[Tuple[str, object, object]] = [
-        (key, value, config_path) for key, value in flatten({k: v for k, v in document.items() if k != PROJECTS_KEY})
+        (key, value, config_path.name)
+        for key, value in flatten({key: value for key, value in document.items() if key != PROJECTS_KEY})
     ]
     chosen = document.get(ENGINES_TABLE, {})
     defaults = {job: engine for job, engine in DEFAULT_ENGINES.items() if job not in chosen}
@@ -171,8 +174,9 @@ def describe_config(
     names = {entry.project.folder: entry.project.name for entry in registry.entries}
     for item in document.get(PROJECTS_KEY, []):
         settings = read_project_settings(item=item, base=config_path.parent, config_path=config_path)
-        lines += ["", f"Project {names.get(settings.folder, settings.folder.name)!r}:"]
-        lines += format_rows([(key, value, settings.origins[key]) for key, value in flatten(settings.values)])
+        lines += ["", f"Project {names.get(settings.folder, settings.folder.name)!r}, in {settings.folder}:"]
+        pairs = flatten(settings.values)
+        lines += format_rows([(key, value, name_origin(settings.origins[key.split(".")[0]])) for key, value in pairs])
     if len(names) == 0:
         lines += ["", "No projects yet: `ssf init` in a repo adds one."]
 
@@ -230,7 +234,7 @@ def test_file() -> None:
     # Import test tools
     import tempfile
     from pathlib import Path
-    from simplesoftwarefactory.registry import PROJECT_FILE, build_project_file
+    from simplesoftwarefactory.registry import build_project_file
 
     # Nested tables become dotted keys; lists stay whole
     assert flatten({"a": 1, "b": {"c": [1, 2], "d": {"e": "x"}}}) == [("a", 1), ("b.c", [1, 2]), ("b.d.e", "x")]
@@ -257,12 +261,12 @@ def test_file() -> None:
         def origin_of(setting: str) -> str:
             line = next(line for line in lines if line.strip().startswith(setting))
             return line.split("# ")[1]
-        assert origin_of('owner = "Ada"') == str(config_path)
-        assert origin_of('engines.board = "web"') == str(config_path)
+        assert origin_of('owner = "Ada"') == config_path.name
+        assert origin_of('engines.board = "web"') == config_path.name
         assert origin_of('engines.chat = "discord"') == ORIGIN_DEFAULT
-        assert origin_of('name = "Garden"') == str(garden / PROJECT_FILE)
-        assert origin_of("daily_cap = 9") == str(config_path)
-        assert "Project 'Garden':" in text and "ghp_secret" not in text
+        assert origin_of('name = "Garden"') == PROJECT_FILE.as_posix()
+        assert origin_of("daily_cap = 9") == config_path.name
+        assert f"Project 'Garden', in {garden}:" in text and "ghp_secret" not in text
 
     # Done
     print(f"All tests passed for {__file__}")
