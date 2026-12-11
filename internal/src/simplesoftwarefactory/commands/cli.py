@@ -24,6 +24,9 @@ import sys
 import importlib
 from importlib.metadata import version
 
+# Local imports
+from simplesoftwarefactory.folders import ConfigMissingError
+
 
 # ------------------------------------
 # --- Constants
@@ -141,7 +144,10 @@ def main(
     if module_name is None:
         raise SystemExit(f"{PROGRAM}: no command named {line[0]!r}.\n\n{format_usage()}")
     module = load(module_name)
-    module.main(line[1:])  # type: ignore[attr-defined]
+    try:
+        module.main(line[1:])  # type: ignore[attr-defined]
+    except ConfigMissingError as error:
+        raise SystemExit(f"{PROGRAM}: {error}") from error
 
     # Done
     return
@@ -181,6 +187,15 @@ def test_file() -> None:
         (f"{COMMANDS_PACKAGE}.dispatch", ["status"]),
         (f"{COMMANDS_PACKAGE}.run_check", ["--project", "Garden"]),
     ]
+
+    # A command run before the platform is set up ends with one line saying so
+    def fail(line: Sequence[str]) -> None:
+        raise ConfigMissingError("No platform.toml. Run `ssf setup`.")
+    try:
+        main(["doctor"], load=lambda module_name: SimpleNamespace(main=fail))
+        raise AssertionError("a missing config went unreported")
+    except SystemExit as error:
+        assert str(error) == "ssf: No platform.toml. Run `ssf setup`."
 
     # No command lists them and runs nothing; an unknown one is an error
     main([], load=load)

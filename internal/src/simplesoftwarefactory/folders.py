@@ -50,6 +50,15 @@ CLONE_MARKERS = (".git", "pyproject.toml")
 
 
 # ------------------------------------
+# --- Errors
+# ------------------------------------
+
+# Raised when the platform has not been set up
+class ConfigMissingError(ValueError):
+    """The config folder has no platform.toml yet. The `ssf` command prints this as one line, not as a failure."""
+
+
+# ------------------------------------
 # --- Functions
 # ------------------------------------
 

@@ -99,6 +99,7 @@ from dataclasses import dataclass, field
 
 # Local imports
 from simplesoftwarefactory.settings import CONFIG_DIR, DEFAULT_ENGINES, ENGINE_TABLES, ENGINES_TABLE, JOB_BOARD
+from simplesoftwarefactory.folders import ConfigMissingError
 from simplesoftwarefactory.settings import PLATFORM_PATH, PROJECTS_PATH
 from simplesoftwarefactory.local_model import ModelServer, parse_model_server
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, AGENTS, Member
@@ -560,7 +561,7 @@ def load_registry(platform_path: Path = PLATFORM_PATH,
 
     # Decode the files (projects.toml may be missing before the first project)
     if not platform_path.exists():
-        raise ValueError(f"No {platform_path.name} in {platform_path.parent}. Run "
+        raise ConfigMissingError(f"No {platform_path.name} in {platform_path.parent}. Run "
                          f"`ssf setup`, or set SSF_CONFIG to your config folder.")
     platform = tomllib.loads(platform_path.read_text())
     projects = tomllib.loads(projects_path.read_text()) if projects_path.exists() else {}

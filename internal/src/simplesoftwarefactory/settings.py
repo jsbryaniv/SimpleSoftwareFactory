@@ -47,7 +47,7 @@ from dotenv import dotenv_values
 
 # Local imports
 from simplesoftwarefactory.git_sync import GitLogin
-from simplesoftwarefactory.folders import CONFIG_DIR, CONFIG_VARIABLE
+from simplesoftwarefactory.folders import CONFIG_DIR, CONFIG_VARIABLE, ConfigMissingError
 from simplesoftwarefactory.datatypes.cards import BoardSource
 from simplesoftwarefactory.datatypes.pulls import ForgeSource
 from simplesoftwarefactory.datatypes.messages import ChatSource
@@ -252,7 +252,7 @@ def load_settings(env_path: Path = ENV_PATH, platform_path: Path = PLATFORM_PATH
 
     # Fail loudly when there is no config yet
     if not platform_path.exists():
-        raise ValueError(
+        raise ConfigMissingError(
             f"No {platform_path.name} in {platform_path.parent}. Run `ssf setup`, or set {CONFIG_VARIABLE} to "
             f"your config folder.",
         )
