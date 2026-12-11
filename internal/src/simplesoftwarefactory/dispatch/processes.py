@@ -32,7 +32,7 @@ from simplesoftwarefactory.registry import find_entry, load_registry
 LOG_DIR = STATE_HOME / "simplesoftwarefactory" / "logs"
 
 # The module that runs one dispatch command, and the commands it takes
-COMMAND_MODULE  = "simplesoftwarefactory.dispatch.command"
+COMMAND_MODULE  = "simplesoftwarefactory.commands.dispatch"
 COMMAND_WORK    = "work"
 COMMAND_MANAGE  = "manage"
 COMMAND_OVERSEE = "oversee"

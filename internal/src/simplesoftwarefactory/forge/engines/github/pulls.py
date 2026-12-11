@@ -290,7 +290,7 @@ def fetch_pull_state(settings: Settings, repo: str, number: int) -> PullRef:
 
 
 # Merge a pull request
-def merge_pull(settings: Settings, repo: str, number: int) -> str | None:
+def merge_pull(settings: Settings, repo: str, number: int, head_ref: str | None = None) -> str | None:
     """
     Merge a pull request, as the bot, the way the owner would with the merge button. Retries briefly
     while GitHub is still checking a new pull request. This writes to GitHub.
@@ -303,12 +303,19 @@ def merge_pull(settings: Settings, repo: str, number: int) -> str | None:
         The repo, as "owner/name".
     number : int
         Pull request number.
+    head_ref : str | None
+        The commit the pull request must still end at, or None to merge whatever is there.
 
     Returns
     -------
     str | None
         Why it could not be merged (conflicts, required checks not passing, ...), or None.
     """
+
+    # GitHub refuses the merge when the head is no longer the commit named
+    body = {"merge_method": "merge"}
+    if head_ref is not None:
+        body["sha"] = head_ref
 
     # Try a few times
     error = None
@@ -318,7 +325,7 @@ def merge_pull(settings: Settings, repo: str, number: int) -> str | None:
                 method="PUT",
                 path=f"/repos/{repo}/pulls/{number}/merge",
                 token=settings.github_token, host=settings.github_host,
-                body={"merge_method": "merge"},
+                body=body,
             )
             return None
         except GitHubApiError as caught:

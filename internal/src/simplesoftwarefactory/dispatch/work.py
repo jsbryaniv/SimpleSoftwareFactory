@@ -49,6 +49,7 @@ from simplesoftwarefactory.state.messages import add_message, list_pending_messa
 from simplesoftwarefactory.state.runs import OUTCOME_CONTEXT_FULL, OUTCOME_FAILED, OUTCOME_LIMITED, OUTCOME_TIMED_OUT
 from simplesoftwarefactory.state.runs import count_runs_since, count_trailing_outcomes, get_last_run_for_card
 from simplesoftwarefactory.state.waiting import clear_waiting, list_waiting_ahead, mark_waiting
+from simplesoftwarefactory.dispatch.access import AccessNeed, request_access
 from simplesoftwarefactory.dispatch.decide import decide_work, filter_member_board, get_due_soon, get_start_of_day
 from simplesoftwarefactory.dispatch.notices import build_outcome_ping, build_wake_details, format_reply
 from simplesoftwarefactory.dispatch.notices import move_card_and_post, wake_manager_for_card
@@ -64,7 +65,6 @@ from simplesoftwarefactory.outcome import OUTCOME_BLOCKED, OUTCOME_DONE, OUTCOME
 from simplesoftwarefactory.projects import get_project_repo
 from simplesoftwarefactory.posts import KIND_BLOCKED, KIND_QUESTION, KIND_REPLY, KIND_STOPPED, KIND_SYNC
 from simplesoftwarefactory.registry import load_registry
-from simplesoftwarefactory.repo_access import request_access
 from simplesoftwarefactory.settings import get_board_source, get_git_login
 from simplesoftwarefactory.usage_limits import check_limit, clear_limit, format_reset, record_limit
 
@@ -315,22 +315,23 @@ def block_for_access(work: WorkPass, board: Board, card: Card) -> str | None:
 
     # Ask for each, once a day
     registry = work.load_registry()
-    account_name = get_identity(forge).name
     asked = []
     for repo, permission in missing:
-        note = request_access(
-            connection=work.connection,
-            registry=registry,
-            settings=work.settings,
+        need = AccessNeed(
             project_name=work.project_name,
-            card_number=card.number,
             card_title=card.title,
             repo=repo,
             permission=permission,
+            card_number=card.number,
+            card_id=card.card_id,
+        )
+        note = request_access(
+            work.connection,
+            registry,
+            forge,
+            need,
             now=work.now,
-            bot_login=account_name,
-            card_item_id=card.card_id,
-            start_overseer=work.start_overseer,
+            start_top_agent=work.start_overseer,
         )
         asked.append(note)
 
@@ -346,7 +347,7 @@ def block_for_access(work: WorkPass, board: Board, card: Card) -> str | None:
         )
     clear_waiting(connection=work.connection, project=work.line_key)
     names = ", ".join(repo for repo, _ in missing)
-    line = f"{work.label}: {card.title!r} Blocked, the platform needs Write on {names}; " + "; ".join(asked)
+    line = f"{work.label}: {card.title!r} Blocked, the platform needs write access to {names}; " + "; ".join(asked)
 
     # Return output
     return line

@@ -51,6 +51,36 @@ class GetPermissionRouter(FunctionRouterBase[Permission]):
         return get_permission_github
 
 
+# Route "ask whether the platform can give itself write access to a repo" to its engine
+class CanGrantWriteRouter(FunctionRouterBase[bool]):
+    """The forge engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., bool]:
+        from simplesoftwarefactory.forge.engines.memory import can_grant_write_memory
+        return can_grant_write_memory
+
+    # Load the github engine
+    def github(self) -> Callable[..., bool]:
+        from simplesoftwarefactory.forge.engines.github.core import can_grant_write_github
+        return can_grant_write_github
+
+
+# Route "give the platform write access to a repo" to its engine
+class GrantWriteRouter(FunctionRouterBase[str | None]):
+    """The forge engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., str | None]:
+        from simplesoftwarefactory.forge.engines.memory import grant_write_memory
+        return grant_write_memory
+
+    # Load the github engine
+    def github(self) -> Callable[..., str | None]:
+        from simplesoftwarefactory.forge.engines.github.core import grant_write_github
+        return grant_write_github
+
+
 # Route "find the open pull request of a branch" to its engine
 class FindPullRouter(FunctionRouterBase[PullRef | None]):
     """The forge engines for this operation, each loaded only when it runs."""
@@ -144,6 +174,8 @@ class CommentOnPullRouter(FunctionRouterBase[None]):
 # The routers every forge call goes through
 _ROUTER_GET_IDENTITY    = GetIdentityRouter()
 _ROUTER_GET_PERMISSION  = GetPermissionRouter()
+_ROUTER_CAN_GRANT_WRITE = CanGrantWriteRouter()
+_ROUTER_GRANT_WRITE     = GrantWriteRouter()
 _ROUTER_FIND_PULL       = FindPullRouter()
 _ROUTER_GET_PULL        = GetPullRouter()
 _ROUTER_GET_PULL_REVIEW = GetPullReviewRouter()
@@ -190,6 +222,49 @@ def get_permission(source: ForgeSource, *, repo: str) -> Permission:
 
     # Return output
     return permission
+
+
+# Ask whether the platform can give itself write access to a repo
+def can_grant_write(source: ForgeSource, *, repo: str) -> bool:
+    """
+    Tell whether the platform can get its own account write access to a repo, without the owner doing anything:
+    true for the owner's own repos on a forge where this machine also holds the owner's login.
+
+    --- Arguments ---
+    source
+        Which forge, and how to reach it.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        True if `grant_write` can be tried for the repo.
+    """
+
+    # Run the forge's engine
+    can_grant = _ROUTER_CAN_GRANT_WRITE(source=source, repo=repo, engine=source.engine)
+
+    # Return output
+    return can_grant
+
+
+# Give the platform write access to a repo
+def grant_write(source: ForgeSource, *, repo: str) -> str | None:
+    """
+    Give the platform's account write access to one of the owner's repos, acting as the owner.
+
+    --- Arguments ---
+    source
+        Which forge, and how to reach it.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        None once the account can write, or why it could not be granted.
+    """
+
+    # Run the forge's engine
+    error = _ROUTER_GRANT_WRITE(source=source, repo=repo, engine=source.engine)
+
+    # Return output
+    return error
 
 
 # Find the open pull request of a branch
@@ -307,7 +382,7 @@ def open_pull(source: ForgeSource, *, repo: str, head: str, base: str, title: st
 
 
 # Merge a pull request
-def merge_pull(source: ForgeSource, *, repo: str, number: int) -> str | None:
+def merge_pull(source: ForgeSource, *, repo: str, number: int, head_ref: str | None = None) -> str | None:
     """
     Merge a pull request, the way the owner would with the merge button.
 
@@ -318,12 +393,14 @@ def merge_pull(source: ForgeSource, *, repo: str, number: int) -> str | None:
         The repo, as "owner/name".
     number
         The pull request's number.
+    head_ref
+        The commit the pull request must still end at, so nothing untested is merged. None merges whatever is there.
     --- Returns ---
         None once merged, or why the forge refused.
     """
 
     # Run the forge's engine
-    error = _ROUTER_MERGE_PULL(source=source, repo=repo, number=number, engine=source.engine)
+    error = _ROUTER_MERGE_PULL(source=source, repo=repo, number=number, head_ref=head_ref, engine=source.engine)
 
     # Return output
     return error
@@ -375,6 +452,8 @@ def test_file() -> None:
     # The platform's account and its access come from the forge
     assert get_identity(source).name == "bot"
     assert get_permission(source, repo="grace/chess") == Permission.WRITE
+    assert not can_grant_write(source, repo="grace/chess")
+    assert "can't be granted" in (grant_write(source, repo="grace/chess") or "")
 
     # An unknown engine fails at once, naming the engines there are
     with pytest.raises(ValueError):
@@ -383,6 +462,8 @@ def test_file() -> None:
     # Every engine accepts each public function's arguments
     _ROUTER_GET_IDENTITY.check_engines(reference=get_identity)
     _ROUTER_GET_PERMISSION.check_engines(reference=get_permission)
+    _ROUTER_CAN_GRANT_WRITE.check_engines(reference=can_grant_write)
+    _ROUTER_GRANT_WRITE.check_engines(reference=grant_write)
     _ROUTER_FIND_PULL.check_engines(reference=find_pull)
     _ROUTER_GET_PULL.check_engines(reference=get_pull)
     _ROUTER_GET_PULL_REVIEW.check_engines(reference=get_pull_review)

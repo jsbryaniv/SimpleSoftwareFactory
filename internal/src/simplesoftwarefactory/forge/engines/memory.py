@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 # Local imports
 from simplesoftwarefactory.datatypes.cards import PullRef, PullState
 from simplesoftwarefactory.datatypes.pulls import ForgeSource, Identity, Permission, PullReview
+from simplesoftwarefactory.repos import is_owned_by
 
 
 # The option of a forge source that holds its memory forge
@@ -71,6 +72,8 @@ class MemoryForge:
         Every pull request, in the order they were opened.
     permission_by_repo
         What the platform may do in each repo. A repo not listed can be written to.
+    owner
+        The account whose repos the platform can give itself write access to, or None for none.
     merge_error
         What every merge fails with, or None for merges that succeed.
     """
@@ -78,6 +81,7 @@ class MemoryForge:
     identity           : Identity = field(default_factory=lambda: Identity(name="bot", email="bot@example.test"))
     pulls              : List[MemoryPull] = field(default_factory=list)
     permission_by_repo : Dict[str, Permission] = field(default_factory=dict)
+    owner              : str | None = None
     merge_error        : str | None = None
 
 
@@ -158,6 +162,53 @@ def get_permission_memory(source: ForgeSource, *, repo: str) -> Permission:
 
     # Return output
     return permission
+
+
+# Ask whether the platform can give itself write access to a repo
+def can_grant_write_memory(source: ForgeSource, *, repo: str) -> bool:
+    """
+    Tell whether a repo belongs to the memory forge's owner, whose repos the platform can open to itself.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        True if the repo is the owner's.
+    """
+
+    # Compare the repo's owner with the forge's
+    can_grant = is_owned_by(repo, _get_store(source=source).owner or "")
+
+    # Return output
+    return can_grant
+
+
+# Give the platform write access to a repo
+def grant_write_memory(source: ForgeSource, *, repo: str) -> str | None:
+    """
+    Set the platform's access to one of the owner's repos to write.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        None once the platform can write, or why it could not be granted.
+    """
+
+    # Only the owner's repos can be opened
+    store = _get_store(source=source)
+    error = None
+    if is_owned_by(repo, store.owner or ""):
+        store.permission_by_repo[repo] = Permission.WRITE
+    else:
+        error = f"Write access to {repo} can't be granted here: it is not the owner's repo."
+
+    # Return output
+    return error
 
 
 # Find the open pull request of a branch
@@ -270,9 +321,9 @@ def open_pull_memory(source: ForgeSource, *, repo: str, head: str, base: str, ti
 
 
 # Merge a pull request
-def merge_pull_memory(source: ForgeSource, *, repo: str, number: int) -> str | None:
+def merge_pull_memory(source: ForgeSource, *, repo: str, number: int, head_ref: str | None = None) -> str | None:
     """
-    Merge a pull request, unless the memory forge is set to refuse merges.
+    Merge a pull request, unless the memory forge is set to refuse merges or the pull request has moved on.
 
     --- Arguments ---
     source
@@ -281,16 +332,22 @@ def merge_pull_memory(source: ForgeSource, *, repo: str, number: int) -> str | N
         The repo, as "owner/name".
     number
         The pull request's number.
+    head_ref
+        The commit the pull request must still end at. None merges whatever is there.
     --- Returns ---
         None once merged, or why the forge refused.
     """
 
-    # Mark the pull request merged unless merges are refused
+    # Refuse when merges are refused, or when the head is not the one named
     store = _get_store(source=source)
-    if store.merge_error is None:
-        stored_pull      = find_stored_pull(store, repo=repo, number=number)
-        stored_pull.pull = replace(stored_pull.pull, state=PullState.MERGED)
+    stored_pull = find_stored_pull(store, repo=repo, number=number)
     error = store.merge_error
+    if error is None and head_ref is not None and stored_pull.pull.head_ref != head_ref:
+        error = f"Head commit is {stored_pull.pull.head_ref}, not {head_ref}."
+
+    # Mark the pull request merged
+    if error is None:
+        stored_pull.pull = replace(stored_pull.pull, state=PullState.MERGED)
 
     # Return output
     return error

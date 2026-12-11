@@ -17,11 +17,12 @@ if TYPE_CHECKING:
 
 # Local imports
 from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
-from simplesoftwarefactory.repo_access import get_bot_permission
+from simplesoftwarefactory.repos import is_owned_by
 from simplesoftwarefactory.utils.github_api import HOST_GITHUB, run_graphql, run_rest
 from simplesoftwarefactory.datatypes.cards import Mergeable, PullRef, PullState
 from simplesoftwarefactory.datatypes.pulls import Feedback, ForgeSource, Identity, Permission, PullReview
 from simplesoftwarefactory.datatypes.pulls import ReviewDecision
+from simplesoftwarefactory.forge.engines.github.access import fetch_permission, grant_write
 from simplesoftwarefactory.forge.engines.github.pulls import fetch_pull_state, fetch_pull_status, open_pull_request
 from simplesoftwarefactory.forge.engines.github.pulls import comment_on_pull as comment_on_pull_api
 from simplesoftwarefactory.forge.engines.github.pulls import merge_pull as merge_pull_api
@@ -30,6 +31,9 @@ from simplesoftwarefactory.forge.engines.github.pulls import merge_pull as merge
 # The options a GitHub source carries
 OPTION_TOKEN = "token"
 OPTION_HOST  = "host"
+
+# The option that names the owner's own account, whose `gh` login on this machine can invite the platform's
+OPTION_OWNER = "board_owner"
 
 # The address GitHub gives every account for commits, so they link to its profile
 EMAIL_NOREPLY = "{user_id}+{login}@users.noreply.{host}"
@@ -117,10 +121,59 @@ def get_permission_github(source: ForgeSource, *, repo: str) -> Permission:
     """
 
     # Ask GitHub
-    permission = Permission(get_bot_permission(settings=_get_settings(source=source), repo=repo))
+    permission = Permission(fetch_permission(_get_settings(source=source), repo))
 
     # Return output
     return permission
+
+
+# Ask whether the platform can give itself write access to a repo
+def can_grant_write_github(source: ForgeSource, *, repo: str) -> bool:
+    """
+    Tell whether a repo belongs to the owner's own account, which can invite the platform's account to it.
+
+    --- Arguments ---
+    source
+        The forge source, naming the owner's account in its options.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        True if the repo is the owner's.
+    """
+
+    # Compare the repo's owner with the owner's account
+    can_grant = is_owned_by(repo, str(source.options.get(OPTION_OWNER, "")))
+
+    # Return output
+    return can_grant
+
+
+# Give the platform write access to a repo
+def grant_write_github(source: ForgeSource, *, repo: str) -> str | None:
+    """
+    Invite the platform's account to one of the owner's repos with write access, using the owner's `gh` login on
+    this machine, and accept the invitation as the platform's account.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        None once the account can write, or why it could not be granted.
+    """
+
+    # Only the owner's own repos; anyone else's needs its owner to invite the account
+    if not can_grant_write_github(source, repo=repo):
+        owner = source.options.get(OPTION_OWNER, "the owner")
+        return f"{repo} isn't {owner}'s repo, so its owner has to invite the platform's account."
+
+    # Invite as the owner and accept as the account
+    account_name = get_identity_github(source).name
+    error = grant_write(_get_settings(source=source), repo, account_name)
+
+    # Return output
+    return error
 
 
 # Find the open pull request of a branch
@@ -255,7 +308,7 @@ def open_pull_github(source: ForgeSource, *, repo: str, head: str, base: str, ti
 
 
 # Merge a pull request
-def merge_pull_github(source: ForgeSource, *, repo: str, number: int) -> str | None:
+def merge_pull_github(source: ForgeSource, *, repo: str, number: int, head_ref: str | None = None) -> str | None:
     """
     Merge a pull request on GitHub, retrying briefly while GitHub is still checking it.
 
@@ -266,12 +319,14 @@ def merge_pull_github(source: ForgeSource, *, repo: str, number: int) -> str | N
         The repo, as "owner/name".
     number
         The pull request's number.
+    head_ref
+        The commit the pull request must still end at. None merges whatever is there.
     --- Returns ---
         None once merged, or why GitHub refused.
     """
 
     # Merge it
-    error = merge_pull_api(settings=_get_settings(source=source), repo=repo, number=number)
+    error = merge_pull_api(settings=_get_settings(source=source), repo=repo, number=number, head_ref=head_ref)
 
     # Return output
     return error

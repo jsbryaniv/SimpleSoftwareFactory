@@ -52,7 +52,7 @@ from dataclasses import dataclass, field
 # Local imports
 from simplesoftwarefactory.utils.github_api import run_graphql, run_rest
 from simplesoftwarefactory.schedule import has_started
-from simplesoftwarefactory.repo_access import parse_repos
+from simplesoftwarefactory.repos import parse_repos
 
 
 # ------------------------------------
@@ -660,7 +660,7 @@ def parse_card(item_node: Dict[str, Any]) -> Card:
         start=(values_by_field.get(FIELD_START) or "").strip() or None,
         repeat=(values_by_field.get(FIELD_REPEAT) or "").strip() or None,
         repeat_until=(values_by_field.get(FIELD_REPEAT_UNTIL) or "").strip() or None,
-        repos=tuple(parse_repos(text=values_by_field.get(FIELD_REPOS),
+        repos=tuple(parse_repos(values_by_field.get(FIELD_REPOS),
                                 own_repo=issue.repo if issue is not None else None)),
         due=(values_by_field.get(FIELD_DUE) or "").strip() or None,
     )
