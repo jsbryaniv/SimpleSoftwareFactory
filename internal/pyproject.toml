@@ -100,16 +100,6 @@ required-imports = ["from __future__ import annotations"]
 "internal/src/simplesoftwarefactory/self_update.py"             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
 "internal/src/simplesoftwarefactory/settings.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
 "internal/src/simplesoftwarefactory/usage_limits.py"            = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"scripts/board_cli.py"                                          = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"scripts/dispatch.py"                                           = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"scripts/doctor.py"                                             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"scripts/grant_access.py"                                       = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"scripts/install_review_labels.py"                              = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"scripts/install_services.py"                                   = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"scripts/new_project.py"                                        = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"scripts/run_check.py"                                          = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"scripts/setup.py"                                              = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"scripts/usage_report.py"                                       = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
 
 
 # ------------------------------------

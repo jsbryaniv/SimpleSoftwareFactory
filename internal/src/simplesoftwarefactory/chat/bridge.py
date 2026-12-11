@@ -34,6 +34,7 @@ from simplesoftwarefactory.state.alerts import add_alert, find_card_for_discord_
 from simplesoftwarefactory.state.alerts import mark_alert_sent
 from simplesoftwarefactory.state.messages import BROADCAST_START, MESSAGE_RELAYED, add_message
 from simplesoftwarefactory.state.messages import list_projects_with_waiting_messages
+from simplesoftwarefactory.projects import ROLE_MANAGER, ROLE_WORKER
 from simplesoftwarefactory.posts import KIND_RELAYED, NEEDS_YOU_CHANNEL, PLATFORM_NAME, SPEAKER_MANAGER
 from simplesoftwarefactory.posts import SPEAKER_WORKER, WORKER_KINDS, get_channel_name, get_speaker, route_post
 
@@ -50,10 +51,6 @@ WAKE_RETRY_SECONDS = 120
 
 # The channel where the owner's message goes to every active project's manager
 GENERAL_CHANNEL = "general"
-
-# The roles a wake can name
-ROLE_MANAGER = "manager"
-ROLE_WORKER  = "worker"
 
 # Starts a top marker of a pinned message, so an engine can find its own pin
 PIN_MARKER = "📌 "

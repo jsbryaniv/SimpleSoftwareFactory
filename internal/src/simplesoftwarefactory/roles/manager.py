@@ -66,7 +66,7 @@ from simplesoftwarefactory.state.store import STATE_HOME
 from simplesoftwarefactory.dispatch.decide import select_manager_card
 from simplesoftwarefactory.dispatch.notices import MAX_MANAGER_WAKES, move_card_and_post
 from simplesoftwarefactory.dispatch.slots import LOCK_DIR, try_lock_manager
-from simplesoftwarefactory.roles.board_actions import ROLE_MANAGER, ROLE_WORKER
+from simplesoftwarefactory.projects import ROLE_MANAGER, ROLE_WORKER
 from simplesoftwarefactory.roles.questions import QUESTION_QUOTE_CHARS
 from simplesoftwarefactory.roles.run import finish_member_run, get_identity_environment, hold_limited_run
 from simplesoftwarefactory.roles.run import run_member, tell_limited

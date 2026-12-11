@@ -24,7 +24,7 @@ from datetime import timedelta
 # Local imports
 from simplesoftwarefactory.state.messages import MESSAGE_REMINDER, add_message
 from simplesoftwarefactory.state.reminders import add_reminder, list_due_reminders, mark_reminder_fired
-from simplesoftwarefactory.roles.board_actions import ROLE_MANAGER
+from simplesoftwarefactory.projects import ROLE_MANAGER
 from simplesoftwarefactory.schedule import format_time, get_next_start, parse_interval, parse_time
 
 
@@ -268,7 +268,7 @@ def test_file() -> None:
     import pytest
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, Member
     from simplesoftwarefactory.registry import DispatcherSettings, Registry
-    from simplesoftwarefactory.roles.board_actions import ROLE_OVERSEER
+    from simplesoftwarefactory.projects import ROLE_OVERSEER
     from simplesoftwarefactory.state.messages import list_pending_messages, mark_messages_consumed
     from simplesoftwarefactory.state.reminders import cancel_reminder, get_reminder, list_reminders
     from simplesoftwarefactory.state.store import open_state

@@ -24,17 +24,13 @@ from simplesoftwarefactory.board.core import set_card_field, set_card_label, set
 from simplesoftwarefactory.board.rules import find_card_by_number
 from simplesoftwarefactory.state.messages import add_message
 from simplesoftwarefactory.dispatch.notices import move_card_and_post
+from simplesoftwarefactory.projects import ROLE_MANAGER, ROLE_WORKER
 from simplesoftwarefactory.schedule import parse_interval, parse_time
 
 
 # ------------------------------------
 # --- Constants
 # ------------------------------------
-
-# The roles a team member can have
-ROLE_MANAGER  = "manager"
-ROLE_WORKER   = "worker"
-ROLE_OVERSEER = "overseer"
 
 # The actions, by the name each has in an action's "do"
 ACTION_ADD_CARD         = "add_card"

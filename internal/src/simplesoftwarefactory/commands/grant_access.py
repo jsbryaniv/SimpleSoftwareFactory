@@ -27,7 +27,7 @@ import os
 
 # Local imports
 from simplesoftwarefactory.forge.core import can_grant_write, get_identity, get_permission, grant_write
-from simplesoftwarefactory.roles.board_actions import ROLE_MANAGER, ROLE_WORKER
+from simplesoftwarefactory.projects import ROLE_MANAGER, ROLE_WORKER
 from simplesoftwarefactory.roles.run import ROLE_VARIABLE
 from simplesoftwarefactory.repos import REPO_PATTERN
 from simplesoftwarefactory.settings import load_settings

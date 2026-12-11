@@ -33,18 +33,9 @@ from simplesoftwarefactory.dispatch.notices import check_due_soon, check_stalls,
 from simplesoftwarefactory.dispatch.repeats import schedule_repeats
 from simplesoftwarefactory.dispatch.review import ReviewPass, check_reviews
 from simplesoftwarefactory.dispatch.slots import LOCK_DIR, try_lock_reviews
-from simplesoftwarefactory.projects import get_project_repo
+from simplesoftwarefactory.projects import ROLE_MANAGER, ROLE_WORKER, get_project_repo
 from simplesoftwarefactory.posts import get_channel_name
 from simplesoftwarefactory.settings import get_board_source
-
-
-# ------------------------------------
-# --- Constants
-# ------------------------------------
-
-# The roles a team member can have on the board
-ROLE_MANAGER = "manager"
-ROLE_WORKER  = "worker"
 
 
 # ------------------------------------

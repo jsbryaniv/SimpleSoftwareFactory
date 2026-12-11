@@ -63,7 +63,7 @@ from simplesoftwarefactory.state.sessions import get_live_session
 from simplesoftwarefactory.state.store import STATE_HOME
 from simplesoftwarefactory.dispatch.decide import get_card_member
 from simplesoftwarefactory.dispatch.slots import LOCK_DIR, try_lock_top_agent
-from simplesoftwarefactory.roles.board_actions import ROLE_OVERSEER
+from simplesoftwarefactory.projects import ROLE_OVERSEER
 from simplesoftwarefactory.roles.manager import BOARD_COMMAND, CHECK_COMMAND, OUTCOME_REPLIED, ManagerOutcome
 from simplesoftwarefactory.roles.manager import parse_manager_outcome
 from simplesoftwarefactory.roles.questions import QUESTION_QUOTE_CHARS, format_age

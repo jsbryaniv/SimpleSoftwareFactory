@@ -73,8 +73,10 @@ from simplesoftwarefactory.dispatch.processes import start_worker_processes
 from simplesoftwarefactory.dispatch.pulls import link_card_pulls
 from simplesoftwarefactory.roles.board_actions import ACTION_ADD_CARD, ACTION_CLOSE_CARD, ACTION_DISPATCH
 from simplesoftwarefactory.roles.board_actions import ACTION_EDIT_CARD, ACTION_MOVE_CARD, ACTION_SET_AUTO_MERGE
-from simplesoftwarefactory.roles.board_actions import ACTION_SET_OWNER_REVIEW, ACTION_TELL_WORKER, ROLE_MANAGER
-from simplesoftwarefactory.roles.board_actions import ROLE_WORKER, apply_actions, validate_action
+from simplesoftwarefactory.roles.board_actions import ACTION_SET_OWNER_REVIEW, ACTION_TELL_WORKER
+from simplesoftwarefactory.projects import ROLE_MANAGER
+from simplesoftwarefactory.roles.board_actions import apply_actions, validate_action
+from simplesoftwarefactory.projects import ROLE_WORKER
 from simplesoftwarefactory.roles.manager import format_digest_card, get_team_roles
 from simplesoftwarefactory.roles.overseer import NO_ASK_VARIABLE, TOP_AGENT_VARIABLE
 from simplesoftwarefactory.roles.questions import ask_manager
@@ -955,7 +957,7 @@ def test_file() -> None:
     from simplesoftwarefactory.datatypes.cards import BoardSource, Card, PullState
     from simplesoftwarefactory.datatypes.messages import ChatSource
     from simplesoftwarefactory.datatypes.pulls import ForgeSource, Permission
-    from simplesoftwarefactory.roles.board_actions import ROLE_OVERSEER
+    from simplesoftwarefactory.projects import ROLE_OVERSEER
     from simplesoftwarefactory.roles.worker import get_session_key
 
     # The parser builds each command's action

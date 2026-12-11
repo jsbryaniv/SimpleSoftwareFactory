@@ -26,7 +26,7 @@ from simplesoftwarefactory.state.alerts import add_alert
 from simplesoftwarefactory.state.messages import MESSAGE_ANSWER, MESSAGE_QUESTION, add_message, count_questions_since
 from simplesoftwarefactory.state.messages import list_open_questions
 from simplesoftwarefactory.state.runs import MANAGER_RUN_CARD, OUTCOME_LIMITED, list_runs
-from simplesoftwarefactory.roles.board_actions import ROLE_MANAGER
+from simplesoftwarefactory.projects import ROLE_MANAGER
 from simplesoftwarefactory.posts import KIND_ASKED, get_channel_name
 
 
@@ -231,7 +231,7 @@ def test_file() -> None:
     import pytest
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, Member, Project
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry, Registry
-    from simplesoftwarefactory.roles.board_actions import ROLE_OVERSEER
+    from simplesoftwarefactory.projects import ROLE_OVERSEER
     from simplesoftwarefactory.state.alerts import list_unsent_alerts
     from simplesoftwarefactory.state.messages import get_question_asker, list_pending_messages, mark_messages_consumed
     from simplesoftwarefactory.state.runs import RunFinish, finish_run, start_run
