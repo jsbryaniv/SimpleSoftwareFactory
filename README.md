@@ -86,7 +86,8 @@ Mostly, though, you talk to the managers in Discord and review pull requests.
 
 - `internal/src/simplesoftwarefactory/`: the Python package
 - `scripts/`: the commands above, each a one-line wrapper around a module in the package's
-  `commands/` (so `python -m simplesoftwarefactory.commands.dispatch status` is the same thing)
+  `commands/`. Installing the package also puts one `ssf` command on the path that runs any of
+  them (`ssf dispatch status`, `ssf board --project "Garden Planner" list`); `ssf` alone lists them
 - `config.example/`: a sample config folder
 - `docs/`: the design, the setup guide, and the plans
 
