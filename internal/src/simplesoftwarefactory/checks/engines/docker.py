@@ -21,7 +21,7 @@ import subprocess
 from pathlib import Path
 
 # Local imports
-from simplesoftwarefactory.state.store import STATE_HOME
+from simplesoftwarefactory.folders import STATE_DIR
 from simplesoftwarefactory.agents.engines.claude_code import PACKAGE_DOMAINS
 from simplesoftwarefactory.utils.locks import wait_for_lock
 from simplesoftwarefactory.checks.specs import CHECKS_DIR_RELATIVE, DEFAULT_MAX_CHECKS, NETWORK_REGISTRIES
@@ -43,7 +43,7 @@ PROXY_PORT      = 8888
 PROXY_URL       = f"http://{PROXY_CONTAINER}:{PROXY_PORT}"
 
 
-PROXY_DIR       = STATE_HOME / "simplesoftwarefactory" / "checks-proxy"
+PROXY_DIR       = STATE_DIR / "checks-proxy"
 
 
 PROXY_FILTER    = "filter"         # The combined allowlist the proxy reads, in PROXY_DIR

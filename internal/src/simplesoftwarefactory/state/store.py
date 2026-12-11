@@ -5,8 +5,8 @@ State Store
 The platform's memory: one local SQLite database. This file opens it, creates its tables and brings an older
 database up to the current schema; the other files in this folder each read and write one group of tables.
 
-The database lives outside the repo, at $XDG_STATE_HOME/simplesoftwarefactory/state.db (default
-~/.local/state/simplesoftwarefactory/state.db). All times are UTC ISO 8601 strings.
+The database lives outside the repo, in the state folder (folders.py): on Linux
+~/.local/state/simplesoftwarefactory/state.db. All times are UTC ISO 8601 strings.
 """
 
 # Annotation imports
@@ -16,16 +16,17 @@ if TYPE_CHECKING:
     from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
 
 # Regular imports
-import os
 import sqlite3
 from pathlib import Path
 from datetime import UTC, datetime
 from typing import Callable, List
 
+# Local imports
+from simplesoftwarefactory.folders import STATE_DIR
 
-# Default database location (XDG state directory)
-STATE_HOME = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
-DEFAULT_DB_PATH = STATE_HOME / "simplesoftwarefactory" / "state.db"
+
+# Default database location
+DEFAULT_DB_PATH = STATE_DIR / "state.db"
 
 
 # Table definitions

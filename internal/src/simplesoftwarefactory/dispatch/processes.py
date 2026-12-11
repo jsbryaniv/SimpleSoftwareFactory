@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 import sys
 
 # Local imports
-from simplesoftwarefactory.state.store import STATE_HOME
+from simplesoftwarefactory.folders import STATE_DIR
 from simplesoftwarefactory.utils.processes import start_background
 from simplesoftwarefactory.registry import find_entry, load_registry
 
@@ -29,7 +29,7 @@ from simplesoftwarefactory.registry import find_entry, load_registry
 # ------------------------------------
 
 # Where the agents' output is logged
-LOG_DIR = STATE_HOME / "simplesoftwarefactory" / "logs"
+LOG_DIR = STATE_DIR / "logs"
 
 # The module that runs one dispatch command, and the commands it takes
 COMMAND_MODULE  = "simplesoftwarefactory.commands.dispatch"

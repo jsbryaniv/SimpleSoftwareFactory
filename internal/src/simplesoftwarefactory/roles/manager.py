@@ -67,7 +67,7 @@ from simplesoftwarefactory.state.messages import mark_messages_consumed
 from simplesoftwarefactory.state.runs import MANAGER_RUN_CARD, OUTCOME_FAILED, TRIGGER_MESSAGE, TRIGGER_OWN_CARD
 from simplesoftwarefactory.state.runs import list_runs
 from simplesoftwarefactory.state.sessions import get_live_session
-from simplesoftwarefactory.state.store import STATE_HOME
+from simplesoftwarefactory.folders import STATE_DIR
 from simplesoftwarefactory.dispatch.decide import select_manager_card
 from simplesoftwarefactory.dispatch.notices import MAX_MANAGER_WAKES, move_card_and_post
 from simplesoftwarefactory.dispatch.slots import LOCK_DIR, try_lock_manager
@@ -91,7 +91,7 @@ from simplesoftwarefactory.usage_limits import check_limit, clear_limit, format_
 # ------------------------------------
 
 # Where managers' checkouts live, one folder per project
-MANAGER_DIR = STATE_HOME / "simplesoftwarefactory" / "managers"
+MANAGER_DIR = STATE_DIR / "managers"
 
 # Files exchanged with the manager, relative to its checkout
 MANAGER_OUTCOME_RELATIVE = Path(".cache/agent/manager.json")

@@ -23,6 +23,13 @@ from simplesoftwarefactory.utils.function_router import FunctionRouterBase
 from simplesoftwarefactory.registry import load_registry
 
 
+# What is said when the Discord chat is chosen but its library was not installed with the platform
+DISCORD_MISSING = (
+    "The Discord chat needs the discord.py library, which is an optional part of the platform. Install it with "
+    "the `discord` extra, for example `uv tool install \"simplesoftwarefactory[discord]\"`."
+)
+
+
 # Route "run the chat bridge" to its engine
 class RunChatRouter(FunctionRouterBase[None]):
     """The chat engines for this operation, each loaded only when it runs."""
@@ -34,7 +41,12 @@ class RunChatRouter(FunctionRouterBase[None]):
 
     # Load the discord engine
     def discord(self) -> Callable[..., None]:
-        from simplesoftwarefactory.chat.engines.discord_bot import run_chat_discord
+        try:
+            from simplesoftwarefactory.chat.engines.discord_bot import run_chat_discord
+        except ModuleNotFoundError as error:
+            if error.name != "discord":
+                raise
+            raise ModuleNotFoundError(DISCORD_MISSING, name=error.name) from error
         return run_chat_discord
 
     # Load the web engine

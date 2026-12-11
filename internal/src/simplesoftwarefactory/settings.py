@@ -47,6 +47,7 @@ from dotenv import dotenv_values
 
 # Local imports
 from simplesoftwarefactory.git_sync import GitLogin
+from simplesoftwarefactory.folders import CONFIG_DIR, CONFIG_VARIABLE
 from simplesoftwarefactory.datatypes.cards import BoardSource
 from simplesoftwarefactory.datatypes.pulls import ForgeSource
 from simplesoftwarefactory.datatypes.messages import ChatSource
@@ -56,14 +57,7 @@ from simplesoftwarefactory.datatypes.messages import ChatSource
 # --- Constants
 # ------------------------------------
 
-# Repository root: settings.py -> simplesoftwarefactory -> src -> internal -> root
-REPO_ROOT = Path(__file__).resolve().parents[3]
-
-# The config folder: SSF_CONFIG if set, else config/ beside the code
-CONFIG_VARIABLE = "SSF_CONFIG"
-CONFIG_DIR = Path(os.environ.get(CONFIG_VARIABLE) or REPO_ROOT / "config").expanduser()
-
-# Its files
+# The config folder's files
 PLATFORM_PATH = CONFIG_DIR / "platform.toml"
 PROJECTS_PATH = CONFIG_DIR / "projects.toml"
 ENV_PATH      = CONFIG_DIR / ".env"
@@ -259,7 +253,7 @@ def load_settings(env_path: Path = ENV_PATH, platform_path: Path = PLATFORM_PATH
     # Fail loudly when there is no config yet
     if not platform_path.exists():
         raise ValueError(
-            f"No {platform_path.name} in {platform_path.parent}. Run scripts/setup.py, or set {CONFIG_VARIABLE} to "
+            f"No {platform_path.name} in {platform_path.parent}. Run `ssf setup`, or set {CONFIG_VARIABLE} to "
             f"your config folder.",
         )
 

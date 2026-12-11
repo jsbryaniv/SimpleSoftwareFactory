@@ -26,10 +26,10 @@ if TYPE_CHECKING:
 # Regular imports
 import time
 import base64
+from importlib import resources
 from dataclasses import dataclass
 
 # Local imports
-from simplesoftwarefactory.settings import REPO_ROOT
 from simplesoftwarefactory.board.engines.github_projects.api import PULL_MERGED, PULL_OPEN, PullRef
 from simplesoftwarefactory.utils.github_api import GitHubApiError, run_graphql, run_rest
 
@@ -39,8 +39,8 @@ from simplesoftwarefactory.utils.github_api import GitHubApiError, run_graphql, 
 # ------------------------------------
 
 # The review-labels GitHub Action, and where it goes in a project's repo
-REVIEW_WORKFLOW_SOURCE = REPO_ROOT / "internal" / "src" / "simplesoftwarefactory" / "repo_files" / (
-    "review-labels.yml")
+REVIEW_WORKFLOW_PACKAGE = "simplesoftwarefactory"
+REVIEW_WORKFLOW_SOURCE  = ("repo_files", "review-labels.yml")
 REVIEW_WORKFLOW_BOT    = "__BOT_LOGIN__"   # Replaced with the bot's login when installed
 REVIEW_WORKFLOW_TARGET = ".github/workflows/review-labels.yml"
 
@@ -415,7 +415,8 @@ def install_review_workflow(settings: Settings, repo: str, bot_login: str) -> st
     """
 
     # Write the file, updating it if it is already there
-    content = REVIEW_WORKFLOW_SOURCE.read_text().replace(REVIEW_WORKFLOW_BOT, bot_login)
+    source = resources.files(REVIEW_WORKFLOW_PACKAGE).joinpath(*REVIEW_WORKFLOW_SOURCE).read_text()
+    content = source.replace(REVIEW_WORKFLOW_BOT, bot_login)
     path = f"/repos/{repo}/contents/{REVIEW_WORKFLOW_TARGET}"
     body = {
         "message": "Add the review-labels workflow (installed by the platform)",

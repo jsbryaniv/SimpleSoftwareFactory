@@ -31,7 +31,7 @@ import subprocess
 from pathlib import Path
 
 # Local imports
-from simplesoftwarefactory.settings import CONFIG_DIR, REPO_ROOT
+from simplesoftwarefactory.folders import CLONE_ROOT, CONFIG_DIR
 from simplesoftwarefactory.git_sync import get_credential_arguments, TOKEN_VARIABLE
 
 
@@ -113,13 +113,13 @@ def save_config(message: str, author: Identity, login: GitLogin | None,
 
 
 # Bring a config repo of its own up to date
-def pull_config(config_dir: Path = CONFIG_DIR, code_root: Path = REPO_ROOT) -> str | None:
+def pull_config(config_dir: Path = CONFIG_DIR, code_root: Path | None = CLONE_ROOT) -> str | None:
     """
     Fast-forward the config folder's repo from its origin, if it is a repo of its own with an
-    origin (not the code's checkout). Return error text, or None.
+    origin (not the code's checkout, when the code runs from one). Return error text, or None.
     """
     repo = find_config_repo(config_dir=config_dir)
-    if repo is None or repo == code_root.resolve():
+    if repo is None or (code_root is not None and repo == code_root.resolve()):
         return None
     if _git(folder=repo, arguments=["remote", "get-url", "origin"]).returncode != 0:
         return None

@@ -67,7 +67,7 @@ from pathlib import Path
 from dataclasses import replace
 
 # Local imports
-from simplesoftwarefactory.state.store import STATE_HOME
+from simplesoftwarefactory.folders import STATE_DIR
 from simplesoftwarefactory.agents.base import AgentRunResult
 from simplesoftwarefactory.agents.results import convert_result
 from simplesoftwarefactory.accounts import AGENT_QWEN_CODE, BILLING_SUBSCRIPTION
@@ -112,7 +112,7 @@ DOCKERFILE    = Path(__file__).with_name("qwen_code.Dockerfile")
 SEARCH_SCRIPT = Path(__file__).with_name("qwen_code_search.py")
 
 # Where each project's Qwen Code home lives
-HOME_ROOT = STATE_HOME / "simplesoftwarefactory" / "qwen"
+HOME_ROOT = STATE_DIR / "qwen"
 
 # Seconds allowed for building the image (the first run only) and for stopping a container
 BUILD_TIMEOUT_SECONDS = 900

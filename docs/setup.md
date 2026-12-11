@@ -21,10 +21,12 @@ without a second GitHub account, GitHub Projects, Discord, Docker, systemd or Cl
 git clone https://github.com/jsbryaniv/SimpleSoftwareFactory.git ~/Code/SimpleSoftwareFactory
 cd ~/Code/SimpleSoftwareFactory
 uv venv --python 3.12 --seed .venv      # --seed adds pip, which self-update uses
-.venv/bin/pip install -e "internal[dev]"
+.venv/bin/pip install -e ".[dev]"
 ```
 
 Run every command below from this folder with `.venv/bin/python`, or activate the venv first.
+The install also adds one `ssf` command that runs any of them: `.venv/bin/ssf doctor` is the same
+as `.venv/bin/python scripts/doctor.py`, and `.venv/bin/ssf` alone lists them.
 
 ## 2. GitHub
 
@@ -184,7 +186,7 @@ origin's main branch, deploying only if the tests pass. Turn it on only for a co
 you control (your own fork), since every push to that branch then runs on your machine.
 
 The tests need the `dev` extras (pytest and ruff), which the install step above includes
-(`pip install -e "internal[dev]"`). If an environment was built without them, self-update installs
+(`pip install -e ".[dev]"`). If an environment was built without them, self-update installs
 them itself before testing, so a missing pytest doesn't stop deploys. If the tests cannot run at
 all (no runner after that, a timeout, or a failed install), the new commit is not deployed, the
 running commit stays, the problem is raised once as an alert with its reason, and the commit is

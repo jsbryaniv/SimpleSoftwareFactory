@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 from datetime import timedelta
 
 # Local imports
-from simplesoftwarefactory.state.store import STATE_HOME
+from simplesoftwarefactory.folders import STATE_DIR
 from simplesoftwarefactory.utils.locks import count_free_slots, try_lock, try_lock_slot
 from simplesoftwarefactory.posts import get_channel_name
 
@@ -31,11 +31,11 @@ from simplesoftwarefactory.posts import get_channel_name
 # ------------------------------------
 
 # Where lock files live, and the run slots' lock files among them
-LOCK_DIR    = STATE_HOME / "simplesoftwarefactory" / "locks"
+LOCK_DIR    = STATE_DIR / "locks"
 SLOT_PREFIX = "run-slot-"
 
 # Where each worker's copy of its project's repo lives: workers/<project>/<worker>
-WORKERS_DIR = STATE_HOME / "simplesoftwarefactory" / "workers"
+WORKERS_DIR = STATE_DIR / "workers"
 
 # A worker that has not checked in line for this long lost its place (its process ended badly)
 WAITING_STALE = timedelta(minutes=40)

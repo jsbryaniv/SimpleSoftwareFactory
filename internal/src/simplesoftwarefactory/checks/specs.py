@@ -23,7 +23,7 @@ from pathlib import Path
 from dataclasses import dataclass
 
 # Local imports
-from simplesoftwarefactory.state.store import STATE_HOME
+from simplesoftwarefactory.folders import STATE_DIR
 from simplesoftwarefactory.utils.locks import try_lock_slot
 
 
@@ -60,7 +60,7 @@ MAX_TIMEOUT_MINUTES     = 60
 
 
 # Check slots across the platform: lock files, like the dispatcher's run slots
-SLOT_DIR = STATE_HOME / "simplesoftwarefactory" / "check-slots"
+SLOT_DIR = STATE_DIR / "check-slots"
 
 
 DEFAULT_MAX_CHECKS = 2

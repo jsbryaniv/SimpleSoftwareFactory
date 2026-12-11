@@ -60,7 +60,7 @@ from simplesoftwarefactory.state.reminders import list_reminders
 from simplesoftwarefactory.state.runs import MANAGER_RUN_CARD, OUTCOME_FAILED, TRIGGER_DAILY, TRIGGER_MESSAGE
 from simplesoftwarefactory.state.runs import TRIGGER_MONTHLY, TRIGGER_REMINDER, list_runs
 from simplesoftwarefactory.state.sessions import get_live_session
-from simplesoftwarefactory.state.store import STATE_HOME
+from simplesoftwarefactory.folders import STATE_DIR
 from simplesoftwarefactory.dispatch.decide import get_card_member
 from simplesoftwarefactory.dispatch.slots import LOCK_DIR, try_lock_top_agent
 from simplesoftwarefactory.projects import ROLE_OVERSEER
@@ -81,7 +81,7 @@ from simplesoftwarefactory.usage_limits import check_limit, clear_limit, format_
 # ------------------------------------
 
 # The overseer's folder, and the notes, digest and outcome file in a top-level agent's folder
-OVERSEER_DIR     = STATE_HOME / "simplesoftwarefactory" / "overseer"
+OVERSEER_DIR     = STATE_DIR / "overseer"
 NOTES_RELATIVE   = Path("notes.md")
 DIGEST_RELATIVE  = Path("digest.md")
 OUTCOME_RELATIVE = Path(".cache/agent/overseer.json")

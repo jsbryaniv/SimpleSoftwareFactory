@@ -9,8 +9,9 @@ config.example/platform.toml shows. It never overwrites an existing platform.tom
 yes to the last question, the folder becomes a git repo of its own (.env kept out of it), so its history is kept and
 the platform commits its own edits there.
 
-The folder is `config/` beside the code, or the one SSF_CONFIG names. See docs/setup.md for what to make first (the
-platform's GitHub account and token, the board, the chat bot).
+The folder is `config/` beside the code in a clone, the per-user config folder when installed as a package, or the
+one SSF_CONFIG names (folders.py). See docs/setup.md for what to make first (the platform's GitHub account and
+token, the board, the chat bot).
 
 Usage:
     python -m simplesoftwarefactory.commands.setup
@@ -33,7 +34,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Local imports
-from simplesoftwarefactory.settings import CONFIG_DIR, CONFIG_VARIABLE
+from simplesoftwarefactory.folders import CONFIG_DIR, CONFIG_VARIABLE
 
 
 # ------------------------------------
@@ -48,7 +49,8 @@ GITIGNORE_NAME = ".gitignore"
 
 # platform.toml, filled in from the answers
 PLATFORM_TEMPLATE = """\
-# The platform's settings. Every key is explained in config.example/platform.toml beside the code.
+# The platform's settings. Every key is explained in
+# https://github.com/jsbryaniv/SimpleSoftwareFactory/blob/main/config.example/platform.toml
 
 owner = "{owner}"                    # How agents name you
 {overseer}
@@ -73,8 +75,8 @@ OVERSEER_LINE = ('overseer = { name = "Overseer" }   '
 
 # projects.toml before the first project
 PROJECTS_TEMPLATE = """\
-# The projects the platform runs. The new_project command adds them; see
-# config.example/projects.toml beside the code for every key.
+# The projects the platform runs. The new-project command adds them; every key is explained in
+# https://github.com/jsbryaniv/SimpleSoftwareFactory/blob/main/config.example/projects.toml
 """
 
 # .env, filled in from the answers

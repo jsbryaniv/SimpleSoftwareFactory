@@ -1,8 +1,24 @@
 # Distribution plan
 
 How SimpleSoftwareFactory goes from "clone the repo" to something a stranger can install, set up
-and keep up to date in the way the Python community expects. Nothing here is built yet except the
-`ssf` command. Items marked **Decision** need the owner's answer before the work starts.
+and keep up to date in the way the Python community expects. Items marked **Decision** need the
+owner's answer before the work starts; the answers given so far are under "Decisions" at the end.
+
+## Progress
+
+- [x] The `ssf` command, with `--version`.
+- [x] Phase 1, items 1 to 6: the code runs as an installed package. A wheel built from the branch,
+      installed into a clean environment with no clone, ran `ssf doctor` and `ssf dispatch status`
+      against a config in the per-user folder (macOS only so far).
+- [x] Phase 2, items 1 to 5: `pyproject.toml` at the root with full metadata; Discord is an extra.
+- [ ] Phase 1, item 7: the clean-install check as something that runs on every change (with
+      Phase 4).
+- [ ] Everything else.
+
+What changes for an existing clone: reinstall once with `pip install -e ".[dev]"` (the old
+`internal[dev]` path is gone), and the checks are now `pytest`, `ruff check internal scripts` and
+`pyright` from the root. Config, state and services stay where they are on Linux. On macOS the
+state folder moves from `~/.local/state` to `~/Library/Application Support`.
 
 ## The target
 
@@ -47,7 +63,7 @@ later for people who run it on a server.
 The code must stop assuming it lives in a git clone.
 
 1. **Config folder.** Use, in order: `SSF_CONFIG` if set; `config/` beside the code if the code is
-   a clone and that folder exists (so today's installs do not move); otherwise the per-user config
+   a clone (so today's installs do not move); otherwise the per-user config
    folder (`~/.config/simplesoftwarefactory` on Linux, `~/Library/Application Support/...` on
    macOS, `%APPDATA%\...` on Windows). The `platformdirs` library is the standard way to get
    these paths.
@@ -197,6 +213,8 @@ in `.github/`, which keeps the root clean.
 
 ## Phase 10: One repo on its own
 
+Deferred: not in the first release (see Decisions). Kept here as the design to start from.
+
 Today the platform is one install that oversees every project. The same tool is also useful
 inside a single repo: `cd` into it, set it up there, and have agents work that repo's cards,
 with nothing else to register. This is how git, ruff and pre-commit already behave (settings for
@@ -241,22 +259,26 @@ if the rest lands later.
 | C | 4 | 1 day, plus whatever Windows turns up | yes |
 | D | 6 items 1 to 3, 7, 8 | 1 to 2 days | yes |
 | E | 5, with a first release to TestPyPI | 1 day | yes |
-| F | 10 | 2 to 3 days | **Decision** |
+| F | 10 | 2 to 3 days | no: deferred |
 | G | 6 item 4, 9 | later | no |
 
 Steps A to C fit on the `refactor` branch before it merges. The trial of the refactor itself (a
 second install beside the live one) is unaffected and should still happen first: publishing a
 release of code that has not run for real would be the wrong order.
 
-## Decisions to make
+## Decisions
 
-1. Move `pyproject.toml` to the repo root? (Recommended: yes.)
-2. Keep the name `simplesoftwarefactory` and the command `ssf`. (Both are free; recommended.)
-3. The default setup `ssf setup` offers a newcomer. (Recommended: web board, web chat, `serve`.)
-4. Who creates the PyPI account and when. (Only the owner can.)
-5. A docs website now or later. (Recommended: later.)
-6. Which setups are called supported and which best effort.
-7. launchd and Task Scheduler installers in the first release. (Recommended: no.)
-8. One repo on its own (Phase 10): in the first release? (Recommended: yes, since it is the
-   easiest way for a newcomer to try the platform, and the config search has to be designed
-   either way.) And is a repo's `.ssf/` folder committed by default? (Recommended: yes.)
+Made on 2026-12-11:
+
+- `pyproject.toml` moves to the repo root. Done.
+- `ssf setup` offers a newcomer the web board, the web chat and `ssf serve` first.
+- One repo on its own (Phase 10) is not in the first release. The owner runs one install for
+  all projects and nothing done for newcomers may disturb it.
+
+Still open:
+
+1. Keep the name `simplesoftwarefactory` and the command `ssf`. (Both are free; recommended.)
+2. Who creates the PyPI account and when. (Only the owner can.)
+3. A docs website now or later. (Recommended: later.)
+4. Which setups are called supported and which best effort.
+5. launchd and Task Scheduler installers in the first release. (Recommended: no.)

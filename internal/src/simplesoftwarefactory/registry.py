@@ -561,7 +561,7 @@ def load_registry(platform_path: Path = PLATFORM_PATH,
     # Decode the files (projects.toml may be missing before the first project)
     if not platform_path.exists():
         raise ValueError(f"No {platform_path.name} in {platform_path.parent}. Run "
-                         f"scripts/setup.py, or set SSF_CONFIG to your config folder.")
+                         f"`ssf setup`, or set SSF_CONFIG to your config folder.")
     platform = tomllib.loads(platform_path.read_text())
     projects = tomllib.loads(projects_path.read_text()) if projects_path.exists() else {}
 

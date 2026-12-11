@@ -9,7 +9,7 @@ At the start of each timer cycle, update_platform:
 1. Fetches, and stops if main has not moved.
 2. Hard-resets the checkout to origin/main and removes untracked files. Ignored files (.venv,
    .env, caches) are kept. That copy is never edited by hand, so nothing is lost.
-3. Reinstalls the package, with its dev extras, if internal/pyproject.toml changed. If pytest is
+3. Reinstalls the package, with its dev extras, if pyproject.toml changed. If pytest is
    missing (an environment built without the dev extras), it installs them first.
 4. Runs the platform's tests. If they fail, it resets back to the previous commit (and
    reinstalls again if needed), so a bad merge never stops the dispatcher, and reports the
@@ -38,8 +38,8 @@ from pathlib import Path
 from dataclasses import dataclass
 
 # Local imports
-from simplesoftwarefactory.state.store import STATE_HOME
-from simplesoftwarefactory.settings import REPO_ROOT
+from simplesoftwarefactory.folders import STATE_DIR
+from simplesoftwarefactory.folders import CLONE_ROOT
 
 
 # ------------------------------------
@@ -56,7 +56,7 @@ UPDATED_VARIABLE = "SSF_UPDATED"
 BRANCH = "main"
 
 # Files whose change needs more than a restart
-PYPROJECT  = "internal/pyproject.toml"
+PYPROJECT  = "pyproject.toml"
 INSTALLER  = "scripts/install_services.py"
 
 # The Discord bridge's service
@@ -68,11 +68,11 @@ HAS_PYTEST_TIMEOUT_SECONDS = 60
 TEST_TIMEOUT_SECONDS       = 600
 
 # Where the last commit whose tests failed is remembered, so it is reported once
-FAILED_PATH = STATE_HOME / "simplesoftwarefactory" / "deploy_failed_commit"
+FAILED_PATH = STATE_DIR / "deploy_failed_commit"
 
 # Where a commit that could not be tested at all (no test runner, a timeout, a failed install) is
 # remembered, so its problem is reported once. Such a commit is retried each cycle, not skipped.
-PROBLEM_PATH = STATE_HOME / "simplesoftwarefactory" / "deploy_problem_commit"
+PROBLEM_PATH = STATE_DIR / "deploy_problem_commit"
 
 
 # ------------------------------------
@@ -106,7 +106,7 @@ class UpdateResult:
 # Run a command in the platform's folder
 def _run(arguments: List[str], timeout: float = 120) -> subprocess.CompletedProcess[str]:
     """Run a command in the repo root and return the finished process."""
-    return subprocess.run(arguments, cwd=REPO_ROOT, capture_output=True, text=True,
+    return subprocess.run(arguments, cwd=CLONE_ROOT, capture_output=True, text=True,
                           timeout=timeout)
 
 
@@ -128,7 +128,7 @@ def _install() -> str | None:
     """Run the editable install with the dev extras. Return error text, or None."""
     pip = Path(sys.executable).parent / "pip"
     try:
-        installed = _run([str(pip), "install", "-q", "-e", "internal[dev]"],
+        installed = _run([str(pip), "install", "-q", "-e", ".[dev]"],
                          timeout=INSTALL_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         return f"pip install timed out after {INSTALL_TIMEOUT_SECONDS} seconds"
@@ -183,6 +183,10 @@ def update_platform() -> UpdateResult:
         What was running, what runs now, and any error.
     """
 
+    # Only a clone updates itself: an installed package is upgraded by whatever installed it
+    if CLONE_ROOT is None:
+        return UpdateResult(old="", new="", error=None)
+
     # Fetch, and stop if main has not moved
     old = _commit(ref="HEAD")
     fetched = _run(["git", "fetch", "-q", "origin", BRANCH])
@@ -230,7 +234,7 @@ def update_platform() -> UpdateResult:
 
     # Restart the long-running bridge in the new code
     if INSTALLER in changed:
-        _run([sys.executable, str(REPO_ROOT / INSTALLER)])
+        _run([sys.executable, str(CLONE_ROOT / INSTALLER)])
     else:
         _run(["systemctl", "--user", "restart", BRIDGE_UNIT])
 
@@ -250,8 +254,8 @@ def test_file() -> None:
     """Module-level smoke test. Checks the setup only: updating needs the real checkout."""
 
     # The checkout this module would update is the platform's own repo
-    assert (REPO_ROOT / ".git").exists() and (REPO_ROOT / PYPROJECT).exists()
-    assert (REPO_ROOT / INSTALLER).exists()
+    assert CLONE_ROOT is not None and (CLONE_ROOT / PYPROJECT).exists()
+    assert (CLONE_ROOT / INSTALLER).exists()
 
     # Updating, with every command stubbed: a missing test runner is installed (with the dev
     # extras) and the commit deploys; a commit is marked failed only when its tests ran and
@@ -294,7 +298,7 @@ def test_file() -> None:
         return any(call[1:3] == ["-m", "pytest"] for call in world["calls"])
 
     def installed_dev() -> bool:
-        return any("internal[dev]" in call for call in world["calls"])
+        return any(".[dev]" in call for call in world["calls"])
 
     saved = {name: globals()[name] for name in ("_run", "FAILED_PATH", "PROBLEM_PATH")}
     with tempfile.TemporaryDirectory() as folder_update:
@@ -307,7 +311,7 @@ def test_file() -> None:
             result = update(present=False, install_ok=True, tests="pass", changed="")
             assert result == UpdateResult(old="old", new="new", error=None)
             assert installed_dev() and ran_tests()
-            install_at = next(i for i, call in enumerate(world["calls"]) if "internal[dev]" in call)
+            install_at = next(i for i, call in enumerate(world["calls"]) if ".[dev]" in call)
             test_at = next(i for i, call in enumerate(world["calls"])
                            if call[1:3] == ["-m", "pytest"])
             assert install_at < test_at and not failed.exists() and not problem.exists()

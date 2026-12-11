@@ -27,6 +27,7 @@ import platform
 import shutil
 import subprocess
 from dataclasses import dataclass
+from importlib.util import find_spec
 
 # Third-party imports
 import requests
@@ -34,10 +35,12 @@ import requests
 # Local imports
 from simplesoftwarefactory.datatypes.pulls import Permission
 from simplesoftwarefactory.board.core import load_board
+from simplesoftwarefactory.chat.core import DISCORD_MISSING
 from simplesoftwarefactory.forge.core import get_identity, get_permission
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_KIRO, AGENT_QWEN_CODE, get_project_repo
 from simplesoftwarefactory.registry import load_registry
-from simplesoftwarefactory.settings import CONFIG_DIR, CONFIG_VARIABLE, ENV_PATH, OPTION_HOST, OPTION_TOKEN
+from simplesoftwarefactory.folders import CONFIG_DIR, CONFIG_VARIABLE
+from simplesoftwarefactory.settings import ENV_PATH, OPTION_HOST, OPTION_TOKEN
 from simplesoftwarefactory.settings import PLATFORM_PATH, PROJECTS_PATH, load_settings
 
 
@@ -46,7 +49,7 @@ from simplesoftwarefactory.settings import PLATFORM_PATH, PROJECTS_PATH, load_se
 # ------------------------------------
 
 # Where to read more
-SETUP_GUIDE = "docs/setup.md"
+SETUP_GUIDE = "https://github.com/jsbryaniv/SimpleSoftwareFactory/blob/main/docs/setup.md"
 
 # The engines whose checks are special to them
 ENGINE_GITHUB  = "github"
@@ -71,7 +74,7 @@ COMMAND_TIMEOUT_SECONDS = 60
 DETAIL_CHARS = 300
 
 # The platform's commands a fix names
-COMMAND_PREFIX = "python -m simplesoftwarefactory.commands"
+COMMAND_PREFIX = "ssf"
 
 # The command-line tool each agent engine runs, and how to get it
 AGENT_TOOLS = {
@@ -124,15 +127,15 @@ def check_config() -> List[Check]:
     # The folder itself
     where = f"{CONFIG_DIR} (set {CONFIG_VARIABLE} to use another folder)"
     if not CONFIG_DIR.is_dir():
-        fix = f"Run `{COMMAND_PREFIX}.setup` to make it."
+        fix = f"Run `{COMMAND_PREFIX} setup` to make it."
         return [Check(name="Config folder", is_ok=False, detail=f"{where} doesn't exist", fix=fix)]
     checks = [Check(name="Config folder", is_ok=True, detail=where)]
 
     # Its files; projects.toml may be missing until the first project
     fixes = {
-        PLATFORM_PATH : f"Run `{COMMAND_PREFIX}.setup`, or copy config.example/.",
-        PROJECTS_PATH : f"Optional until the first project: `{COMMAND_PREFIX}.new_project` makes it.",
-        ENV_PATH      : "Copy config.example/.env.example to it and fill it in.",
+        PLATFORM_PATH : f"Run `{COMMAND_PREFIX} setup`.",
+        PROJECTS_PATH : f"Optional until the first project: `{COMMAND_PREFIX} new-project` makes it.",
+        ENV_PATH      : f"Run `{COMMAND_PREFIX} setup`, or make it by hand: {SETUP_GUIDE} lists its keys.",
     }
     for path, fix in fixes.items():
         if path.is_file():
@@ -230,9 +233,9 @@ def check_tools(
 
     # What keeps the platform running: systemd where there is one, else the serve command
     system = system if system is not None else platform.system()
-    serve = f"`{COMMAND_PREFIX}.serve`"
+    serve = f"`{COMMAND_PREFIX} serve`"
     if system == "Linux" and run(["systemctl", "--user", "is-system-running"]).stdout.strip() != "":
-        detail = f"systemd user services (`{COMMAND_PREFIX}.install_services`), or keep {serve} running"
+        detail = f"systemd user services (`{COMMAND_PREFIX} install-services`), or keep {serve} running"
     else:
         detail = f"no systemd user services on {system}: keep {serve} running"
     checks.append(Check(name="Scheduler", is_ok=True, detail=detail))
@@ -337,6 +340,10 @@ def check_discord(token: str | None, *, get: Callable[..., Any] = requests.get) 
         One check for the bot, and one for its server when the token works.
     """
 
+    # The library the Discord chat runs on is an optional part of the platform
+    if find_spec("discord") is None:
+        return [Check(name="Discord bot", is_ok=False, detail="discord.py is not installed", fix=DISCORD_MISSING)]
+
     # The token is set and Discord accepts it
     if not token:
         fix = "Make a bot in Discord's Developer Portal and put its token in .env."
@@ -404,7 +411,7 @@ def check_projects(settings: Settings | None, registry: Registry) -> List[Check]
         except (RuntimeError, ValueError, KeyError, OSError) as error:
             checks.append(Check(name=name, is_ok=False, detail=f"{repo}: {str(error)[:DETAIL_CHARS]}"))
             continue
-        fix = f"Give the platform's account write access to {repo} (`{COMMAND_PREFIX}.grant_access --repo {repo}`)."
+        fix = f"Give the platform's account write access to {repo} (`{COMMAND_PREFIX} grant-access --repo {repo}`)."
         detail = f"{repo}{branch}, {permission} access"
         checks.append(Check(name=name, is_ok=permission == Permission.WRITE, detail=detail, fix=fix))
 
@@ -441,7 +448,7 @@ def check_model_server(registry: Registry, *, get: Callable[..., Any] = requests
         is_ok, detail = get(f"{url}/models", timeout=TIMEOUT_SECONDS).status_code == 200, f"{url} answered"
     except requests.RequestException as error:
         is_ok, detail = False, f"{url}: {type(error).__name__}"
-    fix = f"Run `{COMMAND_PREFIX}.install_services`, then read the model server's log."
+    fix = f"Run `{COMMAND_PREFIX} install-services`, then read the model server's log."
     checks = [Check(name="Model server", is_ok=is_ok, detail=detail, fix=fix)]
 
     # Return output
@@ -503,7 +510,7 @@ def run_checks(*, is_offline: bool) -> List[Check]:
         detail = f"owner {registry.owner}, {len(registry.entries)} project(s)"
         checks.append(Check(name="platform.toml and projects.toml", is_ok=True, detail=detail))
     except (ValueError, KeyError, OSError) as error:
-        fix = f"See config.example/ and {SETUP_GUIDE}."
+        fix = f"See {SETUP_GUIDE}."
         checks.append(Check(name="platform.toml and projects.toml", is_ok=False, detail=str(error), fix=fix))
     try:
         settings = load_settings()
@@ -649,7 +656,7 @@ def test_file() -> None:
         assert check_projects(None, named)[0].detail == "ada/garden, branch develop"
         read_only = check_projects(memory, named)[0]
         assert not read_only.is_ok and read_only.detail == "ada/garden, branch develop, read access"
-        assert "grant_access --repo ada/garden" in read_only.fix
+        assert "grant-access --repo ada/garden" in read_only.fix
 
     # The forge's account and the board are checked through their engines
     names = [(check.name, check.is_ok, check.detail) for check in check_forge_and_board(memory)]

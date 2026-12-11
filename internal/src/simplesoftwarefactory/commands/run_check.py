@@ -35,7 +35,7 @@ from pathlib import Path
 # Local imports
 from simplesoftwarefactory.checks.core import run_check
 from simplesoftwarefactory.checks.specs import CHECKS_DIR_RELATIVE, load_checks
-from simplesoftwarefactory.state.store import STATE_HOME
+from simplesoftwarefactory.folders import STATE_DIR
 from simplesoftwarefactory.git_sync import checkout_ref, ensure_clone, ensure_local_exclude, get_default_branch
 from simplesoftwarefactory.registry import find_entry, load_registry
 from simplesoftwarefactory.settings import get_git_login, load_settings
@@ -46,7 +46,7 @@ from simplesoftwarefactory.settings import get_git_login, load_settings
 # ------------------------------------
 
 # Where the scratch checkouts live, one per project
-SCRATCH_ROOT = STATE_HOME / "simplesoftwarefactory" / "checks"
+SCRATCH_ROOT = STATE_DIR / "checks"
 
 # The exit status of a check that did not run
 EXIT_NOT_RUN = 2

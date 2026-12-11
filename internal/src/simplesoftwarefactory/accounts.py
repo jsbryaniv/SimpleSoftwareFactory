@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from dotenv import dotenv_values
 
 # Local imports
-from simplesoftwarefactory.state.store import STATE_HOME
+from simplesoftwarefactory.folders import STATE_DIR
 from simplesoftwarefactory.utils.locks import try_lock, try_lock_slot
 from simplesoftwarefactory.settings import ENV_PATH
 from simplesoftwarefactory.local_model import DEFAULT_PORT, MODEL_CONTAINER, MODEL_NAME, ModelServer
@@ -110,7 +110,7 @@ ACCOUNT_KEYS = ("billing", "tool", "url", "host_url", "key", "context", "model",
 
 # Where a capped account's run slots are held (the same folder as the dispatcher's locks), and
 # how often a run waiting for one looks again
-LOCK_DIR = STATE_HOME / "simplesoftwarefactory" / "locks"
+LOCK_DIR = STATE_DIR / "locks"
 SLOT_POLL_SECONDS = 5.0
 
 

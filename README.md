@@ -48,7 +48,7 @@ a second GitHub account for the bot, and a Discord server of your own.
 
 ```bash
 git clone https://github.com/jsbryaniv/SimpleSoftwareFactory.git && cd SimpleSoftwareFactory
-uv venv --python 3.12 --seed .venv && .venv/bin/pip install -e "internal[dev]"
+uv venv --python 3.12 --seed .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/python scripts/setup.py              # writes the config folder
 .venv/bin/python scripts/doctor.py             # checks everything, says how to fix it
 .venv/bin/python scripts/install_services.py   # the dispatcher, Discord bridge and helpers
@@ -84,6 +84,7 @@ Mostly, though, you talk to the managers in Discord and review pull requests.
 
 ## Layout
 
+- `pyproject.toml`: the package's metadata and the settings of its tools
 - `internal/src/simplesoftwarefactory/`: the Python package
 - `scripts/`: the commands above, each a one-line wrapper around a module in the package's
   `commands/`. Installing the package also puts one `ssf` command on the path that runs any of
@@ -94,9 +95,9 @@ Mostly, though, you talk to the managers in Discord and review pull requests.
 ## Development
 
 ```bash
-.venv/bin/python -m pytest internal                      # every module's test_file()
-ruff check --config internal/pyproject.toml internal scripts
-pyright -p internal
+.venv/bin/python -m pytest     # every module's test_file()
+.venv/bin/ruff check internal scripts
+.venv/bin/pyright
 ```
 
 Issues and pull requests are welcome. The code follows the [SoupCoder](https://github.com/jsbryaniv/SoupCoder) style guide,

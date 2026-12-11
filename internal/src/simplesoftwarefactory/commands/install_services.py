@@ -51,8 +51,7 @@ import subprocess
 from pathlib import Path
 
 # Local imports
-from simplesoftwarefactory.state.store import STATE_HOME
-from simplesoftwarefactory.settings import CONFIG_DIR, REPO_ROOT
+from simplesoftwarefactory.folders import CLONE_ROOT, CONFIG_DIR, STATE_DIR
 from simplesoftwarefactory.registry import load_registry
 from simplesoftwarefactory.self_update import SELF_UPDATE_VARIABLE
 from simplesoftwarefactory.agents.engines.qwen_code.core import NETWORK, SEARCH_CONTAINER
@@ -77,7 +76,7 @@ UNIT_DIR = Path.home() / ".config" / "systemd" / "user"
 
 # The search server: pinned, with its settings (and secret key) kept in the state directory
 SEARCH_IMAGE    = "searxng/searxng:2026.11.20-cd6d28091"
-SEARCH_SETTINGS = STATE_HOME / "simplesoftwarefactory" / "searxng" / "settings.yml"
+SEARCH_SETTINGS = STATE_DIR / "searxng" / "settings.yml"
 SEARCH_SETTINGS_TEMPLATE = """\
 use_default_settings: true
 server:
@@ -276,6 +275,24 @@ def render_model_unit(server: ModelServer) -> str:
     )
 
 
+# Choose the folder the services run in
+def get_working_dir() -> Path:
+    """
+    Return the folder the services start in: the clone the code runs from, or the state folder when the platform
+    is an installed package and has no folder of its own.
+
+    --- Returns ---
+        The folder, made if it was missing.
+    """
+
+    # A clone's root, as before; otherwise somewhere that always exists
+    working_dir = CLONE_ROOT if CLONE_ROOT is not None else STATE_DIR
+    working_dir.mkdir(parents=True, exist_ok=True)
+
+    # Return output
+    return working_dir
+
+
 # Write the unit files and start the timer
 def install(*, print_only: bool) -> None:
     """Write the systemd user units and enable the timer (or only print them)."""
@@ -283,7 +300,7 @@ def install(*, print_only: bool) -> None:
     # Render units
     registry = load_registry()
     service = SERVICE_TEMPLATE.format(
-        repo_root=REPO_ROOT,
+        repo_root=get_working_dir(),
         path=build_service_path(),
         config_dir=CONFIG_DIR,
         python=sys.executable,
@@ -291,13 +308,13 @@ def install(*, print_only: bool) -> None:
     )
     timer = TIMER_TEMPLATE
     sync_service = SYNC_SERVICE_TEMPLATE.format(
-        repo_root=REPO_ROOT,
+        repo_root=get_working_dir(),
         path=build_service_path(),
         config_dir=CONFIG_DIR,
         python=sys.executable,
     )
     bridge = BRIDGE_TEMPLATE.format(
-        repo_root=REPO_ROOT,
+        repo_root=get_working_dir(),
         path=build_service_path(),
         config_dir=CONFIG_DIR,
         python=sys.executable,

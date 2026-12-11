@@ -32,7 +32,7 @@ import sqlite3
 from pathlib import Path
 
 # Local imports
-from simplesoftwarefactory.state.store import STATE_HOME
+from simplesoftwarefactory.folders import STATE_DIR
 from simplesoftwarefactory.datatypes.cards import ATTRIBUTE_BY_FIELD, Board, BoardSource, Card, CardField, Label
 from simplesoftwarefactory.datatypes.cards import Status
 from simplesoftwarefactory.utils.web_pages import METHOD_GET, METHOD_POST, PageReply, reply_error, reply_json
@@ -50,7 +50,7 @@ OPTION_PORT = "port"         # The port the pages listen on
 OPTION_REPO = "repo"         # The project whose cards a source is narrowed to
 
 # What they are when the config sets none
-DEFAULT_PATH = STATE_HOME / "simplesoftwarefactory" / "board.db"
+DEFAULT_PATH = STATE_DIR / "board.db"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 

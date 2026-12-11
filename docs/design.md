@@ -306,9 +306,9 @@ SimpleSoftwareFactory/
 │   ├── design.md           # this file
 │   ├── setup.md            # setting it up from scratch
 │   └── plans/              # plans for work in progress
+├── pyproject.toml          # the package's metadata and its tools' settings
 ├── scripts/                # one-line wrappers around the package's commands
 └── internal/               # the Python package
-    ├── pyproject.toml
     └── src/simplesoftwarefactory/
 ```
 

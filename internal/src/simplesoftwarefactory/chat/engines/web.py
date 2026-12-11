@@ -36,7 +36,7 @@ import sqlite3
 from pathlib import Path
 
 # Local imports
-from simplesoftwarefactory.state.store import STATE_HOME
+from simplesoftwarefactory.folders import STATE_DIR
 from simplesoftwarefactory.datatypes.messages import ChatMessage
 from simplesoftwarefactory.utils.web_pages import METHOD_GET, PageReply, reply_error, reply_json, start_pages
 from simplesoftwarefactory.chat.bridge import Wakers, get_wanted_channels, list_due_wakes, list_posts
@@ -58,7 +58,7 @@ OPTION_ROUTES    = "routes"      # Other pages to serve beside the chat's, such 
 # What they are when the config sets none
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
-DEFAULT_PATH = STATE_HOME / "simplesoftwarefactory" / "chat.db"
+DEFAULT_PATH = STATE_DIR / "chat.db"
 
 # How long the bridge rests between passes, in seconds
 PASS_SECONDS = 2.0

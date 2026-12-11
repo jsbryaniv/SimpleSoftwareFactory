@@ -8,6 +8,7 @@ is imported only when it is asked for, so `ssf` alone lists them without loading
 
 Usage:
     ssf                     list the commands
+    ssf --version           the installed version
     ssf COMMAND --help      one command's own usage
     ssf COMMAND ARGUMENTS   run it
 """
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 # Regular imports
 import sys
 import importlib
+from importlib.metadata import version
 
 
 # ------------------------------------
@@ -50,8 +52,12 @@ COMMANDS = {
     "grant-access"     : "Give the platform's account write access to a repo.",
 }
 
-# What asks for the list
-HELP_WORDS = ("-h", "--help", "help")
+# What asks for the list, and for the version
+HELP_WORDS    = ("-h", "--help", "help")
+VERSION_WORDS = ("-V", "--version", "version")
+
+# The package whose installed version is the platform's
+PACKAGE = "simplesoftwarefactory"
 
 
 # ------------------------------------
@@ -94,7 +100,7 @@ def format_usage() -> str:
     lines = [f"usage: {PROGRAM} COMMAND [ARGUMENTS]", "", "Commands:"]
     for name, summary in COMMANDS.items():
         lines.append(f"  {name.ljust(width)}  {summary}")
-    lines.extend(["", f"`{PROGRAM} COMMAND --help` shows one command's own usage."])
+    lines.extend(["", f"`{PROGRAM} COMMAND --help` shows one command's own usage; `{PROGRAM} --version` the version."])
     usage = "\n".join(lines)
 
     # Return output
@@ -125,6 +131,9 @@ def main(
     line = list(arguments_line) if arguments_line is not None else sys.argv[1:]
     if len(line) == 0 or line[0] in HELP_WORDS:
         print(format_usage())
+        return
+    if line[0] in VERSION_WORDS:
+        print(f"{PROGRAM} {version(PACKAGE)}")
         return
 
     # Hand the rest of the line to the command
@@ -176,6 +185,7 @@ def test_file() -> None:
     # No command lists them and runs nothing; an unknown one is an error
     main([], load=load)
     main(["--help"], load=load)
+    main(["--version"], load=load)
     assert len(calls) == 2
     try:
         main(["nothing"], load=load)
