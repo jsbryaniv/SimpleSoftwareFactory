@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from simplesoftwarefactory.settings import Settings
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry, Registry
     from simplesoftwarefactory.projects import Member
-    from simplesoftwarefactory.launcher import RunReport
+    from simplesoftwarefactory.roles.worker import RunReport
     from simplesoftwarefactory.git_sync import GitLogin, OtherRepo, PrepareResult
     from simplesoftwarefactory.state.messages import PendingMessage
     from simplesoftwarefactory.datatypes.cards import Board, Card, PullRef
@@ -533,12 +533,14 @@ def run_job(work: WorkPass, job: CardJob) -> RunReport:
         message=job.message_text,
         branch=job.branch if job.base is not None else None,
         base=job.base,
-        conflict=job.prepared.conflict,
-        auto_merge=is_auto_merge(card=card),
+        has_conflict=job.prepared.conflict,
+        is_auto_merge=is_auto_merge(card=card),
         max_checks=dispatcher.max_concurrent_checks,
         other_repos=job.others,
-        context_full=outcome_last == OUTCOME_CONTEXT_FULL,
+        is_context_full=outcome_last == OUTCOME_CONTEXT_FULL,
         author=job.author,
+        checks_engine=work.settings.checks,
+        timezone=dispatcher.timezone,
     )
 
     # Return output
@@ -1330,15 +1332,15 @@ def work_next_card(work: WorkPass, slot_files: List[IO[str]]) -> str:
     report = run_job(work, job)
 
     # A usage limit is not a failure: keep the work and the messages, and hold the account
-    if report.limited:
+    if report.is_limited:
         return hold_for_limit(work, job, report)
     clear_limit(connection=connection, account=account)
 
     # The messages were handed over; record how the run ended
     mark_messages_consumed(connection=connection, message_ids=[message.message_id for message in job.messages])
-    if report.timed_out:
+    if report.is_timed_out:
         line = resume_after_time_limit(work, job, report)
-    elif report.context_full:
+    elif report.is_context_full:
         line = retry_after_context_full(work, job, report)
     else:
         line = finish_job(work, job, report)
@@ -1394,7 +1396,7 @@ def test_file() -> None:
     # Import test tools
     import os
     import tempfile
-    from simplesoftwarefactory.launcher import RunReport
+    from simplesoftwarefactory.roles.worker import RunReport
     from simplesoftwarefactory.outcome import FollowUp, Outcome
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, Member, Project
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry
@@ -1563,11 +1565,9 @@ def test_file() -> None:
                     run_id=run_id,
                     outcome=scenario.outcome,
                     error=scenario.error,
-                    session_ref="s",
-                    resumed=False,
-                    limited=scenario.is_limited,
-                    timed_out=scenario.is_timed_out,
-                    context_full=scenario.is_full,
+                    is_limited=scenario.is_limited,
+                    is_timed_out=scenario.is_timed_out,
+                    is_context_full=scenario.is_full,
                 )
                 return report
 

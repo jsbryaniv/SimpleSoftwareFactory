@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     import sqlite3
     from pathlib import Path
     from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
-    from simplesoftwarefactory.launcher import RunReport
+    from simplesoftwarefactory.roles.worker import RunReport
     from simplesoftwarefactory.outcome import Outcome
     from simplesoftwarefactory.git_sync import GitLogin, SyncResult
     from simplesoftwarefactory.state.cards import CardPull
@@ -532,7 +532,7 @@ def test_file() -> None:
     import os
     import tempfile
     from pathlib import Path
-    from simplesoftwarefactory.launcher import RunReport
+    from simplesoftwarefactory.roles.worker import RunReport
     from simplesoftwarefactory.outcome import OUTCOME_BLOCKED, Outcome
     from simplesoftwarefactory.git_sync import IDENTITY_VARIABLES, _git
     from simplesoftwarefactory.state.store import open_state
@@ -598,7 +598,7 @@ def test_file() -> None:
     assert build_pull_body(outcome=outcome) == f"**Built the page.**\n\n{summary}"
     same = Outcome(outcome=OUTCOME_DONE, summary="Same.", question=None, follow_ups=[], headline="Same.")
     assert build_pull_body(outcome=same) == "Same." and build_pull_body(outcome=None) == ""
-    report = RunReport(run_id=10, outcome=outcome, error=None, session_ref=None, resumed=False)
+    report = RunReport(run_id=10, outcome=outcome, error=None)
     assert format_run_comment(report=report).startswith("**Run #10 (done):** Built the page.")
     assert format_outcome_warnings(warnings=[]) == ""
     assert format_outcome_warnings(warnings=["follow-up 1 was a plain string"]) == (

@@ -11,7 +11,7 @@ real agent tool so a whole run can be played out without one.
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
+    from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Sequence, Set, Tuple
     from pathlib import Path
     from simplesoftwarefactory.accounts import Account
 
@@ -57,6 +57,8 @@ class MemoryCall:
         The model it was asked to use.
     is_sandboxed
         True if it was run contained.
+    environment
+        The variables it was given on top of its own environment.
     """
 
     folder       : Path
@@ -64,6 +66,7 @@ class MemoryCall:
     session_ref  : str | None
     model        : str | None
     is_sandboxed : bool
+    environment  : Dict[str, str] = field(default_factory=dict)
 
 
 # A scripted agent
@@ -96,6 +99,7 @@ def run_agent_memory(
         is_sandboxed: bool,
         forge_token: str | None,
         timezone: str,
+        environment: Mapping[str, str] | None,
         store: MemoryAgent,
     ) -> AgentRun:
     """
@@ -122,6 +126,8 @@ def run_agent_memory(
         A forge token for an uncontained run. Unused.
     timezone
         The time zone a limit's reset time is read in. Unused.
+    environment
+        Variables to add to the agent's environment. Recorded with the call.
     store
         The script to follow, which also records this call.
     --- Returns ---
@@ -135,6 +141,7 @@ def run_agent_memory(
         session_ref=session_ref,
         model=model,
         is_sandboxed=is_sandboxed,
+        environment=dict(environment or {}),
     ))
     step = store.steps.pop(0) if len(store.steps) > 0 else MemoryStep()
 
@@ -170,9 +177,21 @@ def test_file() -> None:
 
     # Run the scripted agent with the options every engine takes
     def run(store: MemoryAgent, folder: Path, session_ref: str | None) -> AgentRun:
-        return run_agent_memory(folder, "Add castling.", session_ref=session_ref, timeout_seconds=60.0, model="small",
-                                account=None, compact_at=None, is_sandboxed=True, forge_token=None, timezone="UTC",
-                                store=store)
+        result = run_agent_memory(
+            folder,
+            "Add castling.",
+            session_ref=session_ref,
+            timeout_seconds=60.0,
+            model="small",
+            account=None,
+            compact_at=None,
+            is_sandboxed=True,
+            forge_token=None,
+            timezone="UTC",
+            environment={"GIT_AUTHOR_NAME": "bot"},
+            store=store,
+        )
+        return result
 
     with tempfile.TemporaryDirectory() as folder_text:
         folder = Path(folder_text)

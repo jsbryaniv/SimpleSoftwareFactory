@@ -38,7 +38,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from simplesoftwarefactory.datatypes.runs import AgentRun
-    from typing import Any, Dict, List
+    from typing import Any, Dict, List, Mapping
 
 # Regular imports
 import os
@@ -399,16 +399,18 @@ def run_agent(
     compact_at: float | None = None,
     model: str | None = None,
     account: Account | None = None,
+    environment: Mapping[str, str] | None = None,
 ) -> AgentRunResult:
     """Run Claude Code (see _run_agent) once the account has a free run slot
     (accounts.hold_account_slot; the Claude subscription has no cap)."""
     if account is None:
         return _run_agent(folder, prompt, session_ref, timeout_seconds, unrestricted=unrestricted,
-                          github_token=github_token, compact_at=compact_at, model=model)
+                          github_token=github_token, compact_at=compact_at, model=model,
+                          environment=environment)
     with hold_account_slot(account):
         return _run_agent(folder, prompt, session_ref, timeout_seconds, unrestricted=unrestricted,
                           github_token=github_token, compact_at=compact_at, model=model,
-                          account=account)
+                          account=account, environment=environment)
 
 
 # Run Claude Code once on a task
@@ -423,6 +425,7 @@ def _run_agent(
     compact_at: float | None = None,
     model: str | None = None,
     account: Account | None = None,
+    environment: Mapping[str, str] | None = None,
 ) -> AgentRunResult:
     """
     Run Claude Code unattended in a project folder. Starts a process that may edit the folder.
@@ -477,7 +480,7 @@ def _run_agent(
             capture_output=True,
             text=True,
             timeout=timeout_seconds,
-            env=build_environment(environment=dict(os.environ), github_token=github_token,
+            env=build_environment(environment={**os.environ, **(environment or {})}, github_token=github_token,
                                   compact_at=compact_at, api_key=api_key),
         )
     except subprocess.TimeoutExpired:
@@ -522,6 +525,7 @@ def run_agent_claude_code(
         is_sandboxed: bool,
         forge_token: str | None,
         timezone: str,
+        environment: Mapping[str, str] | None,
     ) -> AgentRun:
     """
     Run Claude Code once on a task.
@@ -547,6 +551,8 @@ def run_agent_claude_code(
         A forge token for an uncontained run, so it can act on the forge.
     timezone
         The time zone a usage limit's reset time is read in.
+    environment
+        Variables to add to the agent's environment, or None.
     --- Returns ---
         What happened, in the shared run type.
     """
@@ -562,6 +568,7 @@ def run_agent_claude_code(
         compact_at=compact_at,
         model=model,
         account=account,
+        environment=environment,
     )
     run = convert_result(result=result, timezone=timezone)
 

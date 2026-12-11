@@ -52,7 +52,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from simplesoftwarefactory.datatypes.runs import AgentRun
-    from typing import Any, Dict, List
+    from typing import Any, Dict, List, Mapping
 
 # Regular imports
 import os
@@ -530,6 +530,7 @@ def run_agent(
     account: Account | None = None,
     unrestricted: bool = False,
     github_token: str | None = None,
+    environment: Mapping[str, str] | None = None,
 ) -> AgentRunResult:
     """Run Qwen Code (see _run_agent) on the account (default: the local model), once it has a
     free run slot (accounts.hold_account_slot: Qwen Plus allows one run at a time), and name the
@@ -538,7 +539,8 @@ def run_agent(
     with hold_account_slot(account):
         result = _run_agent(folder=folder, prompt=prompt, session_ref=session_ref,
                             timeout=timeout, compact_at=compact_at, account=account, model=model,
-                            unrestricted=unrestricted, github_token=github_token)
+                            unrestricted=unrestricted, github_token=github_token,
+                            environment=environment)
     model_id = get_model_id(account=account, model=model) or "default"
     return replace(result, model=f"{account.name}:{model_id}")
 
@@ -555,6 +557,7 @@ def _run_agent(
     model: str | None = None,
     unrestricted: bool = False,
     github_token: str | None = None,
+    environment: Mapping[str, str] | None = None,
 ) -> AgentRunResult:
     """
     Run Qwen Code unattended on one task and report the result: a worker in its container
@@ -610,7 +613,7 @@ def _run_agent(
     if unrestricted:
         command, environment_run = build_host_command(
             home=home, session_ref=session_ref, timeout_seconds=timeout,
-            environment=dict(os.environ), new_session_ref=session_used, key=key,
+            environment={**os.environ, **(environment or {})}, new_session_ref=session_used, key=key,
             github_token=github_token)
     else:
         error = build_image()
@@ -618,7 +621,8 @@ def _run_agent(
             return failed(error)
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         command = build_command(folder=folder, home=home, session_ref=session_ref,
-                                timeout_seconds=timeout, environment=dict(os.environ),
+                                timeout_seconds=timeout,
+                                environment={**os.environ, **(environment or {})},
                                 new_session_ref=session_used, key=key)
         environment_run = None
     try:
@@ -660,6 +664,7 @@ def run_agent_qwen_code(
         is_sandboxed: bool,
         forge_token: str | None,
         timezone: str,
+        environment: Mapping[str, str] | None,
     ) -> AgentRun:
     """
     Run Qwen Code once on a task.
@@ -685,6 +690,8 @@ def run_agent_qwen_code(
         A forge token for an uncontained run, so it can act on the forge.
     timezone
         The time zone a usage limit's reset time is read in.
+    environment
+        Variables to add to the agent's environment, or None.
     --- Returns ---
         What happened, in the shared run type.
     """
@@ -700,6 +707,7 @@ def run_agent_qwen_code(
         compact_at=compact_at,
         model=model,
         account=account,
+        environment=environment,
     )
     run = convert_result(result=result, timezone=timezone)
 

@@ -12,7 +12,7 @@ starts the tool, waits, and says what happened.
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
+    from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Sequence, Set, Tuple
     from pathlib import Path
     from simplesoftwarefactory.accounts import Account
 
@@ -61,6 +61,7 @@ def run_agent(
         is_sandboxed: bool = True,
         forge_token: str | None = None,
         timezone: str = "UTC",
+        environment: Mapping[str, str] | None = None,
         **options: object,
     ) -> AgentRun:
     """
@@ -89,6 +90,8 @@ def run_agent(
         A forge token for an uncontained run, so it can act on the forge.
     timezone
         The time zone a usage limit's reset time is read in.
+    environment
+        Variables to add to the agent's environment, such as who its commits are made as.
     options
         Options that only the chosen engine takes.
     --- Returns ---
@@ -108,6 +111,7 @@ def run_agent(
         is_sandboxed=is_sandboxed,
         forge_token=forge_token,
         timezone=timezone,
+        environment=environment,
         **options,
     )
 

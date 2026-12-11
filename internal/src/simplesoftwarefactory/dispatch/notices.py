@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import sqlite3
     from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
-    from simplesoftwarefactory.launcher import RunReport
+    from simplesoftwarefactory.roles.worker import RunReport
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry
     from simplesoftwarefactory.datatypes.cards import Board, Card, PullRef
 
@@ -538,7 +538,7 @@ def test_file() -> None:
     import tempfile
     from pathlib import Path
     from dataclasses import replace
-    from simplesoftwarefactory.launcher import RunReport
+    from simplesoftwarefactory.roles.worker import RunReport
     from simplesoftwarefactory.outcome import Outcome
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, Member, Project
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry
@@ -617,7 +617,7 @@ def test_file() -> None:
         assert list_posts(KIND_SUMMARY)[0].startswith("**Chess Club**")
 
         # A failed run or a Blocked card wakes the manager with what happened, once per event
-        failed = RunReport(run_id=119, outcome=None, error="No valid outcome", session_ref=None, resumed=False)
+        failed = RunReport(run_id=119, outcome=None, error="No valid outcome")
         details = build_wake_details(report=failed, notes=[])
         assert details == "Run #119. Error: No valid outcome"
         started: List[str] = []
@@ -653,7 +653,7 @@ def test_file() -> None:
     # The platform's own problems are added to what the manager is told
     def make_report(run_id: int, outcome_name: str, summary: str, headline: str = "") -> RunReport:
         outcome = Outcome(outcome=outcome_name, summary=summary, question=None, follow_ups=[], headline=headline)
-        return RunReport(run_id=run_id, outcome=outcome, error=None, session_ref=None, resumed=False)
+        return RunReport(run_id=run_id, outcome=outcome, error=None)
     blocked = make_report(120, OUTCOME_BLOCKED, "Needs the API key.")
     assert build_wake_details(report=blocked, notes=["push FAILED", "pushed x"]) == (
         "Run #120. Outcome: blocked. Summary: Needs the API key. Platform: push FAILED")
@@ -687,7 +687,7 @@ def test_file() -> None:
     assert ping is not None and ping[0] == KIND_REVIEW and "could not merge automatically (conflicts)" in ping[1]
 
     # A failed run and a Blocked card say where to read more; a question is not a ping
-    failed_long = RunReport(run_id=11, outcome=None, error="boom " * 60, session_ref=None, resumed=False)
+    failed_long = RunReport(run_id=11, outcome=None, error="boom " * 60)
     ping = build_outcome_ping(ship, failed_long, None)
     assert ping is not None and ping[0] == KIND_FAILED and "failed and is Blocked" in ping[1]
     assert ping[1].count("\n") == 1 and "https://b/1" in ping[1] and len(ping[1]) < 400
