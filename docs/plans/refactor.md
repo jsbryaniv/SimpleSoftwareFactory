@@ -132,8 +132,7 @@ like `main` on a real trial project. The first half is true; the trial is milest
       `scripts/` holds one-line wrappers.
 - [x] Every file passes the guide's lint rules: the list of exempt files in `internal/pyproject.toml` is gone.
 - [x] Every docstring in the guide's `--- Arguments ---` form.
-- [ ] `Settings.github_token`, `board_owner` and `github_host` removed (the GitHub engines still read
-      them).
+- [x] `Settings.github_token`, `board_owner` and `github_host` removed: only the GitHub engines know them.
 
 **Done when** nothing in `dispatch/`, `roles/` or `state/` imports an engine by name, and no
 function there runs much past 100 lines.

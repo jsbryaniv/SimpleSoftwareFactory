@@ -35,7 +35,7 @@ from simplesoftwarefactory.dispatch.review import ReviewPass, check_reviews
 from simplesoftwarefactory.dispatch.slots import LOCK_DIR, try_lock_reviews
 from simplesoftwarefactory.projects import ROLE_MANAGER, ROLE_WORKER, get_project_repo
 from simplesoftwarefactory.posts import get_channel_name
-from simplesoftwarefactory.settings import get_board_source
+from simplesoftwarefactory.settings import get_board_source, get_forge_host
 
 
 # ------------------------------------
@@ -147,7 +147,7 @@ def keep_board_ready(settings: Settings, registry: Registry) -> List[str]:
         changes = prepare_board(
             get_board_source(settings, repo=None),
             workers=get_team_roles(registry),
-            readme=build_board_readme(registry, host=settings.github_host),
+            readme=build_board_readme(registry, host=get_forge_host(settings)),
         )
         lines += [f"board: {change}" for change in changes]
     except ToolError as error:

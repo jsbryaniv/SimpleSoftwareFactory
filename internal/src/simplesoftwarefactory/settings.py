@@ -109,6 +109,9 @@ OPTION_TOKEN = "token"
 OPTION_REPO  = "repo"
 OPTION_HOST  = "host"
 
+# The forge's host when the config names none
+HOST_DEFAULT = "github.com"
+
 
 # ------------------------------------
 # --- Data structures
@@ -136,24 +139,6 @@ class Settings:
     chat   : ChatSource
     checks : str = DEFAULT_ENGINES[JOB_CHECKS]
 
-    # The token of the forge, for the code that still reaches GitHub directly
-    @property
-    def github_token(self) -> str:
-        """Return the forge's token."""
-        return str(self.forge.options.get(OPTION_TOKEN, ""))
-
-    # The board's owner, for the code that still reaches GitHub directly
-    @property
-    def board_owner(self) -> str:
-        """Return the login that owns the board."""
-        return str(self.board.options.get("board_owner", ""))
-
-    # The forge's host, for the code that still reaches GitHub directly
-    @property
-    def github_host(self) -> str:
-        """Return the forge's host."""
-        return str(self.forge.options.get(OPTION_HOST, "github.com"))
-
 
 # ------------------------------------
 # --- Functions
@@ -178,6 +163,13 @@ def read_environment(env_path: Path = ENV_PATH) -> Dict[str, str]:
 
     # Return output
     return environment
+
+
+# Say which host the forge is on
+def get_forge_host(settings: Settings) -> str:
+    """Return the forge's host, for git and for links to its pages: the `host` option, or github.com."""
+    host = str(settings.forge.options.get(OPTION_HOST, HOST_DEFAULT))
+    return host
 
 
 # Collect what one engine needs from the config and the secrets
@@ -315,10 +307,10 @@ def get_git_login(settings: Settings) -> GitLogin | None:
     """
 
     # Without a token, git is left to the machine's own credentials
-    token = settings.github_token
+    token = str(settings.forge.options.get(OPTION_TOKEN, ""))
     if token == "":
         return None
-    login = GitLogin(token=token, host=settings.github_host)
+    login = GitLogin(token=token, host=get_forge_host(settings))
 
     # Return output
     return login
@@ -343,7 +335,7 @@ def test_file() -> None:
     assert (settings.chat.engine, settings.checks) == ("discord", "docker")
     assert settings.board.options == {"board_owner": "octocat", "board": 3, "token": "ghp_example"}
     assert settings.forge.options["token"] == "ghp_example"
-    assert settings.board_owner == "octocat" and settings.github_host == "github.com"
+    assert settings.board.options["board_owner"] == "octocat" and get_forge_host(settings) == "github.com"
 
     # A secret never appears in the printed form, and a missing one is simply absent
     assert "ghp_example" not in repr(settings)
@@ -358,7 +350,7 @@ def test_file() -> None:
     settings_other = parse_settings(environment={ENV_VIKUNJA_TOKEN: "tk"}, platform=platform_other)
     assert settings_other.board.engine == "vikunja" and settings_other.checks == "local"
     assert settings_other.board.options == {"url": "http://localhost:3456", "token": "tk"}
-    assert settings_other.github_host == "git.example.test"
+    assert get_forge_host(settings_other) == "git.example.test"
 
     # A job the platform does not have is refused
     try:
@@ -392,7 +384,7 @@ def test_file() -> None:
         saved = {name: os.environ.pop(name) for name in (ENV_GITHUB_TOKEN, ENV_DISCORD_BOT_TOKEN) if name in os.environ}
         try:
             settings_loaded = load_settings(env_path=env_path, platform_path=platform_path)
-            assert settings_loaded.github_token == "ghp_secret"
+            assert settings_loaded.forge.options[OPTION_TOKEN] == "ghp_secret"
             assert settings_loaded.chat.options[OPTION_TOKEN] == "abc"
             assert ENV_GITHUB_TOKEN not in os.environ
         finally:
