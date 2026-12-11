@@ -76,6 +76,9 @@ project's state covers it, and is left for when someone needs it.
   variables, then command-line options.
 - **Where the user file is:** `--config`, then `SSF_CONFIG`, then the per-user config folder.
   Never beside the code.
+- **A second, separate factory on one machine** is a second user file, named with `--config` or
+  `SSF_CONFIG`. It must not share the first one's state, so a user file other than the default
+  names its own state folder with a `state_dir` key, and the platform refuses to start without it.
 - **Inline projects.** A project's block may be written in the user file with the same keys, for
   repos that files cannot be added to. Today's installs are this case, so they keep working, and
   blocks move into repos one at a time.
