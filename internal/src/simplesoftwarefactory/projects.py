@@ -34,7 +34,7 @@ from pathlib import Path
 from dataclasses import dataclass
 
 # Local imports
-from simplesoftwarefactory.accounts import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, AGENTS
+from simplesoftwarefactory.accounts import AGENT_CLAUDE_CODE, AGENT_KIRO, AGENT_QWEN_CODE, AGENTS
 from simplesoftwarefactory.accounts import Account, fits
 from simplesoftwarefactory.accounts import get_fallback_account
 from simplesoftwarefactory.git_sync import get_github_repo
@@ -44,7 +44,7 @@ from simplesoftwarefactory.git_sync import get_github_repo
 # --- Constants
 # ------------------------------------
 
-# Agent tools a team member can run on: AGENT_CLAUDE_CODE and AGENT_QWEN_CODE (AGENTS), defined
+# Agent tools a team member can run on: AGENT_CLAUDE_CODE, AGENT_QWEN_CODE and AGENT_KIRO (AGENTS), defined
 # in accounts.py with the ways each can be billed
 
 # How a worker keeps its session: one long session across cards, or a fresh one per card
@@ -56,7 +56,7 @@ SESSIONS = (SESSION_LONG, SESSION_PER_CARD)
 # the worker sets none. Qwen's local window is small and its long sessions overflowed (PDF
 # Toolkit), so it compacts at half; Claude Code would otherwise wait until the window is nearly
 # full (its window less 13,000 tokens).
-DEFAULT_COMPACT_AT = {AGENT_QWEN_CODE: 0.5, AGENT_CLAUDE_CODE: 0.7}
+DEFAULT_COMPACT_AT = {AGENT_QWEN_CODE: 0.5, AGENT_CLAUDE_CODE: 0.7, AGENT_KIRO: 0.7}
 
 # Claude models, by full ID (pinned versions)
 MODEL_HAIKU  = "claude-haiku-5-5"
@@ -232,7 +232,7 @@ class Member:
 # Check a member's model name
 def is_known_model(agent: str, model: str) -> bool:
     """Return True if the model is one the agent accepts: for Claude Code, an alias or a full
-    claude- ID; for Qwen Code, any non-empty name (its account's server decides)."""
+    claude- ID; for the others, any non-empty name (the tool or its account's server decides)."""
     if model.strip() == "":
         return False
     if agent == AGENT_CLAUDE_CODE:
@@ -243,7 +243,7 @@ def is_known_model(agent: str, model: str) -> bool:
 # Choose a member's model
 def get_default_model(agent: str, role: str) -> str | None:
     """Return the model a member of this role runs on when none is set: the role's default for
-    Claude Code (DEFAULT_CLAUDE_MODELS), and None for Qwen Code (its account's own model)."""
+    Claude Code (DEFAULT_CLAUDE_MODELS), and None for the others (the account's or the tool's own)."""
     return DEFAULT_CLAUDE_MODELS[role] if agent == AGENT_CLAUDE_CODE else None
 
 

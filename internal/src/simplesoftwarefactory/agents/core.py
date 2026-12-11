@@ -42,6 +42,11 @@ class RunAgentRouter(FunctionRouterBase[AgentRun]):
         from simplesoftwarefactory.agents.engines.qwen_code.core import run_agent_qwen_code
         return run_agent_qwen_code
 
+    # Load the kiro engine
+    def kiro(self) -> Callable[..., AgentRun]:
+        from simplesoftwarefactory.agents.engines.kiro import run_agent_kiro
+        return run_agent_kiro
+
 
 # The routers every agent call goes through
 _ROUTER_RUN_AGENT = RunAgentRouter()

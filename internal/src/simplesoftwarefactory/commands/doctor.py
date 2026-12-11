@@ -35,7 +35,7 @@ import requests
 from simplesoftwarefactory.datatypes.pulls import Permission
 from simplesoftwarefactory.board.core import load_board
 from simplesoftwarefactory.forge.core import get_identity, get_permission
-from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, get_project_repo
+from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_KIRO, AGENT_QWEN_CODE, get_project_repo
 from simplesoftwarefactory.registry import load_registry
 from simplesoftwarefactory.settings import CONFIG_DIR, CONFIG_VARIABLE, ENV_PATH, OPTION_HOST, OPTION_TOKEN
 from simplesoftwarefactory.settings import PLATFORM_PATH, PROJECTS_PATH, load_settings
@@ -77,6 +77,7 @@ COMMAND_PREFIX = "python -m simplesoftwarefactory.commands"
 AGENT_TOOLS = {
     AGENT_CLAUDE_CODE : ("claude", "Install Claude Code (https://claude.com/claude-code) and log in."),
     AGENT_QWEN_CODE   : ("qwen", "Install Qwen Code (`npm install -g @qwen-code/qwen-code`)."),
+    AGENT_KIRO        : ("kiro-cli", "Install the Kiro CLI (https://kiro.dev/docs/cli/) and run `kiro-cli login`."),
 }
 
 

@@ -73,7 +73,8 @@ from simplesoftwarefactory.local_model import DEFAULT_PORT, MODEL_CONTAINER, MOD
 # Agent tools a team member can run on
 AGENT_CLAUDE_CODE = "claude_code"
 AGENT_QWEN_CODE   = "qwen_code"
-AGENTS = (AGENT_CLAUDE_CODE, AGENT_QWEN_CODE)
+AGENT_KIRO        = "kiro"
+AGENTS = (AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, AGENT_KIRO)
 
 # Ways to pay
 BILLING_SUBSCRIPTION = "subscription"
@@ -82,15 +83,17 @@ BILLING_LOCAL        = "local"
 BILLINGS = (BILLING_SUBSCRIPTION, BILLING_API, BILLING_LOCAL)
 
 # What each tool can be billed by: Claude Code talks only to Anthropic; Qwen Code to its own
-# plan, to any OpenAI-style API, or to a local server
+# plan, to any OpenAI-style API, or to a local server; Kiro to its own service, by its login or an API key
 TOOL_BILLINGS = {
     AGENT_CLAUDE_CODE: (BILLING_SUBSCRIPTION, BILLING_API),
     AGENT_QWEN_CODE:   (BILLING_SUBSCRIPTION, BILLING_API, BILLING_LOCAL),
+    AGENT_KIRO:        (BILLING_SUBSCRIPTION, BILLING_API),
 }
 
 # The built-in accounts' names
 ACCOUNT_CLAUDE_SUBSCRIPTION = "claude-subscription"
 ACCOUNT_QWEN_PLUS           = "qwen-plus"
+ACCOUNT_KIRO_LOGIN          = "kiro-login"
 
 # The owner's own Qwen Plus sign-in on this machine (plain `qwen`, then /auth): copied into each
 # Qwen Plus member's own Qwen Code home before a run, and back after if it was renewed
@@ -206,12 +209,13 @@ class Account:
 
 # Return the accounts that need no config
 def get_builtin_accounts() -> Dict[str, Account]:
-    """Return the built-in accounts by name: the Claude subscription and Qwen Plus."""
+    """Return the built-in accounts by name: the Claude subscription, Qwen Plus and the Kiro login."""
     accounts = [
         Account(name=ACCOUNT_CLAUDE_SUBSCRIPTION, billing=BILLING_SUBSCRIPTION,
                 tool=AGENT_CLAUDE_CODE, default=True),
         Account(name=ACCOUNT_QWEN_PLUS, billing=BILLING_SUBSCRIPTION, tool=AGENT_QWEN_CODE,
                 model=QWEN_PLUS_MODEL, max_runs=1, default=True),
+        Account(name=ACCOUNT_KIRO_LOGIN, billing=BILLING_SUBSCRIPTION, tool=AGENT_KIRO, default=True),
     ]
     return {account.name: account for account in accounts}
 
@@ -231,6 +235,8 @@ def get_fallback_account(tool: str) -> Account:
     """Return the account a member gets when none is given and no config was read."""
     if tool == AGENT_CLAUDE_CODE:
         return get_builtin_accounts()[ACCOUNT_CLAUDE_SUBSCRIPTION]
+    if tool == AGENT_KIRO:
+        return get_builtin_accounts()[ACCOUNT_KIRO_LOGIN]
     return Account(name="local", billing=BILLING_LOCAL,
                    url=f"http://{MODEL_CONTAINER}:{DEFAULT_PORT}/v1",
                    host_url=f"http://127.0.0.1:{DEFAULT_PORT}/v1", context=32768,
@@ -242,6 +248,7 @@ def get_fallback_account(tool: str) -> Account:
 DEFAULT_BILLINGS = {
     AGENT_CLAUDE_CODE: BILLING_SUBSCRIPTION,
     AGENT_QWEN_CODE:   BILLING_LOCAL,
+    AGENT_KIRO:        BILLING_SUBSCRIPTION,
 }
 
 
@@ -470,11 +477,11 @@ def test_file() -> None:
     # Local imports used only by the test
     import tempfile
 
-    # Built in: the Claude subscription and Qwen Plus; a model server adds its own account
+    # Built in: the Claude subscription, Qwen Plus and the Kiro login; a model server adds its own account
     server = ModelServer(name="gpu-box", description="d", image="i", model_dir=Path("/m"),
                          model_file="m.gguf", context=131072)
     assert sorted(parse_accounts(tables={})) == sorted([ACCOUNT_CLAUDE_SUBSCRIPTION,
-                                                         ACCOUNT_QWEN_PLUS])
+                                                         ACCOUNT_QWEN_PLUS, ACCOUNT_KIRO_LOGIN])
     accounts = parse_accounts(tables={}, server=server)
     local = accounts["gpu-box"]
     assert (local.url, local.context, local.model) == (server.get_url(), 131072, MODEL_NAME)
