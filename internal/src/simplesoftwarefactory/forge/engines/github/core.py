@@ -23,6 +23,7 @@ from simplesoftwarefactory.datatypes.cards import Mergeable, PullRef, PullState
 from simplesoftwarefactory.datatypes.pulls import Feedback, ForgeSource, Identity, Permission, PullReview
 from simplesoftwarefactory.datatypes.pulls import ReviewDecision
 from simplesoftwarefactory.forge.engines.github.access import fetch_permission, grant_write
+from simplesoftwarefactory.forge.engines.github.repos import ensure_repo, prepare_repo
 from simplesoftwarefactory.forge.engines.github.pulls import fetch_pull_state, fetch_pull_status, open_pull_request
 from simplesoftwarefactory.forge.engines.github.pulls import comment_on_pull as comment_on_pull_api
 from simplesoftwarefactory.forge.engines.github.pulls import merge_pull as merge_pull_api
@@ -34,6 +35,9 @@ OPTION_HOST  = "host"
 
 # The option that names the owner's own account, whose `gh` login on this machine can invite the platform's
 OPTION_OWNER = "board_owner"
+
+# The option that says the token's account is the only login on this machine: nothing is done as anyone else
+OPTION_SINGLE_LOGIN = "single_login"
 
 # The address GitHub gives every account for commits, so they link to its profile
 EMAIL_NOREPLY = "{user_id}+{login}@users.noreply.{host}"
@@ -47,6 +51,12 @@ def _get_settings(source: ForgeSource) -> Settings:
         board_owner="",
         github_host=source.options.get(OPTION_HOST, HOST_GITHUB),
     )
+
+
+# Tell whether the token's account is the only login
+def is_single_login(source: ForgeSource) -> bool:
+    """Return True if the source says this machine has no owner's login beside the token's account."""
+    return bool(source.options.get(OPTION_SINGLE_LOGIN, False))
 
 
 # Fit one GitHub pull request to the shared type
@@ -141,8 +151,8 @@ def can_grant_write_github(source: ForgeSource, *, repo: str) -> bool:
         True if the repo is the owner's.
     """
 
-    # Compare the repo's owner with the owner's account
-    can_grant = is_owned_by(repo, str(source.options.get(OPTION_OWNER, "")))
+    # Compare the repo's owner with the owner's account; with a single login there is nobody to grant as
+    can_grant = not is_single_login(source) and is_owned_by(repo, str(source.options.get(OPTION_OWNER, "")))
 
     # Return output
     return can_grant
@@ -174,6 +184,62 @@ def grant_write_github(source: ForgeSource, *, repo: str) -> str | None:
 
     # Return output
     return error
+
+
+# Make sure a repo exists and the platform can write to it
+def create_repo_github(source: ForgeSource, *, repo: str, description: str = "") -> List[str]:
+    """
+    Create a private repo on GitHub as the owner, or adopt the one that is there, and invite the platform's
+    account. With a single login the repo is only adopted, and must be writable already.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    description
+        One line describing a repo that is created.
+    --- Returns ---
+        One line per thing done.
+    """
+
+    # Create or adopt it
+    lines = ensure_repo(
+        _get_settings(source=source),
+        repo,
+        get_identity_github(source).name,
+        description=description,
+        is_single_login=is_single_login(source),
+    )
+
+    # Return output
+    return lines
+
+
+# Give a repo what the platform relies on
+def prepare_repo_github(source: ForgeSource, *, repo: str) -> List[str]:
+    """
+    Set a GitHub repo to delete merged branches, add the platform's labels, and install the review workflow.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        One line per thing done or skipped.
+    """
+
+    # Prepare it
+    lines = prepare_repo(
+        _get_settings(source=source),
+        repo,
+        get_identity_github(source).name,
+        is_single_login=is_single_login(source),
+    )
+
+    # Return output
+    return lines
 
 
 # Find the open pull request of a branch

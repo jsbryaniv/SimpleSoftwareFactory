@@ -74,6 +74,10 @@ class MemoryForge:
         What the platform may do in each repo. A repo not listed can be written to.
     owner
         The account whose repos the platform can give itself write access to, or None for none.
+    repos
+        The repos created or adopted through the forge, with the description each was given.
+    prepared
+        The repos that were prepared, in order, once per time.
     merge_error
         What every merge fails with, or None for merges that succeed.
     """
@@ -82,6 +86,8 @@ class MemoryForge:
     pulls              : List[MemoryPull] = field(default_factory=list)
     permission_by_repo : Dict[str, Permission] = field(default_factory=dict)
     owner              : str | None = None
+    repos              : Dict[str, str] = field(default_factory=dict)
+    prepared           : List[str] = field(default_factory=list)
     merge_error        : str | None = None
 
 
@@ -209,6 +215,55 @@ def grant_write_memory(source: ForgeSource, *, repo: str) -> str | None:
 
     # Return output
     return error
+
+
+# Make sure a repo exists and the platform can write to it
+def create_repo_memory(source: ForgeSource, *, repo: str, description: str = "") -> List[str]:
+    """
+    Record a repo on the memory forge, or adopt it if it is recorded already.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    description
+        One line describing a repo that is created.
+    --- Returns ---
+        One line saying whether the repo was created or adopted.
+    """
+
+    # Create it unless it is there
+    store = _get_store(source=source)
+    lines = [f"Adopted {repo}"]
+    if repo not in store.repos:
+        store.repos[repo] = description
+        lines = [f"Created {repo} (private)"]
+
+    # Return output
+    return lines
+
+
+# Give a repo what the platform relies on
+def prepare_repo_memory(source: ForgeSource, *, repo: str) -> List[str]:
+    """
+    Record that a repo was prepared on the memory forge.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        One line saying so.
+    """
+
+    # Remember the repo
+    _get_store(source=source).prepared.append(repo)
+    lines = [f"{repo}: prepared"]
+
+    # Return output
+    return lines
 
 
 # Find the open pull request of a branch
