@@ -98,7 +98,8 @@ from pathlib import Path
 from dataclasses import dataclass, field
 
 # Local imports
-from simplesoftwarefactory.settings import CONFIG_DIR, PLATFORM_PATH, PROJECTS_PATH
+from simplesoftwarefactory.settings import CONFIG_DIR, DEFAULT_ENGINES, ENGINE_TABLES, ENGINES_TABLE, JOB_BOARD
+from simplesoftwarefactory.settings import PLATFORM_PATH, PROJECTS_PATH
 from simplesoftwarefactory.local_model import ModelServer, parse_model_server
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, AGENTS, Member
 from simplesoftwarefactory.projects import Project
@@ -114,9 +115,12 @@ from simplesoftwarefactory.accounts import Account, parse_accounts, resolve_acco
 # --- Constants
 # ------------------------------------
 
-# What each config file may hold
-PLATFORM_KEYS = ("owner", "overseer", "secretary", "shared_workers", "github", "dispatcher",
-                 "defaults", "model_server", "accounts")
+# What each config file may hold: the platform's own keys, and the tables of the engines (settings.py reads those)
+PLATFORM_KEYS = ("owner", "overseer", "secretary", "shared_workers", "dispatcher", "defaults", "model_server",
+                 "accounts", ENGINES_TABLE, *ENGINE_TABLES)
+
+# The board engine that finds its board by a number in [github]
+ENGINE_GITHUB_PROJECTS = "github_projects"
 PROJECTS_KEYS = ("projects",)
 
 # A team's defaults: Claude manages; workers run on [defaults] worker_agent, else Claude Code
@@ -444,8 +448,10 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
     if owner == "":
         raise ValueError("platform.toml needs `owner`: how agents name you, such as \"Ada\".")
     github = document.get("github", {})
-    if "board" not in github:
+    board_engine = str(document.get(ENGINES_TABLE, {}).get(JOB_BOARD, DEFAULT_ENGINES[JOB_BOARD]))
+    if board_engine == ENGINE_GITHUB_PROJECTS and "board" not in github:
         raise ValueError("platform.toml's [github] section needs `board`: the board's number.")
+    board_number = int(github.get("board", 0))
 
     # Read the defaults, the model server and the accounts
     defaults = document.get("defaults", {})
@@ -482,7 +488,7 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
         project = Project(
             name=str(item["name"]),
             folder=Path(str(item["folder"])).expanduser(),
-            board_number=int(github["board"]),
+            board_number=board_number,
             owner=owner,
             repo=str(item["repo"]) if "repo" in item else None,
             branch=str(item["branch"]) if "branch" in item else None,
@@ -520,7 +526,7 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
     registry = Registry(dispatcher=dispatcher, entries=entries, overseer=overseer,
                         secretary=secretary, accounts=accounts, owner=owner,
                         model_server=model_server,
-                        worker_agent=worker_agent, board_number=int(github["board"]))
+                        worker_agent=worker_agent, board_number=board_number)
 
     # Return output
     return registry
@@ -659,6 +665,12 @@ def test_file() -> None:
     assert parse_registry(document=document_due).dispatcher.due_window_hours == 24
     entry = find_entry(registry=registry, name="Animal Facts")
     assert entry.project.folder.is_absolute() and entry.daily_cap == 10
+
+    # A platform on another board needs no GitHub board number, and may carry the engines' own tables
+    document_web = {**document, "github": {"board_owner": "ada"}, "engines": {"board": "web"}, "web": {"port": 9000}}
+    assert parse_registry(document=document_web).board_number == 0
+    merged = merge_config(platform={"owner": "Ada", "engines": {"board": "web"}, "web": {}}, projects={})
+    assert merged["engines"] == {"board": "web"}
     assert entry.project.board_number == 7 and registry.owner == "Ada"
     assert registry.model_server is None and registry.worker_agent == AGENT_CLAUDE_CODE
 

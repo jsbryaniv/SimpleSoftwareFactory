@@ -11,12 +11,12 @@ It listens on this machine only unless platform.toml says otherwise:
     [engines]
     chat = "web"
 
-    [web]                 # Optional
+    [web]                 # Optional; shared with the web board
     host = "127.0.0.1"    # "0.0.0.0" lets other machines on the network open the page
     port = 8765
 
 Whoever can open the page writes as the owner, so a page served to other machines should have a password: set
-WEB_CHAT_PASSWORD in the .env and the browser asks for it (any user name). The password crosses the network as it is
+WEB_PASSWORD in the .env and the browser asks for it (any user name). The password crosses the network as it is
 typed, so serve it only on a network you trust, or behind something that adds HTTPS.
 """
 
@@ -28,22 +28,17 @@ if TYPE_CHECKING:
     from typing import Callable, Dict, List, Tuple
     from simplesoftwarefactory.registry import Registry
     from simplesoftwarefactory.datatypes.messages import ChatSource
+    from simplesoftwarefactory.utils.web_pages import PageRequest, Route
 
 # Regular imports
-import hmac
-import json
 import time
-import base64
 import sqlite3
-import threading
-import socketserver
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Local imports
 from simplesoftwarefactory.state.store import STATE_HOME
 from simplesoftwarefactory.datatypes.messages import ChatMessage
+from simplesoftwarefactory.utils.web_pages import METHOD_GET, PageReply, reply_error, reply_json, start_pages
 from simplesoftwarefactory.chat.bridge import Wakers, get_wanted_channels, list_due_wakes, list_posts
 from simplesoftwarefactory.chat.bridge import mark_post_sent, take_message, wake
 
@@ -55,9 +50,10 @@ from simplesoftwarefactory.chat.bridge import mark_post_sent, take_message, wake
 # The options of a web chat source
 OPTION_HOST      = "host"        # The address to listen on
 OPTION_PORT      = "port"        # The port to listen on
-OPTION_PATH      = "path"        # The file the messages are kept in
+OPTION_PATH      = "chat_path"   # The file the messages are kept in
 OPTION_TOKEN     = "token"       # The page's password, from the .env; without one the page is open
 OPTION_BOARD_URL = "board_url"   # The board's web address, linked from the page
+OPTION_ROUTES    = "routes"      # Other pages to serve beside the chat's, such as the web board's
 
 # What they are when the config sets none
 DEFAULT_HOST = "127.0.0.1"
@@ -413,105 +409,42 @@ def run_pass(
 
 
 # ------------------------------------
-# --- The page's server
+# --- The page
 # ------------------------------------
 
-# Build the class that answers the page's requests
-def build_handler(path: Path, *, password: str, board_url: str) -> type[BaseHTTPRequestHandler]:
+# Build the chat's page
+def build_chat_route(path: Path, *, board_url: str) -> Route:
     """
-    Return the request handler for one web chat: the page itself, and the three calls the page makes.
+    Return the route for one web chat: the page itself at "/", and the three calls the page makes.
 
     --- Arguments ---
     path
         The file the messages are kept in; each request opens it for itself.
-    password
-        The password the browser must give. Empty leaves the page open.
     board_url
         The board's web address, linked from the page. Empty shows no link.
     --- Returns ---
-        The handler class.
+        The route, for `start_pages`.
     """
 
-    # The handler, closed over this chat's settings
-    class ChatHandler(BaseHTTPRequestHandler):
-        """Answers one request to the chat's page."""
-
-        # Stay quiet: the bridge's log is for the bridge
-        def log_message(self, format: str, *arguments: object) -> None:  # noqa: A002
-            return
-
-        # Send a reply
-        def reply(self, status: int, body: bytes, content_type: str) -> None:
-            self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            if status == 401:
-                self.send_header("WWW-Authenticate", 'Basic realm="SimpleSoftwareFactory"')
-            self.end_headers()
-            self.wfile.write(body)
-
-        # Send a reply as JSON
-        def reply_json(self, status: int, document: Dict[str, object]) -> None:
-            self.reply(status, json.dumps(document).encode(), "application/json")
-
-        # Check the browser's password
-        def is_allowed(self) -> bool:
-            if password == "":
-                return True
-            given = ""
-            header = self.headers.get("Authorization", "")
-            if header.startswith("Basic "):
-                try:
-                    given = base64.b64decode(header[6:]).decode().partition(":")[2]
-                except ValueError:
-                    given = ""
-            is_right = hmac.compare_digest(given.encode(), password.encode())
-            if not is_right:
-                self.reply(401, b"Password needed.", "text/plain")
-            return is_right
-
-        # The page, the channels and a channel's messages
-        def do_GET(self) -> None:  # noqa: N802
-            if not self.is_allowed():
-                return
-            address = urlparse(self.path)
-            query = parse_qs(address.query)
-            if address.path in ("/", "/index.html"):
-                self.reply(200, PAGE.encode(), "text/html; charset=utf-8")
-                return
-            chat = open_chat(path)
-            try:
-                if address.path == "/api/channels":
-                    self.reply_json(200, {"channels": list_chat_channels(chat), "board_url": board_url})
-                elif address.path == "/api/messages":
-                    channel = query.get("channel", [""])[0]
-                    after_text = query.get("after", ["0"])[0]
-                    after = int(after_text) if after_text.isdigit() else 0
-                    self.reply_json(200, {"messages": list_chat_messages(chat, channel, after=after)})
-                else:
-                    self.reply(404, b"Not found.", "text/plain")
-            finally:
-                chat.close()
-
-        # A message written on the page
-        def do_POST(self) -> None:  # noqa: N802
-            if not self.is_allowed():
-                return
-            if urlparse(self.path).path != "/api/messages":
-                self.reply(404, b"Not found.", "text/plain")
-                return
-            length_text = self.headers.get("Content-Length", "0")
-            length = int(length_text) if length_text.isdigit() else 0
-            try:
-                document = json.loads(self.rfile.read(min(length, 4 * TEXT_LIMIT)) or b"{}")
-            except ValueError:
-                document = None
-            channel = document.get("channel") if isinstance(document, dict) else None
-            text = document.get("text") if isinstance(document, dict) else None
-            reply_to = document.get("reply_to") if isinstance(document, dict) else None
-            chat = open_chat(path)
-            try:
+    # Answer the chat's own requests, and leave the rest to other routes
+    def route(request: PageRequest) -> PageReply | None:
+        is_get = request.method == METHOD_GET
+        if is_get and request.path in ("/", "/index.html"):
+            return PageReply(body=PAGE.encode())
+        if request.path not in ("/api/channels", "/api/messages"):
+            return None
+        chat = open_chat(path)
+        try:
+            if is_get and request.path == "/api/channels":
+                reply = reply_json({"channels": list_chat_channels(chat), "board_url": board_url})
+            elif is_get:
+                after_text = request.query.get("after", "0")
+                after = int(after_text) if after_text.isdigit() else 0
+                messages = list_chat_messages(chat, request.query.get("channel", ""), after=after)
+                reply = reply_json({"messages": messages})
+            elif request.path == "/api/messages":
+                document = request.document or {}
+                channel, text, reply_to = document.get("channel"), document.get("text"), document.get("reply_to")
                 is_good = (
                     isinstance(channel, str)
                     and channel in list_chat_channels(chat)
@@ -519,66 +452,25 @@ def build_handler(path: Path, *, password: str, board_url: str) -> type[BaseHTTP
                     and 0 < len(text.strip()) <= TEXT_LIMIT
                 )
                 if not is_good or not isinstance(channel, str) or not isinstance(text, str):
-                    self.reply_json(400, {"error": "A message needs a known channel and some text."})
-                    return
-                message_id = add_chat_message(
-                    chat,
-                    channel,
-                    SPEAKER_OWNER,
-                    text.strip(),
-                    is_owner=True,
-                    reply_to=reply_to if isinstance(reply_to, int) else None,
-                )
-                self.reply_json(200, {"id": message_id})
-            finally:
-                chat.close()
+                    reply = reply_error("A message needs a known channel and some text.")
+                else:
+                    message_id = add_chat_message(
+                        chat,
+                        channel,
+                        SPEAKER_OWNER,
+                        text.strip(),
+                        is_owner=True,
+                        reply_to=reply_to if isinstance(reply_to, int) else None,
+                    )
+                    reply = reply_json({"id": message_id})
+            else:
+                reply = None
+        finally:
+            chat.close()
+        return reply
 
     # Return output
-    return ChatHandler
-
-
-# The page's server
-class ChatServer(ThreadingHTTPServer):
-    """A threaded HTTP server that starts at once: it skips the lookup of this machine's own name, which the
-    standard server makes when it binds and which can take many seconds."""
-
-    # Handler threads end with the process
-    daemon_threads = True
-
-    # Bind without looking up the machine's name
-    def server_bind(self) -> None:
-        socketserver.TCPServer.server_bind(self)
-        self.server_name = str(self.server_address[0])
-        self.server_port = int(self.server_address[1])
-
-
-# Start serving the page
-def start_server(path: Path, *, host: str, port: int, password: str, board_url: str) -> ThreadingHTTPServer:
-    """
-    Start the page's server in a thread of its own.
-
-    --- Arguments ---
-    path
-        The file the messages are kept in.
-    host
-        The address to listen on.
-    port
-        The port to listen on; 0 picks a free one.
-    password
-        The password the browser must give. Empty leaves the page open.
-    board_url
-        The board's web address, linked from the page.
-    --- Returns ---
-        The running server; `shutdown()` stops it.
-    """
-
-    # Start it
-    handler = build_handler(path, password=password, board_url=board_url)
-    server = ChatServer((host, port), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-
-    # Return output
-    return server
+    return route
 
 
 # Run the bridge until stopped
@@ -598,7 +490,7 @@ def run_chat_web(
     wakers
         The functions that start agents.
     source
-        The chat: where to listen, where its messages are kept, and its password.
+        The chat: where to listen, where its messages are kept, its password, and any other pages to serve.
     load
         Reads the platform's projects and agents, called again on every pass.
     """
@@ -610,9 +502,10 @@ def run_chat_web(
     password = str(source.options.get(OPTION_TOKEN, ""))
     board_url = str(source.options.get(OPTION_BOARD_URL, ""))
 
-    # Serve the page, and make passes until interrupted
+    # Serve the page, with any other pages it was handed, and make passes until interrupted
+    routes = [build_chat_route(path, board_url=board_url), *source.options.get(OPTION_ROUTES, [])]
     chat = open_chat(path)
-    server = start_server(path, host=host, port=port, password=password, board_url=board_url)
+    server = start_pages(routes, host=host, port=port, password=password)
     print(f"Chat page: http://{host}:{server.server_address[1]}/", flush=True)
     last_wake: Dict[Tuple[str, str], datetime] = {}
     try:
@@ -636,6 +529,7 @@ def test_file() -> None:
     """Module-level smoke test. Serves the page on a free local port, for the length of the test."""
 
     # Import test tools
+    import json
     import tempfile
     import urllib.error
     import urllib.request
@@ -683,20 +577,13 @@ def test_file() -> None:
         assert [(message["speaker"], message["text"]) for message in posted] == [("Bill", "Moved to Review")]
 
         # The page is served, and reads the channels and their messages
-        server = start_server(path, host="127.0.0.1", port=0, password="", board_url="https://board.example/1")
+        routes = [build_chat_route(path, board_url="https://board.example/1")]
+        server = start_pages(routes, host="127.0.0.1", port=0)
         base = f"http://127.0.0.1:{server.server_address[1]}"
-        def call(
-                address: str,
-                document: Dict[str, object] | None = None,
-                *,
-                password: str | None = None,
-            ) -> Tuple[int, bytes]:
+        def call(address: str, document: Dict[str, object] | None = None) -> Tuple[int, bytes]:
             data = json.dumps(document).encode() if document is not None else None
-            request = urllib.request.Request(base + address, data=data)
-            if password is not None:
-                request.add_header("Authorization", "Basic " + base64.b64encode(f"ada:{password}".encode()).decode())
             try:
-                with urllib.request.urlopen(request, timeout=30) as response:
+                with urllib.request.urlopen(urllib.request.Request(base + address, data=data), timeout=30) as response:
                     return response.status, response.read()
             except urllib.error.HTTPError as error:
                 return error.code, error.read()
@@ -727,14 +614,6 @@ def test_file() -> None:
         server.shutdown()
         server.server_close()
 
-        # With a password, nothing is served without it
-        locked = start_server(path, host="127.0.0.1", port=0, password="tulips", board_url="")
-        base = f"http://127.0.0.1:{locked.server_address[1]}"
-        assert call("/")[0] == 401 and call("/api/channels", password="roses")[0] == 401
-        assert call("/api/messages", {"channel": "garden", "text": "Hi"})[0] == 401
-        assert call("/api/channels", password="tulips")[0] == 200
-        locked.shutdown()
-        locked.server_close()
         chat.close()
         connection.close()
 

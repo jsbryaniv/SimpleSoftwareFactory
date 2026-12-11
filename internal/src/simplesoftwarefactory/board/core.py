@@ -39,6 +39,11 @@ class LoadBoardRouter(FunctionRouterBase[Board]):
         from simplesoftwarefactory.board.engines.github_projects.core import load_board_github_projects
         return load_board_github_projects
 
+    # Load the web engine
+    def web(self) -> Callable[..., Board]:
+        from simplesoftwarefactory.board.engines.web import load_board_web
+        return load_board_web
+
 
 # Route "add a card at the bottom of a board" to its engine
 class AddCardRouter(FunctionRouterBase[Card]):
@@ -53,6 +58,11 @@ class AddCardRouter(FunctionRouterBase[Card]):
     def github_projects(self) -> Callable[..., Card]:
         from simplesoftwarefactory.board.engines.github_projects.core import add_card_github_projects
         return add_card_github_projects
+
+    # Load the web engine
+    def web(self) -> Callable[..., Card]:
+        from simplesoftwarefactory.board.engines.web import add_card_web
+        return add_card_web
 
 
 # Route "change a card's title or description" to its engine
@@ -69,6 +79,11 @@ class EditCardRouter(FunctionRouterBase[None]):
         from simplesoftwarefactory.board.engines.github_projects.core import edit_card_github_projects
         return edit_card_github_projects
 
+    # Load the web engine
+    def web(self) -> Callable[..., None]:
+        from simplesoftwarefactory.board.engines.web import edit_card_web
+        return edit_card_web
+
 
 # Route "move a card to another column" to its engine
 class MoveCardRouter(FunctionRouterBase[None]):
@@ -83,6 +98,11 @@ class MoveCardRouter(FunctionRouterBase[None]):
     def github_projects(self) -> Callable[..., None]:
         from simplesoftwarefactory.board.engines.github_projects.core import move_card_github_projects
         return move_card_github_projects
+
+    # Load the web engine
+    def web(self) -> Callable[..., None]:
+        from simplesoftwarefactory.board.engines.web import move_card_web
+        return move_card_web
 
 
 # Route "set one of a card's fields" to its engine
@@ -99,6 +119,11 @@ class SetCardFieldRouter(FunctionRouterBase[None]):
         from simplesoftwarefactory.board.engines.github_projects.core import set_card_field_github_projects
         return set_card_field_github_projects
 
+    # Load the web engine
+    def web(self) -> Callable[..., None]:
+        from simplesoftwarefactory.board.engines.web import set_card_field_web
+        return set_card_field_web
+
 
 # Route "move a card up or down its board" to its engine
 class SetCardPositionRouter(FunctionRouterBase[None]):
@@ -113,6 +138,11 @@ class SetCardPositionRouter(FunctionRouterBase[None]):
     def github_projects(self) -> Callable[..., None]:
         from simplesoftwarefactory.board.engines.github_projects.core import set_card_position_github_projects
         return set_card_position_github_projects
+
+    # Load the web engine
+    def web(self) -> Callable[..., None]:
+        from simplesoftwarefactory.board.engines.web import set_card_position_web
+        return set_card_position_web
 
 
 # Route "put a label on a card or take it off" to its engine
@@ -129,6 +159,11 @@ class SetCardLabelRouter(FunctionRouterBase[None]):
         from simplesoftwarefactory.board.engines.github_projects.core import set_card_label_github_projects
         return set_card_label_github_projects
 
+    # Load the web engine
+    def web(self) -> Callable[..., None]:
+        from simplesoftwarefactory.board.engines.web import set_card_label_web
+        return set_card_label_web
+
 
 # Route "mark a card as blocked by another, or free it" to its engine
 class SetCardBlockerRouter(FunctionRouterBase[None]):
@@ -143,6 +178,11 @@ class SetCardBlockerRouter(FunctionRouterBase[None]):
     def github_projects(self) -> Callable[..., None]:
         from simplesoftwarefactory.board.engines.github_projects.core import set_card_blocker_github_projects
         return set_card_blocker_github_projects
+
+    # Load the web engine
+    def web(self) -> Callable[..., None]:
+        from simplesoftwarefactory.board.engines.web import set_card_blocker_web
+        return set_card_blocker_web
 
 
 # Route "close a card" to its engine
@@ -159,6 +199,11 @@ class CloseCardRouter(FunctionRouterBase[None]):
         from simplesoftwarefactory.board.engines.github_projects.core import close_card_github_projects
         return close_card_github_projects
 
+    # Load the web engine
+    def web(self) -> Callable[..., None]:
+        from simplesoftwarefactory.board.engines.web import close_card_web
+        return close_card_web
+
 
 # Route "make a board ready for the teams that use it" to its engine
 class PrepareBoardRouter(FunctionRouterBase[List[str]]):
@@ -173,6 +218,11 @@ class PrepareBoardRouter(FunctionRouterBase[List[str]]):
     def github_projects(self) -> Callable[..., List[str]]:
         from simplesoftwarefactory.board.engines.github_projects.core import prepare_board_github_projects
         return prepare_board_github_projects
+
+    # Load the web engine
+    def web(self) -> Callable[..., List[str]]:
+        from simplesoftwarefactory.board.engines.web import prepare_board_web
+        return prepare_board_web
 
 
 # Route "say where a board's page is" to its engine
@@ -189,6 +239,11 @@ class GetBoardUrlRouter(FunctionRouterBase[str | None]):
         from simplesoftwarefactory.board.engines.github_projects.core import get_board_url_github_projects
         return get_board_url_github_projects
 
+    # Load the web engine
+    def web(self) -> Callable[..., str | None]:
+        from simplesoftwarefactory.board.engines.web import get_board_url_web
+        return get_board_url_web
+
 
 # Route "say what closes a card from a pull request" to its engine
 class GetClosingTextRouter(FunctionRouterBase[str | None]):
@@ -203,6 +258,11 @@ class GetClosingTextRouter(FunctionRouterBase[str | None]):
     def github_projects(self) -> Callable[..., str | None]:
         from simplesoftwarefactory.board.engines.github_projects.core import get_closing_text_github_projects
         return get_closing_text_github_projects
+
+    # Load the web engine
+    def web(self) -> Callable[..., str | None]:
+        from simplesoftwarefactory.board.engines.web import get_closing_text_web
+        return get_closing_text_web
 
 
 # The routers every board call goes through

@@ -46,6 +46,8 @@ EMAIL_NOREPLY = "{user_id}+{login}@users.noreply.{host}"
 # Build the credentials the GitHub calls take
 def _get_settings(source: ForgeSource) -> Settings:
     """Return the token and host from a source's options."""
+    if OPTION_TOKEN not in source.options:
+        raise ValueError("GitHub needs a token: set GITHUB_TOKEN in the config folder's .env.")
     return Settings(
         github_token=source.options[OPTION_TOKEN],
         board_owner="",

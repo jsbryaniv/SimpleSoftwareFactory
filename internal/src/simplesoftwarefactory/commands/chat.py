@@ -28,6 +28,7 @@ from simplesoftwarefactory.chat.bridge import Wakers
 from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.settings import load_settings
 from simplesoftwarefactory.board.core import get_board_url
+from simplesoftwarefactory.commands.pages import build_board_routes
 from simplesoftwarefactory.dispatch.processes import start_manager_process, start_top_agent_process
 from simplesoftwarefactory.dispatch.processes import start_worker_processes
 
@@ -36,8 +37,9 @@ from simplesoftwarefactory.dispatch.processes import start_worker_processes
 # --- Constants
 # ------------------------------------
 
-# The chat option that carries the board's address, for the links the bridge pins
+# The chat options that carry the board's address, for the links the bridge shows, and the pages to serve with it
 OPTION_BOARD_URL = "board_url"
+OPTION_ROUTES    = "routes"
 
 
 # ------------------------------------
@@ -47,8 +49,8 @@ OPTION_BOARD_URL = "board_url"
 # Say which chat to bridge
 def build_source(settings: Settings) -> ChatSource:
     """
-    Return the chat source the bridge runs on: the configured one, with the board's address added for its pinned
-    links.
+    Return the chat source the bridge runs on: the configured one, with the board's address added for its links,
+    and the web board's page for the web chat to serve beside its own.
 
     --- Arguments ---
     settings
@@ -57,9 +59,10 @@ def build_source(settings: Settings) -> ChatSource:
         The chat source.
     """
 
-    # Add the board's address
+    # Add the board's address, and the board's own page for a chat that serves pages
     board_url = get_board_url(settings.board) or ""
-    source = replace(settings.chat, options={**settings.chat.options, OPTION_BOARD_URL: board_url})
+    options = {**settings.chat.options, OPTION_BOARD_URL: board_url, OPTION_ROUTES: build_board_routes(settings)}
+    source = replace(settings.chat, options=options)
 
     # Return output
     return source
@@ -149,6 +152,7 @@ def test_file() -> None:
     source = build_source(settings)
     assert source.engine == "memory" and source.options["guild"] == "garden"
     assert source.options[OPTION_BOARD_URL] == (get_board_url(settings.board) or "")
+    assert source.options[OPTION_ROUTES] == []
 
     # Each waker starts its own kind of agent
     started: List[str] = []

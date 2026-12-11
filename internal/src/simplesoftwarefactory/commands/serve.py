@@ -46,7 +46,8 @@ from simplesoftwarefactory.dispatch.processes import COMMAND_MODULE, LOG_DIR, ge
 # ------------------------------------
 
 # The modules the jobs run
-CHAT_MODULE = "simplesoftwarefactory.commands.chat"
+CHAT_MODULE  = "simplesoftwarefactory.commands.chat"
+PAGES_MODULE = "simplesoftwarefactory.commands.pages"
 
 # How often each job starts, in seconds; the chat bridge's is how soon it restarts after it exits
 SYNC_SECONDS  = 120.0
@@ -58,6 +59,9 @@ TICK_SECONDS = 5.0
 
 # A chat engine whose bridge makes one pass and returns, so there is nothing to keep running
 CHAT_ENGINE_MEMORY = "memory"
+
+# The engine whose pages the platform serves itself
+ENGINE_WEB = "web"
 
 
 # ------------------------------------
@@ -97,7 +101,8 @@ def list_jobs(settings: Settings) -> List[Job]:
     settings
         The platform's settings.
     --- Returns ---
-        The board sync, the cycle, and the chat bridge when the chat has one to keep running.
+        The board sync, the cycle, the chat bridge when the chat has one to keep running, and the web board's
+        page when nothing else serves it.
     """
 
     # The dispatcher's two timers
@@ -109,6 +114,10 @@ def list_jobs(settings: Settings) -> List[Job]:
     # The chat bridge, restarted when it exits
     if settings.chat.engine != CHAT_ENGINE_MEMORY:
         jobs.append(Job(name="chat", arguments=("-m", CHAT_MODULE), interval_seconds=CHAT_SECONDS))
+
+    # The web board's page, when the web chat is not there to serve it
+    if settings.board.engine == ENGINE_WEB and settings.chat.engine != ENGINE_WEB:
+        jobs.append(Job(name="pages", arguments=("-m", PAGES_MODULE), interval_seconds=CHAT_SECONDS))
 
     # Return output
     return jobs
@@ -286,9 +295,9 @@ def test_file() -> None:
             self.is_terminated = True
 
     # The chat bridge is a job only for a chat that keeps running
-    def make_settings(chat_engine: str) -> Settings:
+    def make_settings(chat_engine: str, board_engine: str = "memory") -> Settings:
         settings = Settings(
-            board=BoardSource(engine="memory"),
+            board=BoardSource(engine=board_engine),
             forge=ForgeSource(engine="memory"),
             chat=ChatSource(engine=chat_engine),
             checks="local",
@@ -298,6 +307,8 @@ def test_file() -> None:
     jobs = list_jobs(make_settings("discord"))
     assert [job.name for job in jobs] == ["sync", "cycle", "chat"]
     assert jobs[0].arguments == ("-m", "simplesoftwarefactory.commands.dispatch", "sync")
+    assert [job.name for job in list_jobs(make_settings("web", "web"))] == ["sync", "cycle", "chat"]
+    assert [job.name for job in list_jobs(make_settings("discord", "web"))] == ["sync", "cycle", "chat", "pages"]
 
     # Everything starts at once; nothing starts again before its interval, or while it is still running
     processes: Dict[str, FakeProcess] = {}

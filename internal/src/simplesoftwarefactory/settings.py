@@ -72,7 +72,7 @@ ENV_PATH      = CONFIG_DIR / ".env"
 ENV_GITHUB_TOKEN      = "GITHUB_TOKEN"
 ENV_DISCORD_BOT_TOKEN = "DISCORD_BOT_TOKEN"
 ENV_VIKUNJA_TOKEN     = "VIKUNJA_TOKEN"
-ENV_WEB_CHAT_PASSWORD = "WEB_CHAT_PASSWORD"
+ENV_WEB_PASSWORD      = "WEB_PASSWORD"
 
 # The jobs an engine is chosen for, each with the tool used when the config names none
 JOB_BOARD  = "board"
@@ -91,13 +91,17 @@ ENGINE_SECTIONS = {
     "github_projects" : "github",
 }
 
+# The platform.toml tables that belong to the engines: the one that chooses them, and the ones that configure them
+ENGINES_TABLE = "engines"
+ENGINE_TABLES = ("github", "discord", "vikunja", "web")
+
 # The secret each engine is handed as its `token` option, by the variable that holds it
 ENGINE_SECRETS = {
     "github"          : ENV_GITHUB_TOKEN,
     "github_projects" : ENV_GITHUB_TOKEN,
     "discord"         : ENV_DISCORD_BOT_TOKEN,
     "vikunja"         : ENV_VIKUNJA_TOKEN,
-    "web"             : ENV_WEB_CHAT_PASSWORD,
+    "web"             : ENV_WEB_PASSWORD,
 }
 
 # The option that carries an engine's secret, and the one that narrows a board to one project's repo
@@ -220,7 +224,7 @@ def parse_settings(environment: Mapping[str, str], platform: Mapping[str, Any]) 
     """
 
     # Read the chosen engines, falling back to the defaults
-    chosen = platform.get("engines", {})
+    chosen = platform.get(ENGINES_TABLE, {})
     if not isinstance(chosen, dict) or any(job not in DEFAULT_ENGINES for job in chosen):
         raise ValueError(f"[engines] in {PLATFORM_PATH} may set only {', '.join(DEFAULT_ENGINES)}.")
     engines = {job: str(chosen.get(job, default)).strip() for job, default in DEFAULT_ENGINES.items()}
