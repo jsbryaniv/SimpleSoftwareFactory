@@ -21,7 +21,7 @@ from simplesoftwarefactory.datatypes.cards import CardField, Label, Status
 from simplesoftwarefactory.datatypes.errors import ToolError
 from simplesoftwarefactory.board.core import add_card, close_card, edit_card, load_board, set_card_blocker
 from simplesoftwarefactory.board.core import set_card_field, set_card_label, set_card_position
-from simplesoftwarefactory.board.rules import find_card_by_number
+from simplesoftwarefactory.board.rules import find_card_by_number, is_owner_review
 from simplesoftwarefactory.state.messages import add_message
 from simplesoftwarefactory.dispatch.notices import move_card_and_post
 from simplesoftwarefactory.projects import ROLE_MANAGER, ROLE_WORKER
@@ -321,6 +321,11 @@ def apply_action(
     elif name == ACTION_MOVE_CARD:
         card = find_card_by_number(board, number=action["card"])
         status = Status(action["status"])
+        if status == Status.MERGE and card.status == Status.REVIEW and is_owner_review(card=card):
+            raise ValueError(
+                f"#{action['card']} is labeled owner-review: it goes to Merge when the owner approves its pull "
+                f"request, or moves the card there themselves.",
+            )
         if card.status != status:
             move_card_and_post(connection, project_name, board, card, status=status, speaker=manager_name)
         if "after" in action:
@@ -504,6 +509,14 @@ def test_file() -> None:
         )
         assert lines[0].startswith("Could not edit card: 'Nobody' is not on this project's team")
         assert lines[1] == "Moved #2 to In Progress" and get_card(2).status == Status.IN_PROGRESS
+
+        # An owner-reviewed card waiting in Review is the owner's to send to Merge, not the manager's
+        lines, _ = apply(
+            {"do": "move_card", "card": 2, "status": "Review"},
+            {"do": "move_card", "card": 2, "status": "Merge"},
+        )
+        assert lines[1].startswith("Could not move card: #2 is labeled owner-review")
+        assert get_card(2).status == Status.REVIEW
         connection.close()
 
     # Done

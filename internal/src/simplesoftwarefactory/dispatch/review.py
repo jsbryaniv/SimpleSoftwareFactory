@@ -5,8 +5,9 @@ Dispatch Review
 The review pass: what the platform does about the pull requests of a project's cards between runs. It keeps each
 card's top line, then looks at every card's pull requests as a whole. All merged: the card is Done. Closed without
 merging: the card is Blocked and the owner and manager are told. Open: new comments are queued for the card's worker,
-a change request sends the card back to In Progress, and an approval sends it to Merge. Last, the worker of the first
-pull request that conflicts with its base is queued to resolve it, one at a time.
+a change request sends the card back to In Progress, and an approval sends it to Merge. The owner approves by
+reviewing the pull request or, where the forge has no review of theirs to give, by moving the card to Merge. Last,
+the worker of the first pull request that conflicts with its base is queued to resolve it, one at a time.
 
 The pass runs inside each dispatch cycle and on its own (`sync_reviews`), never both at once.
 """
@@ -293,8 +294,8 @@ def queue_feedback(
 def follow_open_review(review: ReviewPass, card: Card, pulls: List[PullRef]) -> List[str]:
     """
     Queue new feedback on a card's open pull requests and move the card with its review: changes requested sends it
-    to In Progress, an approval to Merge, and an approval withdrawn from an owner-reviewed card back to Review. Writes
-    to the board and the state store.
+    to In Progress and an approval to Merge. An owner-reviewed card the owner moved to Merge themselves is approved
+    by that move, and its manager is told the same way. Writes to the board and the state store.
 
     --- Arguments ---
     review
@@ -318,39 +319,46 @@ def follow_open_review(review: ReviewPass, card: Card, pulls: List[PullRef]) -> 
 
     # Decide where the card belongs
     status, reason = None, ""
+    is_moved_by_owner = False
     if decision == ReviewDecision.CHANGES and has_new_changes and card.status in STATUSES_WAITING:
         status, reason = Status.IN_PROGRESS, "changes requested -> In Progress"
     elif decision == ReviewDecision.APPROVED and card.status == Status.REVIEW:
         status, reason = Status.MERGE, "approved -> Merge"
     elif decision is None and card.status == Status.MERGE and is_owner_review(card=card):
-        # The owner's approval went, dismissed by a new push: a card the manager merges was never the owner's to
-        # approve, so only an owner-reviewed card goes back
-        status, reason = Status.REVIEW, "approval gone -> Review"
-    if status is None:
+        # Only the owner moves an owner-reviewed card to Merge without a review (the manager's move is refused), so
+        # the move is the approval: on a forge where the owner can't approve their own pull request, it is the only one
+        is_moved_by_owner = True
+    if status is None and not is_moved_by_owner:
         return lines
 
-    # Move it, and tell the manager a card is ready to merge
+    # Move it
     head = pulls_open[-1]
-    move_card_and_post(
-        review.connection,
-        project_name,
-        review.board,
-        card,
-        status=status,
-        pull=head if status == Status.MERGE else None,
-        speaker=get_card_member(entry=entry, card=card).name,
-    )
-    if status == Status.MERGE:
-        add_message(
+    if status is not None:
+        move_card_and_post(
+            review.connection,
+            project_name,
+            review.board,
+            card,
+            status=status,
+            pull=head if status == Status.MERGE else None,
+            speaker=get_card_member(entry=entry, card=card).name,
+        )
+        lines.append(f"{project_name}: {card.title!r} {reason}")
+
+    # Tell the manager a card is ready to merge, once for each state of its pull request
+    if status == Status.MERGE or is_moved_by_owner:
+        how = "moved the card to Merge, approving" if is_moved_by_owner else "approved"
+        message_id = add_message(
             connection=review.connection,
             project=project_name,
             text=(
-                f"{entry.project.owner} approved {get_pull_name(head, own_repo=review.repo)} for {card.title!r}. "
+                f"{entry.project.owner} {how} {get_pull_name(head, own_repo=review.repo)} for {card.title!r}. "
                 f"It is in Merge: merge it when it is clean and its tests pass."
             ),
             source_ref=f"merge-ready-{card.card_id}-{head.number}-{head.head_ref}",
         )
-    lines.append(f"{project_name}: {card.title!r} {reason}")
+        if is_moved_by_owner and message_id is not None:
+            lines.append(f"{project_name}: {card.title!r} moved to Merge by {entry.project.owner} -> approved")
 
     # Return output
     return lines
@@ -720,9 +728,15 @@ def test_file() -> None:
         assert "Ada on pull request #1: Use metric." in texts and not any(": x" in text for text in texts)
         assert run(Status.REVIEW, changes) is None
 
-        # An approval that went sends an owner-reviewed card back to Review; a card the manager merges stays
-        assert run(Status.MERGE, waiting) is None
-        assert run(Status.MERGE, waiting, labels=(Label.OWNER_REVIEW,)) == Status.REVIEW
+        # An owner-reviewed card moved to Merge without a review was approved by the move: it stays, and the
+        # manager is told once; a card the manager merges stays too, with nothing said
+        def count_moved() -> int:
+            messages = list_pending_messages(connection=connection, project="Animal Facts")
+            return sum("moved the card to Merge, approving" in message.text for message in messages)
+        stored.pull = replace(stored.pull, head_ref="newer-commit")
+        assert run(Status.MERGE, waiting) is None and count_moved() == 0
+        assert run(Status.MERGE, waiting, labels=(Label.OWNER_REVIEW,)) is None and count_moved() == 1
+        assert run(Status.MERGE, waiting, labels=(Label.OWNER_REVIEW,)) is None and count_moved() == 1
         assert run(Status.MERGE, approved) is None
         assert run(Status.REVIEW, waiting) is None
         changes_again = PullReview(decision=ReviewDecision.CHANGES, changes_ref="R10")

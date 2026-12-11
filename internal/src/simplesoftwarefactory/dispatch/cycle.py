@@ -108,8 +108,8 @@ def build_board_readme(registry: Registry, *, host: str) -> str:
         "board, and gives each card to the right worker.",
         "- **Workers** take the top To Do card assigned to them (the **Worker** field; nobody means the project's "
         "first worker) whose blockers are closed, work it on its own branch, and open a pull request. Its manager "
-        "merges it when it is clean and tested, unless the card is labeled `owner-review`, which waits for your "
-        "review in Review.",
+        "merges it when it is clean and tested, unless the card is labeled `owner-review`, which waits in Review "
+        "until you approve its pull request or move the card to Merge yourself.",
         "- **Columns:** Backlog (deferred; only you or a manager move cards out), To Do, In Progress, Review (your "
         "turn: an `owner-review` card, or a question), Merge (finished; the manager merges it), Blocked, Done.",
         "- **Schedules:** **Start** holds a card until a time (ISO 8601, such as `2026-12-01T07:00:00-07:00`); "
