@@ -50,6 +50,11 @@ URL_BOARD = "https://{host}/users/{owner}/projects/{number}"
 # Build the credentials the GitHub calls take
 def _get_settings(source: BoardSource) -> Settings:
     """Return the token and board owner from a source's options."""
+    if OPTION_TOKEN not in source.options or OPTION_OWNER not in source.options:
+        raise ValueError(
+            "The GitHub board needs a token (GITHUB_TOKEN in the config folder's .env) and its owner "
+            "(`board_owner` under [github] in platform.toml).",
+        )
     settings = Settings(
         github_token=source.options[OPTION_TOKEN],
         board_owner=source.options[OPTION_OWNER],
