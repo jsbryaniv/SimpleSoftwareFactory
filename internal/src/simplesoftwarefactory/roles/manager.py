@@ -67,6 +67,7 @@ from simplesoftwarefactory.dispatch.decide import select_manager_card
 from simplesoftwarefactory.dispatch.notices import MAX_MANAGER_WAKES, move_card_and_post
 from simplesoftwarefactory.dispatch.slots import LOCK_DIR, try_lock_manager
 from simplesoftwarefactory.roles.board_actions import ROLE_MANAGER, ROLE_WORKER
+from simplesoftwarefactory.roles.questions import QUESTION_QUOTE_CHARS
 from simplesoftwarefactory.roles.run import finish_member_run, get_identity_environment, hold_limited_run
 from simplesoftwarefactory.roles.run import run_member, tell_limited
 from simplesoftwarefactory.git_sync import ensure_clone, get_default_branch, list_changed_files, prepare_branch
@@ -106,9 +107,6 @@ RESCUE_PREFIX = "rescue/"
 
 # How much of a reply the overseer gets when a question had no answer of its own
 ANSWER_FALLBACK_CHARS = 1500
-
-# How much of a question is quoted back with its answer
-QUESTION_QUOTE_CHARS = 300
 
 # How long the question at the top of an escalated card may be
 QUESTION_LINE_CHARS = 120

@@ -32,8 +32,9 @@ from simplesoftwarefactory.schedule import parse_interval, parse_time
 # ------------------------------------
 
 # The roles a team member can have
-ROLE_MANAGER = "manager"
-ROLE_WORKER  = "worker"
+ROLE_MANAGER  = "manager"
+ROLE_WORKER   = "worker"
+ROLE_OVERSEER = "overseer"
 
 # The actions, by the name each has in an action's "do"
 ACTION_ADD_CARD         = "add_card"
