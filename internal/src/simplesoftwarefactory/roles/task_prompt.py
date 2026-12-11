@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from simplesoftwarefactory.git_sync import OtherRepo
 
 # Regular imports
+import os
 from pathlib import Path
 
 # Local imports
@@ -32,6 +33,9 @@ from simplesoftwarefactory.projects import CHARTER_RELATIVE, OUTCOME_RELATIVE, P
 # ------------------------------------
 # --- Constants
 # ------------------------------------
+
+# The command that starts Python on this system, as the worker should type it
+PYTHON = "python" if os.name == "nt" else "python3"
 
 # The body of every task message. Placeholders are filled by build_task_prompt.
 TASK_TEMPLATE = """\
@@ -161,7 +165,7 @@ from the repo root, and read its output:
 
 {lines}
 
-    python3 .cache/checks/check NAME
+    {python} .cache/checks/check NAME
 
 It waits up to 8 minutes; if the check is still running, it tells you how to wait for it
 again. Checks see this folder and write their output under `.cache/checks/`. To add or change a
@@ -301,7 +305,7 @@ def build_task_prompt(
                           f"{check.timeout_minutes} min)" for check in checks)
         problems = "".join(f"\n\nchecks.toml has a problem: {problem}"
                            for problem in check_problems or [])
-        branch_section += CHECKS_TEMPLATE.format(lines=lines, problems=problems)
+        branch_section += CHECKS_TEMPLATE.format(lines=lines, problems=problems, python=PYTHON)
     if other_repos:
         def relative(other: OtherRepo) -> str:
             if folder is not None and other.folder.is_relative_to(folder):
@@ -408,7 +412,7 @@ def test_file() -> None:
     )
     assert "# Checks" in prompt_checks
     assert "- `jekyll-build`: The site through Jekyll (up to 15 min)" in prompt_checks
-    assert "python3 .cache/checks/check NAME" in prompt_checks
+    assert f"{PYTHON} .cache/checks/check NAME" in prompt_checks
     assert "checks.toml has a problem: slow: bad timeout" in prompt_checks
     assert "# Checks" not in prompt_branch
     # A card with other repos is told each checkout, branch and base, and to merge first

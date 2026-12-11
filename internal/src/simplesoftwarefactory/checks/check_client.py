@@ -22,6 +22,7 @@ check's own status (124 if its time limit stopped it, 2 if it didn't run).
 from __future__ import annotations
 
 # Regular imports
+import os
 import sys
 import json
 import time
@@ -36,6 +37,9 @@ from pathlib import Path
 
 # The exchange folder: where this file is copied to
 EXCHANGE = Path(__file__).resolve().parent
+
+# The command that starts Python on this system, for the lines that say what to run next
+PYTHON = "python" if os.name == "nt" else "python3"
 
 # How long to wait in one call, and how often to say so, in seconds
 WAIT_SECONDS     = 8 * 60
@@ -90,7 +94,7 @@ def wait_for_result(exchange: Path, request_id: str, *, wait_seconds: float = WA
     while not path.exists():
         now = time.monotonic()
         if now - started >= wait_seconds:
-            print(f"Still running: python3 .cache/checks/check --result {request_id}")
+            print(f"Still running: {PYTHON} .cache/checks/check --result {request_id}")
             return EXIT_STILL_RUNNING
         if now - said >= progress_seconds:
             print(f"Waiting for check {request_id} ({now - started:.0f} s so far)...", flush=True)
@@ -189,7 +193,7 @@ def test_file() -> None:
             status = wait_for_result(exchange=exchange, request_id=request_id, wait_seconds=0.05,
                                      poll_seconds=0.01)
         assert status == EXIT_STILL_RUNNING
-        assert f"Still running: python3 .cache/checks/check --result {request_id}" in (
+        assert f"Still running: {PYTHON} .cache/checks/check --result {request_id}" in (
             output.getvalue())
 
         # A check that didn't run says why, and exits 2
