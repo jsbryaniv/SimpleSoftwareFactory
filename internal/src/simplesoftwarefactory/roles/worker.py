@@ -399,7 +399,14 @@ def test_file() -> None:
         author = Identity(name="bot", email="bot@example.com")
 
         # Run a card with the next scripted step
-        def run(card: Card, member: Member, step: MemoryStep, **options: bool) -> RunReport:
+        def run(
+                card: Card,
+                member: Member,
+                step: MemoryStep,
+                *,
+                is_fresh: bool = False,
+                is_context_full: bool = False,
+            ) -> RunReport:
             script.steps.append(step)
             report = run_card(
                 connection,
@@ -409,7 +416,8 @@ def test_file() -> None:
                 folder=folder,
                 author=author,
                 run=run_scripted,
-                **options,
+                is_fresh=is_fresh,
+                is_context_full=is_context_full,
             )
             return report
 

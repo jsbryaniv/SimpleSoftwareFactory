@@ -81,6 +81,50 @@ def try_lock_worker(project_name: str, member_name: str, *, lock_dir: Path = LOC
     return lock_file
 
 
+# Try to take a manager's lock without waiting
+def try_lock_manager(project_name: str, *, lock_dir: Path = LOCK_DIR) -> IO[str] | None:
+    """
+    Take the lock of one project's manager if it is free.
+
+    --- Arguments ---
+    project_name
+        The project.
+    lock_dir
+        Where the lock files live.
+    --- Returns ---
+        The open lock file to keep while the manager runs, or None if it is already running.
+    """
+
+    # Take the lock without waiting
+    name = get_lock_name(name=f"{project_name} manager")
+    lock_file = try_lock(path=lock_dir / f"{name}.lock")
+
+    # Return output
+    return lock_file
+
+
+# Try to take a top-level agent's lock without waiting
+def try_lock_top_agent(agent_name: str, *, lock_dir: Path = LOCK_DIR) -> IO[str] | None:
+    """
+    Take the lock of the overseer or the secretary if it is free.
+
+    --- Arguments ---
+    agent_name
+        The agent's name.
+    lock_dir
+        Where the lock files live.
+    --- Returns ---
+        The open lock file to keep while the agent runs, or None if it is already running.
+    """
+
+    # Take the lock without waiting
+    name = get_lock_name(name=f"platform {agent_name}")
+    lock_file = try_lock(path=lock_dir / f"{name}.lock")
+
+    # Return output
+    return lock_file
+
+
 # Take the lock that the review passes share, without waiting
 def try_lock_reviews(*, lock_dir: Path = LOCK_DIR) -> IO[str] | None:
     """

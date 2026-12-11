@@ -317,7 +317,7 @@ def follow_open_review(review: ReviewPass, card: Card, pulls: List[PullRef]) -> 
         lines.append(f"{project_name}: {n_new} new comment(s) on {card.title!r}")
 
     # Decide where the card belongs
-    status = None
+    status, reason = None, ""
     if decision == ReviewDecision.CHANGES and has_new_changes and card.status in STATUSES_WAITING:
         status, reason = Status.IN_PROGRESS, "changes requested -> In Progress"
     elif decision == ReviewDecision.APPROVED and card.status == Status.REVIEW:

@@ -660,6 +660,7 @@ def test_file() -> None:
 
     # A reply carries the summary, the question and the pull request, or the error
     asking = make_report(5, OUTCOME_NEEDS_OWNER, "Two fonts fit.")
+    assert asking.outcome is not None
     asking = replace(asking, outcome=replace(asking.outcome, question="Which font?"))
     assert format_reply(report=asking, pull=pull) == (
         "Two fonts fit.\n\n**Question:** Which font?\n\nPull request: https://x/30")
