@@ -400,6 +400,28 @@ def get_board_url_github_projects(source: BoardSource) -> str | None:
     return url
 
 
+# Say what closes a card from a pull request
+def get_closing_text_github_projects(board: Board, card: Card) -> str | None:
+    """
+    Return GitHub's closing keyword for the card's issue. A pull request that carries it in its description is
+    linked to the issue, shown on the card, and closes the issue when it merges.
+
+    --- Arguments ---
+    board
+        The card's board.
+    card
+        The card the pull request is for.
+    --- Returns ---
+        The closing line, or None for a card that is only a note, with no issue.
+    """
+
+    # Name the issue by its number
+    text = f"Closes #{card.number}" if card.number is not None else None
+
+    # Return output
+    return text
+
+
 # Make the board ready for the teams that use it
 def prepare_board_github_projects(source: BoardSource, *, workers: Dict[str, str], readme: str) -> List[str]:
     """

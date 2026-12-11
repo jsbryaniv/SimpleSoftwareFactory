@@ -53,7 +53,7 @@ from dataclasses import dataclass, field, replace
 
 # Local imports
 from simplesoftwarefactory.state.alerts import add_alert, has_alert_since, list_unsent_alerts
-from simplesoftwarefactory.state.cards import list_cross_pulls
+from simplesoftwarefactory.state.cards import list_card_pulls
 from simplesoftwarefactory.state.follow_ups import PendingFollowUp, list_pending_follow_ups, mark_follow_up_filed
 from simplesoftwarefactory.state.holds import is_paused
 from simplesoftwarefactory.state.messages import BROADCAST_START, MESSAGE_ANSWER, MESSAGE_QUESTION, PendingMessage
@@ -1280,7 +1280,7 @@ def run_manager(
 
             # An escalation with no pull request: the card's top line says what the owner is
             # waited on for (with a pull request, its link stays at the top instead)
-            cross_now = list_cross_pulls(connection=connection, project=project.name,
+            cross_now = list_card_pulls(connection=connection, project=project.name,
                                                card_item_id=card.item_id)
             if status_end == STATUS_REVIEW and outcome.escalate is not None \
                     and card.issue is not None and len(card.issue.pulls) == 0 \

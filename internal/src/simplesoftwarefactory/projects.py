@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from simplesoftwarefactory.accounts import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, AGENTS
 from simplesoftwarefactory.accounts import Account, fits
 from simplesoftwarefactory.accounts import get_fallback_account
+from simplesoftwarefactory.git_sync import get_github_repo
 
 
 # ------------------------------------
@@ -109,6 +110,10 @@ class Project:
         Number of the GitHub board the project's cards are on.
     owner : str
         How agents name the person who owns the platform (platform.toml's `owner`).
+    repo : str | None
+        The project's repo on the forge, as "owner/name". None reads it from the folder's origin.
+    branch : str | None
+        The branch cards start from and merge into. None uses the repo's default branch.
 
     Raises
     ------
@@ -120,6 +125,8 @@ class Project:
     folder       : Path
     board_number : int
     owner        : str
+    repo         : str | None = None
+    branch       : str | None = None
 
     def __post_init__(self) -> None:
 
@@ -244,6 +251,14 @@ def get_default_model(agent: str, role: str) -> str | None:
 def get_charter_path(folder: Path) -> Path:
     """Return the absolute path of the charter in a project folder (or a copy of it)."""
     return folder / CHARTER_RELATIVE
+
+
+# Find the repo a project's code is in
+def get_project_repo(project: Project) -> str | None:
+    """Return the project's repo as "owner/name": the one its config names, else the one its folder's origin
+    points at, or None if it has neither."""
+    repo = project.repo if project.repo is not None else get_github_repo(folder=project.folder)
+    return repo
 
 
 # Locate the outcome file in a folder

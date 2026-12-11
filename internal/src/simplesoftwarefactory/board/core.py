@@ -190,6 +190,21 @@ class GetBoardUrlRouter(FunctionRouterBase[str | None]):
         return get_board_url_github_projects
 
 
+# Route "say what closes a card from a pull request" to its engine
+class GetClosingTextRouter(FunctionRouterBase[str | None]):
+    """The board engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., str | None]:
+        from simplesoftwarefactory.board.engines.memory import get_closing_text_memory
+        return get_closing_text_memory
+
+    # Load the github projects engine
+    def github_projects(self) -> Callable[..., str | None]:
+        from simplesoftwarefactory.board.engines.github_projects.core import get_closing_text_github_projects
+        return get_closing_text_github_projects
+
+
 # The routers every board call goes through
 _ROUTER_LOAD_BOARD         = LoadBoardRouter()
 _ROUTER_ADD_CARD           = AddCardRouter()
@@ -202,6 +217,7 @@ _ROUTER_SET_CARD_BLOCKER   = SetCardBlockerRouter()
 _ROUTER_CLOSE_CARD         = CloseCardRouter()
 _ROUTER_PREPARE_BOARD      = PrepareBoardRouter()
 _ROUTER_GET_BOARD_URL      = GetBoardUrlRouter()
+_ROUTER_GET_CLOSING_TEXT   = GetClosingTextRouter()
 
 
 # Read a project's cards from its board
@@ -501,6 +517,29 @@ def get_board_url(source: BoardSource) -> str | None:
     return url
 
 
+# Say what, in a pull request's description, closes a card when it merges
+def get_closing_text(board: Board, card: Card) -> str | None:
+    """
+    Return the line that, written in a pull request's description, ties the pull request to a card: the board then
+    shows the pull request on the card and closes the card when it merges.
+
+    --- Arguments ---
+    board
+        The card's board.
+    card
+        The card the pull request is for.
+    --- Returns ---
+        The line to write, or None for a board that does not follow pull requests. The platform then tracks the
+        pull request itself and closes the card when it merges.
+    """
+
+    # Run the board's engine
+    text = _ROUTER_GET_CLOSING_TEXT(board=board, card=card, engine=board.source.engine)
+
+    # Return output
+    return text
+
+
 
 # ------------------------------------
 # --- Test
@@ -558,6 +597,7 @@ def test_file() -> None:
     _ROUTER_CLOSE_CARD.check_engines(reference=close_card)
     _ROUTER_PREPARE_BOARD.check_engines(reference=prepare_board)
     _ROUTER_GET_BOARD_URL.check_engines(reference=get_board_url)
+    _ROUTER_GET_CLOSING_TEXT.check_engines(reference=get_closing_text)
 
     # Done
     print(f"All tests passed for {__file__}")

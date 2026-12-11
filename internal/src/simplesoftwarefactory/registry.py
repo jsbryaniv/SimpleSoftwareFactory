@@ -484,6 +484,8 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
             folder=Path(str(item["folder"])).expanduser(),
             board_number=int(github["board"]),
             owner=owner,
+            repo=str(item["repo"]) if "repo" in item else None,
+            branch=str(item["branch"]) if "branch" in item else None,
         )
         project_account = str(item["account"]) if "account" in item else None
         if project_account is not None and project_account not in accounts:

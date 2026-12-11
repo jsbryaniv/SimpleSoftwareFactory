@@ -330,6 +330,27 @@ def get_board_url_memory(source: BoardSource) -> str | None:
     return url
 
 
+# Say what closes a card from a pull request
+def get_closing_text_memory(board: Board, card: Card) -> str | None:
+    """
+    Return None: a memory board does not follow pull requests, so the platform tracks them itself.
+
+    --- Arguments ---
+    board
+        The card's board.
+    card
+        The card the pull request is for.
+    --- Returns ---
+        None, always.
+    """
+
+    # A memory board has no closing keyword
+    text = None
+
+    # Return output
+    return text
+
+
 # Make the board ready for the teams that use it
 def prepare_board_memory(source: BoardSource, *, workers: Dict[str, str], readme: str) -> List[str]:
     """

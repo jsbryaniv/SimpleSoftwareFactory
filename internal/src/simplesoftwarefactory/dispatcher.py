@@ -44,7 +44,7 @@ A worker:
 5. On done, opens a pull request that closes the card's issue (if none is open yet and the
    branch really changes something, git_sync.has_diff). Each other repo whose branch changed gets
    a pull request too, opened by the platform, linking the card and recorded against it
-   (add_cross_pull). A finished card goes to Merge, where its manager merges its pull
+   (add_card_pull). A finished card goes to Merge, where its manager merges its pull
    requests when they are clean and tested (and a message tells the manager so). Only a card
    labeled owner-review (or review), a worker's review request, or a merge the platform could not
    make waits in Review, with a ping to the owner. A card labeled auto-merge has its own pull
@@ -107,7 +107,7 @@ from datetime import datetime, timedelta, UTC
 
 # Local imports
 from simplesoftwarefactory.state.alerts import add_alert, has_alert_since, list_unsent_alerts
-from simplesoftwarefactory.state.cards import CrossPull, add_cross_pull, has_repeated, list_cross_pulls, mark_repeated
+from simplesoftwarefactory.state.cards import CardPull, add_card_pull, has_repeated, list_card_pulls, mark_repeated
 from simplesoftwarefactory.state.follow_ups import list_follow_up_titles_for_run
 from simplesoftwarefactory.state.holds import is_paused
 from simplesoftwarefactory.state.messages import add_message, count_messages_since, list_message_refs
@@ -1038,7 +1038,7 @@ def check_reviews(
     Move cards whose pull requests have all merged to Done, and those whose pull request was
     closed unmerged (none open) to Blocked; queue new comments on open pull requests for the
     agent. A card's pull requests are its issue's own and those the platform opened in its
-    other repos (list_cross_pulls), decided together by decide_review. Writes to GitHub
+    other repos (list_card_pulls), decided together by decide_review. Writes to GitHub
     and the state store.
     Also queue the worker of the top conflicting pull request (queue_conflict_fix).
 
@@ -1076,7 +1076,7 @@ def check_reviews(
         cross: List[PullRef] = []
         recorded = []
         if card.status != STATUS_DONE:
-            recorded = list_cross_pulls(connection=connection, project=project_name,
+            recorded = list_card_pulls(connection=connection, project=project_name,
                                               card_item_id=card.item_id)
         try:
             for record in recorded:
@@ -1511,7 +1511,7 @@ def link_card_pulls(settings: Settings, connection: sqlite3.Connection, project_
     if card.issue is None:
         return
     urls = [] if own is None else [own.url]
-    for cross in list_cross_pulls(connection=connection, project=project_name,
+    for cross in list_card_pulls(connection=connection, project=project_name,
                                         card_item_id=card.item_id):
         urls.append(cross.url)
     body = set_pull_links(body=card.body, urls=urls)
@@ -1554,7 +1554,7 @@ def decide_review(pulls: List[PullRef], own_repo: str) -> str | None:
 
 # The links a card's top line shows: its pull requests (open first, then merged; closed ones only
 # when there is neither), then those recorded in other repos. Each URL once.
-def get_card_pull_urls(card: Card, cross: List[CrossPull]) -> List[str]:
+def get_card_pull_urls(card: Card, cross: List[CardPull]) -> List[str]:
     """Return the URLs to link at the top of a card, in order, without repeats."""
     pulls = card.issue.pulls if card.issue is not None else []
     open_pulls = [pull for pull in pulls if pull.state == PULL_OPEN]
@@ -1592,8 +1592,8 @@ def link_board_cards(settings: Settings, connection: sqlite3.Connection, project
     List[str]
         One line per card edited, for logs.
     """
-    cross_by_card: Dict[str, List[CrossPull]] = {}
-    for record in list_cross_pulls(connection=connection, project=project_name):
+    cross_by_card: Dict[str, List[CardPull]] = {}
+    for record in list_card_pulls(connection=connection, project=project_name):
         cross_by_card.setdefault(record.card_item_id, []).append(record)
     lines = []
     for card in board.cards:
@@ -2199,7 +2199,7 @@ def work_project(
                         continue
                 if cross is not None:
                     cross = replace(cross, repo=other.repo)
-                    add_cross_pull(connection=connection, project=project.name,
+                    add_card_pull(connection=connection, project=project.name,
                                          card_item_id=card.item_id, repo=other.repo,
                                          number=cross.number, url=cross.url)
                     cross_pulls.append(cross)
@@ -2983,7 +2983,7 @@ def test_file() -> None:
     # second call with the issue already linked edits nothing
     with tempfile.TemporaryDirectory() as link_root:
         link_db = open_state(db_path=Path(link_root) / "state.db")
-        add_cross_pull(connection=link_db, project="animal-facts", card_item_id="I_16",
+        add_card_pull(connection=link_db, project="animal-facts", card_item_id="I_16",
                              repo=site, number=9, url="https://x/9")
         edits: list[str] = []
         saved_edit = globals()["edit_card"]
@@ -3010,7 +3010,7 @@ def test_file() -> None:
     closed_pull = PullRef(number=7, state="CLOSED", url="https://x/7", repo=top_repo)
     merged_pull = PullRef(number=6, state=PULL_MERGED, url="https://x/6", repo=top_repo)
     open_pull = PullRef(number=5, state="OPEN", url="https://x/5", repo=top_repo)
-    site_record = CrossPull(project="Animal Facts", card_item_id="T_review_pr",
+    site_record = CardPull(project="Animal Facts", card_item_id="T_review_pr",
                                   repo="grace/site", number=9, url="https://x/9")
     review_pr = Card(item_id="T_review_pr", title="Opened by hand", body="Write it.",
                      status=STATUS_REVIEW, done_when="x",
@@ -3045,7 +3045,7 @@ def test_file() -> None:
     try:
         with tempfile.TemporaryDirectory() as folder_top:
             db_top = open_state(db_path=Path(folder_top) / "state.db")
-            add_cross_pull(connection=db_top, project="Animal Facts",
+            add_card_pull(connection=db_top, project="Animal Facts",
                                  card_item_id="T_review_pr", repo="grace/site", number=9,
                                  url="https://x/9")
             lines_top = link_board_cards(settings=None, connection=db_top,

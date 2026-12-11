@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import List
-    from simplesoftwarefactory.board.engines.github_projects.api import Card
+    from simplesoftwarefactory.datatypes.cards import Card
     from simplesoftwarefactory.projects import Member, Project
     from simplesoftwarefactory.checks.specs import CheckSpec
     from simplesoftwarefactory.git_sync import OtherRepo
@@ -25,7 +25,7 @@ from pathlib import Path
 
 # Local imports
 from simplesoftwarefactory.outcome import OUTCOME_EXAMPLE
-from simplesoftwarefactory.board.engines.github_projects.api import get_card_slug
+from simplesoftwarefactory.board.rules import get_card_slug
 from simplesoftwarefactory.projects import CHARTER_RELATIVE, OUTCOME_RELATIVE, PROGRESS_DIR_RELATIVE
 
 
@@ -210,70 +210,61 @@ def get_progress_relative(card: Card) -> Path:
 
 # Build the task message for one run
 def build_task_prompt(
-    project: Project,
-    card: Card,
-    *,
-    member: Member | None = None,
-    known_follow_ups: List[str] | None = None,
-    stopped_after_minutes: int | None = None,
-    message: str | None = None,
-    branch: str | None = None,
-    base: str | None = None,
-    conflict: bool = False,
-    auto_merge: bool = False,
-    checks: List[CheckSpec] | None = None,
-    check_problems: List[str] | None = None,
-    other_repos: List[OtherRepo] | None = None,
-    folder: Path | None = None,
-    context_full: bool = False,
-) -> str:
+        project: Project,
+        card: Card,
+        *,
+        member: Member | None = None,
+        known_follow_ups: List[str] | None = None,
+        stopped_after_minutes: int | None = None,
+        message: str | None = None,
+        branch: str | None = None,
+        base: str | None = None,
+        conflict: bool = False,
+        auto_merge: bool = False,
+        checks: List[CheckSpec] | None = None,
+        check_problems: List[str] | None = None,
+        other_repos: List[OtherRepo] | None = None,
+        folder: Path | None = None,
+        context_full: bool = False,
+    ) -> str:
     """
     Build the message that starts an agent's run on a card.
 
-    Parameters
-    ----------
-    project : Project
+    --- Arguments ---
+    project
         The project being worked.
-    card : Card
+    card
         The card to work.
-    member : Member | None
+    member
         The worker running it: its name, scope and instructions. None for an unnamed worker.
-    known_follow_ups : List[str] | None
+    known_follow_ups
         Titles of follow-ups already reported on this card, so they are not repeated.
-    stopped_after_minutes : int | None
+    stopped_after_minutes
         If the previous run on this card was stopped by the time limit, that limit in minutes,
         so the agent knows and looks for what hung.
-    message : str | None
+    message
         The owner's message from Discord, or the owner's feedback on the card's pull request.
-    branch : str | None
+    branch
         The card's git branch, if the project is a repo.
-    base : str | None
+    base
         The default branch the card's branch comes from.
-    conflict : bool
+    conflict
         True if the default branch could not be merged in; the agent must merge it first.
-    auto_merge : bool
+    auto_merge
         True if the card's pull request is merged without the owner's review.
-    checks : List[CheckSpec] | None
+    checks
         The project's checks for this run (checks.py), or None.
-    check_problems : List[str] | None
+    check_problems
         Problems with the project's checks.toml, told to the worker.
-    other_repos : List[OtherRepo] | None
+    other_repos
         The card's other repos, checked out in the folder (cross-repo work), or None.
-    folder : Path | None
+    folder
         The worker's folder, so each other repo's checkout is named relative to it.
-    context_full : bool
+    context_full
         True if the previous run's session outgrew the model's context, so the agent starts
         from the progress note and keeps what it reads small.
-
-    Returns
-    -------
-    str
+    --- Returns ---
         The task message.
-
-    Raises
-    ------
-    ValueError
-        If the card has no Done when.
     """
 
     # Validate inputs
@@ -292,14 +283,18 @@ def build_task_prompt(
     if context_full:
         stopped += CONTEXT_FULL_TEMPLATE.format(progress=get_progress_relative(card=card))
     known_lines = "\n".join(f"       - {title}" for title in known_follow_ups)
-    message_section = "" if message is None else MESSAGE_TEMPLATE.format(text=message.strip(),
-                                                                         owner=project.owner)
+    message_section = "" if message is None else MESSAGE_TEMPLATE.format(text=message.strip(), owner=project.owner)
     branch_section = ""
     if branch is not None:
         conflict_text = CONFLICT_TEMPLATE.format(base=base) if conflict else ""
         review_text = (AUTO_MERGE_TEXT if auto_merge else REVIEW_TEXT).format(owner=project.owner)
-        branch_section = BRANCH_TEMPLATE.format(branch=branch, base=base, conflict=conflict_text,
-                                                review_text=review_text, owner=project.owner)
+        branch_section = BRANCH_TEMPLATE.format(
+            branch=branch,
+            base=base,
+            conflict=conflict_text,
+            review_text=review_text,
+            owner=project.owner,
+        )
     if checks:
         lines = "\n".join(f"- `{check.name}`: {check.description} (up to "
                           f"{check.timeout_minutes} min)" for check in checks)
@@ -315,8 +310,7 @@ def build_task_prompt(
                           f"`{other.base}`." for other in other_repos)
         conflicts = "".join(OTHER_CONFLICT_TEMPLATE.format(path=relative(other), base=other.base)
                             for other in other_repos if other.conflict)
-        branch_section += OTHER_REPOS_TEMPLATE.format(lines=lines, conflicts=conflicts,
-                                                     owner=project.owner)
+        branch_section += OTHER_REPOS_TEMPLATE.format(lines=lines, conflicts=conflicts, owner=project.owner)
     known = ""
     if len(known_follow_ups) > 0:
         known = KNOWN_FOLLOW_UPS_TEMPLATE.format(titles=known_lines)
@@ -355,7 +349,7 @@ def test_file() -> None:
 
     # Local imports used only by the test
     from pathlib import Path
-    from simplesoftwarefactory.board.engines.github_projects.api import Card
+    from simplesoftwarefactory.datatypes.cards import Card
     from simplesoftwarefactory.projects import AGENT_QWEN_CODE, Member, Project
     from simplesoftwarefactory.git_sync import OtherRepo
 
@@ -367,7 +361,7 @@ def test_file() -> None:
         owner="Ada",
     )
     card = Card(
-        item_id="I_1",
+        card_id="I_1",
         title="December 1, 2026",
         body="Write the first entry.",
         status="To Do",
@@ -389,28 +383,49 @@ def test_file() -> None:
     assert "# Message from Ada\n\nUse NOAA too." in prompt_message
 
     # A repo project's run is told its branch, and to merge first after a conflict
-    prompt_branch = build_task_prompt(project=project, card=card, branch="card/1-x", base="main",
-                                      conflict=True)
+    prompt_branch = build_task_prompt(project=project, card=card, branch="card/1-x", base="main", conflict=True)
     assert "branch `card/1-x`, made for this card from `main`" in prompt_branch
     assert "git merge origin/main" in prompt_branch
     assert "Its manager merges it" in prompt_branch and "owner-review" in prompt_branch
 
     # A project with checks is told each one, with its time limit; without, nothing
     from simplesoftwarefactory.checks.specs import CheckSpec as Spec
-    jekyll = Spec(name="jekyll-build", description="The site through Jekyll", image="ruby:3.1",
-                  command="x", timeout_minutes=15)
-    prompt_checks = build_task_prompt(project=project, card=card, branch="card/1-x", base="main",
-                                      checks=[jekyll], check_problems=["slow: bad timeout"])
+    jekyll = Spec(
+        name="jekyll-build",
+        description="The site through Jekyll",
+        image="ruby:3.1",
+        command="x",
+        timeout_minutes=15,
+    )
+    prompt_checks = build_task_prompt(
+        project=project,
+        card=card,
+        branch="card/1-x",
+        base="main",
+        checks=[jekyll],
+        check_problems=["slow: bad timeout"],
+    )
     assert "# Checks" in prompt_checks
     assert "- `jekyll-build`: The site through Jekyll (up to 15 min)" in prompt_checks
     assert "python3 .cache/checks/check NAME" in prompt_checks
     assert "checks.toml has a problem: slow: bad timeout" in prompt_checks
     assert "# Checks" not in prompt_branch
     # A card with other repos is told each checkout, branch and base, and to merge first
-    site = OtherRepo(repo="ada-lovelace/site", folder=Path("/w/.repos/ada-lovelace/site"),
-                     branch="facts/card/1-x", base="master", conflict=True)
-    prompt_cross = build_task_prompt(project=project, card=card, branch="card/1-x", base="main",
-                                     other_repos=[site], folder=Path("/w"))
+    site = OtherRepo(
+        repo="ada-lovelace/site",
+        folder=Path("/w/.repos/ada-lovelace/site"),
+        branch="facts/card/1-x",
+        base="master",
+        conflict=True,
+    )
+    prompt_cross = build_task_prompt(
+        project=project,
+        card=card,
+        branch="card/1-x",
+        base="main",
+        other_repos=[site],
+        folder=Path("/w"),
+    )
     assert "# Other repos" in prompt_cross
     assert ("- ada-lovelace/site in `.repos/ada-lovelace/site`, on `facts/card/1-x`, made from "
             "`master`.") in prompt_cross
@@ -419,8 +434,7 @@ def test_file() -> None:
     assert "# Other repos" not in prompt_branch
 
     # An automatically merged card is told how to ask for review anyway
-    prompt_auto = build_task_prompt(project=project, card=card, branch="card/1-x", base="main",
-                                    auto_merge=True)
+    prompt_auto = build_task_prompt(project=project, card=card, branch="card/1-x", base="main", auto_merge=True)
     assert "merged automatically" in prompt_auto and '"review": true' in prompt_auto
 
     # Runs are never told to stop early
@@ -443,15 +457,19 @@ def test_file() -> None:
     assert "in parts" in prompt_context and "ran out of context" not in prompt
 
     # A worker is addressed by name, with its scope and instructions
-    member = Member(name="CodeMonkey", agent=AGENT_QWEN_CODE, scope="Daily fact entries.",
-                    instructions="Check every source is current.")
+    member = Member(
+        name="CodeMonkey",
+        agent=AGENT_QWEN_CODE,
+        scope="Daily fact entries.",
+        instructions="Check every source is current.",
+    )
     prompt_member = build_task_prompt(project=project, card=card, member=member)
     assert prompt_member.startswith("You are CodeMonkey, a worker")
     assert "# Your role" in prompt_member and "Check every source is current." in prompt_member
     assert "# Your role" not in prompt
 
     # A card without Done when fails loudly
-    card_bare = Card(item_id="I_2", title="Bare", body="", status="To Do", done_when=None)
+    card_bare = Card(card_id="I_2", title="Bare", body="", status="To Do", done_when=None)
     try:
         build_task_prompt(project=project, card=card_bare)
         raise AssertionError("Expected a card without Done when to raise")

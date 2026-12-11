@@ -37,7 +37,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import sqlite3
     from typing import Any, Dict, List
-    from simplesoftwarefactory.board.engines.github_projects.api import Card
+    from simplesoftwarefactory.datatypes.cards import Card
+    from simplesoftwarefactory.datatypes.pulls import Identity
     from pathlib import Path
     from simplesoftwarefactory.projects import Member, Project
     from simplesoftwarefactory.agents.base import AgentRunner, AgentRunResult
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
     from simplesoftwarefactory.checks.specs import CheckResult
 
 # Regular imports
+import os
 from dataclasses import dataclass
 
 # Local imports
@@ -92,23 +94,22 @@ class RunReport:
     """
     The result of handing a card to an agent once.
 
-    Attributes
-    ----------
-    run_id : int
+    --- Attributes ---
+    run_id
         The run's ID in the run log.
-    outcome : Outcome | None
+    outcome
         The agent's outcome. None if the run failed.
-    error : str | None
+    error
         Why the run failed. None if it succeeded.
-    session_ref : str | None
+    session_ref
         The session the run used.
-    resumed : bool
+    resumed
         True if the run resumed an existing session.
-    limited : bool
+    limited
         True if the agent's usage limit was reached, so nothing was worked.
-    timed_out : bool
+    timed_out
         True if the run was stopped by the time limit; its work is kept for the next run.
-    context_full : bool
+    context_full
         True if the run's session outgrew the model's context; the session is retired.
     """
 
@@ -128,10 +129,10 @@ class RunReport:
 
 # Combine the agent's result and the outcome file into the run log entry
 def _build_finish(
-    agent_result: AgentRunResult,
-    outcome: Outcome | None,
-    error: str | None,
-) -> RunFinish:
+        agent_result: AgentRunResult,
+        outcome: Outcome | None,
+        error: str | None,
+    ) -> RunFinish:
     """Return the run log entry for a finished run."""
 
     # Assemble finish
@@ -173,71 +174,79 @@ def get_session_key(member: Member) -> str:
 
 # Hand one card to a worker and record the result
 def run_card(
-    connection: sqlite3.Connection,
-    project: Project,
-    card: Card,
-    *,
-    member: Member,
-    folder: Path,
-    fresh: bool = False,
-    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
-    stopped_after_minutes: int | None = None,
-    message: str | None = None,
-    branch: str | None = None,
-    base: str | None = None,
-    conflict: bool = False,
-    auto_merge: bool = False,
-    max_checks: int = DEFAULT_MAX_CHECKS,
-    other_repos: List[OtherRepo] | None = None,
-    context_full: bool = False,
-) -> RunReport:
+        connection: sqlite3.Connection,
+        project: Project,
+        card: Card,
+        *,
+        member: Member,
+        folder: Path,
+        fresh: bool = False,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        stopped_after_minutes: int | None = None,
+        message: str | None = None,
+        branch: str | None = None,
+        base: str | None = None,
+        conflict: bool = False,
+        auto_merge: bool = False,
+        max_checks: int = DEFAULT_MAX_CHECKS,
+        other_repos: List[OtherRepo] | None = None,
+        context_full: bool = False,
+        author: Identity | None = None,
+    ) -> RunReport:
     """
     Run a worker once on a card. Starts the agent and writes to the state store.
 
-    Parameters
-    ----------
-    connection : sqlite3.Connection
+    --- Arguments ---
+    connection
         Open state database.
-    project : Project
+    project
         The project being worked.
-    card : Card
+    card
         The card to work.
-    member : Member
+    member
         The worker running it.
-    folder : Path
+    folder
         The worker's copy of the repo, where it runs and writes its outcome file.
-    fresh : bool
+    fresh
         Retire the worker's live session first, so the agent starts from the charter and
         progress note alone. For a "per_card" worker, a session is also retired, and the run
         starts fresh, whenever it belongs to another card. A "long" worker (the default)
         resumes its session on any card.
-    timeout_seconds : float
+    timeout_seconds
         Safety-net time limit for the run.
-    stopped_after_minutes : int | None
+    stopped_after_minutes
         If the previous run on this card was stopped by the time limit, that limit in minutes.
-    message : str | None
+    message
         The owner's message from Discord, or the owner's feedback on the card's pull request.
-    branch : str | None
+    branch
         The card's git branch, if the project is a repo.
-    base : str | None
+    base
         The default branch.
-    conflict : bool
+    conflict
         True if the agent must first merge the default branch in.
-    auto_merge : bool
+    auto_merge
         True if the card's pull request is merged without the owner's review.
-    max_checks : int
+    max_checks
         Checks allowed at once across the platform (the dispatcher's max_concurrent_checks).
-    other_repos : List[OtherRepo] | None
+    other_repos
         The card's other repos, checked out in the folder (cross-repo work), for the prompt.
-    context_full : bool
+    context_full
         True if the previous run on this card ran out of context. The run starts fresh, and is
         told to start from the progress note and keep what it reads small.
-
-    Returns
-    -------
-    RunReport
+    author
+        Who the agent's own commits are made as. None leaves git's identity alone.
+    --- Returns ---
         What happened. Failures are reported here, not raised.
     """
+
+    # Commits the agent makes itself are the platform's too (this worker is its own process)
+    if author is not None:
+        os.environ.update({
+            "GIT_AUTHOR_NAME"     : author.name,
+            "GIT_AUTHOR_EMAIL"    : author.email,
+            "GIT_COMMITTER_NAME"  : author.name,
+            "GIT_COMMITTER_EMAIL" : author.email,
+        })
 
     # Choose session
     session_key = get_session_key(member=member)
@@ -247,7 +256,7 @@ def run_card(
         agent=session_key,
     )
     fresh = fresh or context_full
-    other_card = session is not None and session.card_item_id != card.item_id
+    other_card = session is not None and session.card_item_id != card.card_id
     if session is not None and (fresh or (member.session == SESSION_PER_CARD and other_card)):
         retire_session(
             connection=connection,
@@ -263,7 +272,7 @@ def run_card(
     known_follow_ups = list_follow_up_titles_for_card(
         connection=connection,
         project=project.name,
-        card_item_id=card.item_id,
+        card_item_id=card.card_id,
     )
     specs, problems = {}, []
     if base is not None:
@@ -292,7 +301,7 @@ def run_card(
         connection=connection,
         project=project.name,
         agent=member.agent,
-        card_item_id=card.item_id,
+        card_item_id=card.card_id,
         card_title=card.title,
         worker=member.name,
         trigger_kind=TRIGGER_CARD,
@@ -304,13 +313,25 @@ def run_card(
         def check_runner(**options: Any) -> CheckResult:
             return CHECK_RUNNER(**options, slots=max_checks)
         with CheckWatcher(folder=folder, specs=specs, runner=check_runner):
-            agent_result = runner(folder, prompt, session_ref_requested, timeout_seconds,
-                                  compact_at=member.get_compact_at(), model=member.model,
-                                  account=member.get_account())
+            agent_result = runner(
+                folder,
+                prompt,
+                session_ref_requested,
+                timeout_seconds,
+                compact_at=member.get_compact_at(),
+                model=member.model,
+                account=member.get_account(),
+            )
     else:
-        agent_result = runner(folder, prompt, session_ref_requested, timeout_seconds,
-                              compact_at=member.get_compact_at(), model=member.model,
-                              account=member.get_account())
+        agent_result = runner(
+            folder,
+            prompt,
+            session_ref_requested,
+            timeout_seconds,
+            compact_at=member.get_compact_at(),
+            model=member.model,
+            account=member.get_account(),
+        )
 
     # Check for real success
     outcome = None
@@ -341,7 +362,7 @@ def run_card(
             project=project.name,
             agent=session_key,
             session_ref=agent_result.session_ref,
-            card_item_id=card.item_id,
+            card_item_id=card.card_id,
         )
 
     # Record run and follow-ups
@@ -373,34 +394,29 @@ def run_card(
 
 # Retire a worker's live session by hand, so its next run starts fresh
 def reset_session(
-    connection: sqlite3.Connection,
-    project: Project,
-    member: Member,
-    reason: str,
-) -> SessionRecord | None:
+        connection: sqlite3.Connection,
+        project: Project,
+        member: Member,
+        reason: str,
+    ) -> SessionRecord | None:
     """
     Retire a team member's live session in a project. Writes to the state store.
 
-    Parameters
-    ----------
-    connection : sqlite3.Connection
+    --- Arguments ---
+    connection
         Open state database.
-    project : Project
+    project
         The project the session belongs to (a shared worker has one session per project).
-    member : Member
+    member
         The worker whose session is retired.
-    reason : str
+    reason
         Why, for the record.
-
-    Returns
-    -------
-    SessionRecord | None
+    --- Returns ---
         The session retired, or None if the member had no live session.
     """
 
     # Find and retire the live session
-    session = get_live_session(connection=connection, project=project.name,
-                                     agent=get_session_key(member=member))
+    session = get_live_session(connection=connection, project=project.name, agent=get_session_key(member=member))
     if session is not None:
         retire_session(connection=connection, session_id=session.session_id, reason=reason)
 
@@ -420,7 +436,7 @@ def test_file() -> None:
     import json
     import tempfile
     from pathlib import Path
-    from simplesoftwarefactory.board.engines.github_projects.api import Card
+    from simplesoftwarefactory.datatypes.cards import Card
     from simplesoftwarefactory.projects import Member, Project
     from simplesoftwarefactory.agents.base import AgentRunResult
 
@@ -431,16 +447,16 @@ def test_file() -> None:
     # A stand-in agent that writes the given outcome and reports a session
     def make_fake_agent(outcome_payload: dict | None, session_ref: str) -> AgentRunner:
         def fake_agent(
-            folder: Path,
-            prompt: str,
-            session_requested: str | None,
-            timeout: float,
-            /,
-            *,
-            compact_at: float | None = None,
-            model: str | None = None,
-            account: object = None,
-        ) -> AgentRunResult:
+                folder: Path,
+                prompt: str,
+                session_requested: str | None,
+                timeout: float,
+                /,
+                *,
+                compact_at: float | None = None,
+                model: str | None = None,
+                account: object = None,
+            ) -> AgentRunResult:
             compact_seen.append(compact_at)
             model_seen.append(model)
             if outcome_payload is not None:
@@ -469,7 +485,7 @@ def test_file() -> None:
         member = Member(name="CodeMonkey", agent=AGENT_CLAUDE_CODE, session=SESSION_PER_CARD)
         other = Member(name="Researcher", agent=AGENT_CLAUDE_CODE)
         card = Card(
-            item_id="I_1",
+            card_id="I_1",
             title="December 1, 2026",
             body="",
             status="To Do",
@@ -482,8 +498,7 @@ def test_file() -> None:
                              "follow_ups": [{"title": "Add images", "why": "Later."}]},
             session_ref="s-1",
         )
-        report = run_card(connection=connection, project=project, card=card, member=member,
-                          folder=Path(folder))
+        report = run_card(connection=connection, project=project, card=card, member=member, folder=Path(folder))
         assert report.outcome is not None and report.outcome.outcome == "progress"
         assert not report.resumed
         live = get_live_session(
@@ -501,14 +516,12 @@ def test_file() -> None:
             outcome_payload={"outcome": "done", "summary": "Entry written."},
             session_ref="s-1",
         )
-        report = run_card(connection=connection, project=project, card=card, member=member,
-                          folder=Path(folder))
+        report = run_card(connection=connection, project=project, card=card, member=member, folder=Path(folder))
         assert report.resumed and report.outcome is not None and report.outcome.outcome == "done"
 
         # A clean exit without an outcome file is a failure, logged as such
         AGENT_RUNNERS[AGENT_CLAUDE_CODE] = make_fake_agent(outcome_payload=None, session_ref="s-1")
-        report = run_card(connection=connection, project=project, card=card, member=member,
-                          folder=Path(folder))
+        report = run_card(connection=connection, project=project, card=card, member=member, folder=Path(folder))
         assert report.outcome is None and report.error is not None and "outcome" in report.error
         runs = list_runs(connection=connection, project="Animal Facts")
         assert [run.outcome for run in runs] == [OUTCOME_FAILED, "done", "progress"]
@@ -518,121 +531,167 @@ def test_file() -> None:
             outcome_payload={"outcome": "progress", "summary": "Picked up from the note."},
             session_ref="s-2",
         )
-        report = run_card(connection=connection, project=project, card=card, member=member,
-                          folder=Path(folder), fresh=True)
+        report = run_card(
+            connection=connection,
+            project=project,
+            card=card,
+            member=member,
+            folder=Path(folder),
+            fresh=True,
+        )
         assert not report.resumed and report.session_ref == "s-2"
 
         # Per card: a new card starts fresh; the same card resumes across progress, timeouts
         # and feedback
-        card_b = Card(item_id="I_2", title="December 2, 2026", body="", status="To Do",
-                      done_when="Entry written.")
+        card_b = Card(card_id="I_2", title="December 2, 2026", body="", status="To Do", done_when="Entry written.")
         AGENT_RUNNERS[AGENT_CLAUDE_CODE] = make_fake_agent(
-            outcome_payload={"outcome": "progress", "summary": "Started B."}, session_ref="s-b")
-        report = run_card(connection=connection, project=project, card=card_b, member=member,
-                          folder=Path(folder))
+            outcome_payload={"outcome": "progress", "summary": "Started B."},
+            session_ref="s-b",
+        )
+        report = run_card(connection=connection, project=project, card=card_b, member=member, folder=Path(folder))
         assert not report.resumed and report.session_ref == "s-b"
-        retired = connection.execute("SELECT retire_reason FROM sessions WHERE session_ref = ?",
-                                     ("s-2",)).fetchone()
+        retired = connection.execute("SELECT retire_reason FROM sessions WHERE session_ref = ?", ("s-2",)).fetchone()
         assert retired["retire_reason"] == "new card"
         for message in (None, "Feedback on the pull request: shorter, please."):
-            report = run_card(connection=connection, project=project, card=card_b,
-                              member=member, folder=Path(folder), message=message)
+            report = run_card(
+                connection=connection,
+                project=project,
+                card=card_b,
+                member=member,
+                folder=Path(folder),
+                message=message,
+            )
             assert report.resumed, message
-        report = run_card(connection=connection, project=project, card=card_b, member=member,
-                          folder=Path(folder), stopped_after_minutes=180)
+        report = run_card(
+            connection=connection,
+            project=project,
+            card=card_b,
+            member=member,
+            folder=Path(folder),
+            stopped_after_minutes=180,
+        )
         assert report.resumed
-        live_b = get_live_session(connection=connection, project="Animal Facts",
-                                        agent=get_session_key(member=member))
+        live_b = get_live_session(connection=connection, project="Animal Facts", agent=get_session_key(member=member))
         assert live_b is not None and live_b.card_item_id == "I_2"
 
         # Back to card A after card B: fresh again, never B's session
         AGENT_RUNNERS[AGENT_CLAUDE_CODE] = make_fake_agent(
-            outcome_payload={"outcome": "progress", "summary": "Back on A."}, session_ref="s-a2")
-        report = run_card(connection=connection, project=project, card=card, member=member,
-                          folder=Path(folder))
+            outcome_payload={"outcome": "progress", "summary": "Back on A."},
+            session_ref="s-a2",
+        )
+        report = run_card(connection=connection, project=project, card=card, member=member, folder=Path(folder))
         assert not report.resumed and report.session_ref == "s-a2"
 
         # A session from before sessions had cards belongs to none, so it is never resumed
-        save_session(connection=connection, project="Animal Facts",
-                           agent=get_session_key(member=member), session_ref="f9c9a6cb")
-        report = run_card(connection=connection, project=project, card=card, member=member,
-                          folder=Path(folder))
+        save_session(
+            connection=connection,
+            project="Animal Facts",
+            agent=get_session_key(member=member),
+            session_ref="f9c9a6cb",
+        )
+        report = run_card(connection=connection, project=project, card=card, member=member, folder=Path(folder))
         assert not report.resumed
 
         # Another worker has its own session: it starts fresh
-        report = run_card(connection=connection, project=project, card=card, member=other,
-                          folder=Path(folder))
+        report = run_card(connection=connection, project=project, card=card, member=other, folder=Path(folder))
         assert not report.resumed
 
         # A full context retires the session; the retry starts fresh and is told to read less
         prompts = []
-        def full_agent(folder: Path, prompt: str, session_requested: str | None,
-                       timeout: float, /, *,
-                       compact_at: float | None = None,
-                       model: str | None = None,
-                       account: object = None) -> AgentRunResult:
+        def full_agent(
+                folder: Path,
+                prompt: str,
+                session_requested: str | None,
+                timeout: float,
+                /,
+                *,
+                compact_at: float | None = None,
+                model: str | None = None,
+                account: object = None,
+            ) -> AgentRunResult:
             prompts.append((prompt, session_requested))
-            return AgentRunResult(session_ref="s-full", error="Context full: ...",
-                                  session_lost=False, input_tokens=None, output_tokens=None,
-                                  cost_usd=0.0, context_full=True)
+            return AgentRunResult(
+                session_ref="s-full",
+                error="Context full: ...",
+                session_lost=False,
+                input_tokens=None,
+                output_tokens=None,
+                cost_usd=0.0,
+                context_full=True,
+            )
         AGENT_RUNNERS[AGENT_CLAUDE_CODE] = full_agent
-        report = run_card(connection=connection, project=project, card=card, member=member,
-                          folder=Path(folder))
+        report = run_card(connection=connection, project=project, card=card, member=member, folder=Path(folder))
         assert report.resumed and report.context_full and report.outcome is None
         assert list_runs(connection=connection, project="Animal Facts")[0].outcome == (
             OUTCOME_CONTEXT_FULL)
-        assert get_live_session(connection=connection, project="Animal Facts",
-                                      agent=get_session_key(member=member)) is None
+        assert get_live_session(
+            connection=connection,
+            project="Animal Facts",
+            agent=get_session_key(member=member),
+        ) is None
         progress_agent = make_fake_agent(
-            outcome_payload={"outcome": "progress", "summary": "Read less."}, session_ref="s-r")
-        def retry_agent(folder: Path, prompt: str, session_requested: str | None,
-                        timeout: float, /, *,
-                        compact_at: float | None = None,
-                        model: str | None = None,
-                       account: object = None) -> AgentRunResult:
+            outcome_payload={"outcome": "progress", "summary": "Read less."},
+            session_ref="s-r",
+        )
+        def retry_agent(
+                folder: Path,
+                prompt: str,
+                session_requested: str | None,
+                timeout: float,
+                /,
+                *,
+                compact_at: float | None = None,
+                model: str | None = None,
+                account: object = None,
+            ) -> AgentRunResult:
             prompts.append((prompt, session_requested))
             return progress_agent(folder, prompt, session_requested, timeout)
         AGENT_RUNNERS[AGENT_CLAUDE_CODE] = retry_agent
-        save_session(connection=connection, project="Animal Facts",
-                           agent=get_session_key(member=member), session_ref="s-old",
-                           card_item_id=card.item_id)
-        report = run_card(connection=connection, project=project, card=card, member=member,
-                          folder=Path(folder), context_full=True)
+        save_session(
+            connection=connection,
+            project="Animal Facts",
+            agent=get_session_key(member=member),
+            session_ref="s-old",
+            card_item_id=card.card_id,
+        )
+        report = run_card(
+            connection=connection,
+            project=project,
+            card=card,
+            member=member,
+            folder=Path(folder),
+            context_full=True,
+        )
         assert not report.resumed and report.outcome is not None
         assert prompts[1][1] is None and "ran out of context" in prompts[1][0]
         assert "ran out of context" not in prompts[0][0]
 
         # Long (the default): the worker resumes its session on the next card too
         AGENT_RUNNERS[AGENT_CLAUDE_CODE] = make_fake_agent(
-            outcome_payload={"outcome": "progress", "summary": "On B."}, session_ref="s-long")
-        report = run_card(connection=connection, project=project, card=card_b, member=other,
-                          folder=Path(folder))
+            outcome_payload={"outcome": "progress", "summary": "On B."},
+            session_ref="s-long",
+        )
+        report = run_card(connection=connection, project=project, card=card_b, member=other, folder=Path(folder))
         assert report.resumed
-        report = run_card(connection=connection, project=project, card=card, member=other,
-                          folder=Path(folder))
+        report = run_card(connection=connection, project=project, card=card, member=other, folder=Path(folder))
         assert report.resumed
 
         # Resetting retires the live session, and the next run starts fresh
-        retired_session = reset_session(connection=connection, project=project, member=other,
-                                        reason="looping")
+        retired_session = reset_session(connection=connection, project=project, member=other, reason="looping")
         assert retired_session is not None
-        assert reset_session(connection=connection, project=project, member=other,
-                             reason="again") is None
-        report = run_card(connection=connection, project=project, card=card, member=other,
-                          folder=Path(folder))
+        assert reset_session(connection=connection, project=project, member=other, reason="again") is None
+        report = run_card(connection=connection, project=project, card=card, member=other, folder=Path(folder))
         assert not report.resumed
 
         # A worker's own compact_at reaches its agent
         tuned = Member(name="Tuned", agent=AGENT_CLAUDE_CODE, compact_at=0.4)
-        run_card(connection=connection, project=project, card=card, member=tuned,
-                 folder=Path(folder))
+        run_card(connection=connection, project=project, card=card, member=tuned, folder=Path(folder))
         assert compact_seen[-1] == 0.4
 
         # A worker's model reaches its agent (None: the agent's default)
         assert model_seen[-1] is None
         haiku = Member(name="Haiku", agent=AGENT_CLAUDE_CODE, model="haiku")
-        run_card(connection=connection, project=project, card=card, member=haiku,
-                 folder=Path(folder))
+        run_card(connection=connection, project=project, card=card, member=haiku, folder=Path(folder))
         assert model_seen[-1] == "haiku"
         assert list_runs(connection=connection, project="Animal Facts")[0].model == "haiku"
 
@@ -665,18 +724,30 @@ def test_file() -> None:
             run_git("fetch", "-q", "origin", cwd=work)
             connection = open_state(db_path=root / "state.db")
             ran: list[str] = []
-            def fake_check(spec: CheckSpec, folder: Path, request_id: str,
-                           slots: int) -> CheckResult:
+            def fake_check(spec: CheckSpec, folder: Path, request_id: str, slots: int) -> CheckResult:
                 ran.append(f"{spec.name}:{slots}")
-                return CheckResult(id=request_id, check=spec.name, exit_code=0,
-                                   timed_out=False, seconds=1.0, tail="3 passed", log=None)
+                return CheckResult(
+                    id=request_id,
+                    check=spec.name,
+                    exit_code=0,
+                    timed_out=False,
+                    seconds=1.0,
+                    tail="3 passed",
+                    log=None,
+                )
             globals()["CHECK_RUNNER"] = fake_check
             seen: dict[str, Any] = {}
-            def checking_agent(folder: Path, prompt: str, session_requested: str | None,
-                               timeout: float, /, *,
-                               compact_at: float | None = None,
-                               model: str | None = None,
-                       account: object = None) -> AgentRunResult:
+            def checking_agent(
+                    folder: Path,
+                    prompt: str,
+                    session_requested: str | None,
+                    timeout: float,
+                    /,
+                    *,
+                    compact_at: float | None = None,
+                    model: str | None = None,
+                    account: object = None,
+                ) -> AgentRunResult:
                 seen["prompt"] = prompt
                 exchange = folder / ".cache" / "checks"
                 seen["client"] = (exchange / "check").exists()
@@ -691,11 +762,25 @@ def test_file() -> None:
                 outcome = folder / ".cache/agent/outcome.json"
                 outcome.parent.mkdir(parents=True, exist_ok=True)
                 outcome.write_text(json.dumps({"outcome": "progress", "summary": "Tested."}))
-                return AgentRunResult(session_ref="s-c", error=None, session_lost=False,
-                                      input_tokens=1, output_tokens=1, cost_usd=0.0)
+                return AgentRunResult(
+                    session_ref="s-c",
+                    error=None,
+                    session_lost=False,
+                    input_tokens=1,
+                    output_tokens=1,
+                    cost_usd=0.0,
+                )
             AGENT_RUNNERS[AGENT_CLAUDE_CODE] = checking_agent
-            report = run_card(connection=connection, project=project, card=card, member=member,
-                              folder=work, branch="card/1-x", base="main", max_checks=1)
+            report = run_card(
+                connection=connection,
+                project=project,
+                card=card,
+                member=member,
+                folder=work,
+                branch="card/1-x",
+                base="main",
+                max_checks=1,
+            )
             assert report.outcome is not None and seen["client"] is True
             assert "# Checks" in str(seen["prompt"]) and "`unit`: Unit tests" in str(seen["prompt"])
             assert isinstance(seen.get("result"), dict) and seen["result"]["tail"] == "3 passed"
@@ -709,20 +794,39 @@ def test_file() -> None:
             run_git("push", "-q", "origin", "HEAD:main", cwd=work)
             run_git("fetch", "-q", "origin", cwd=work)
             (work / ".cache" / "checks" / "check").unlink()
-            def plain_agent(folder: Path, prompt: str, session_requested: str | None,
-                            timeout: float, /, *,
-                            compact_at: float | None = None,
-                            model: str | None = None,
-                       account: object = None) -> AgentRunResult:
+            def plain_agent(
+                    folder: Path,
+                    prompt: str,
+                    session_requested: str | None,
+                    timeout: float,
+                    /,
+                    *,
+                    compact_at: float | None = None,
+                    model: str | None = None,
+                    account: object = None,
+                ) -> AgentRunResult:
                 seen["prompt"] = prompt
                 seen["client"] = (folder / ".cache" / "checks" / "check").exists()
                 outcome = folder / ".cache/agent/outcome.json"
                 outcome.write_text(json.dumps({"outcome": "progress", "summary": "x"}))
-                return AgentRunResult(session_ref="s-c", error=None, session_lost=False,
-                                      input_tokens=1, output_tokens=1, cost_usd=0.0)
+                return AgentRunResult(
+                    session_ref="s-c",
+                    error=None,
+                    session_lost=False,
+                    input_tokens=1,
+                    output_tokens=1,
+                    cost_usd=0.0,
+                )
             AGENT_RUNNERS[AGENT_CLAUDE_CODE] = plain_agent
-            run_card(connection=connection, project=project, card=card, member=member,
-                     folder=work, branch="card/1-x", base="main")
+            run_card(
+                connection=connection,
+                project=project,
+                card=card,
+                member=member,
+                folder=work,
+                branch="card/1-x",
+                base="main",
+            )
             assert seen["client"] is False and "# Checks" not in str(seen["prompt"])
             assert ran == ["unit:1"]
             connection.close()

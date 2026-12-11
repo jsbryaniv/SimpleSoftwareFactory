@@ -30,15 +30,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Dict, List
-    from simplesoftwarefactory.board.engines.github_projects.api import Board
+    from simplesoftwarefactory.datatypes.cards import Board
     from simplesoftwarefactory.state.runs import RunRecord
 
 # Regular imports
 import re
 
 # Local imports
-from simplesoftwarefactory.board.engines.github_projects.api import STATUS_BACKLOG, STATUS_BLOCKED, STATUS_IN_PROGRESS
-from simplesoftwarefactory.board.engines.github_projects.api import STATUS_REVIEW, STATUS_TODO
+from simplesoftwarefactory.datatypes.cards import Status
 
 
 # ------------------------------------
@@ -164,18 +163,14 @@ def route_post(project_name: str, kind: str, text: str) -> tuple[str, str]:
     """
     Return the channel name and message for one stored post.
 
-    Parameters
-    ----------
-    project_name : str
+    --- Arguments ---
+    project_name
         The project the post is about.
-    kind : str
+    kind
         Post kind, one of the KIND_* constants.
-    text : str
+    text
         The stored text.
-
-    Returns
-    -------
-    tuple[str, str]
+    --- Returns ---
         The channel name and the message to send there.
     """
 
@@ -201,29 +196,25 @@ def route_post(project_name: str, kind: str, text: str) -> tuple[str, str]:
 
 # Build one project's morning summary
 def build_morning_summary(
-    project_name: str,
-    board: Board,
-    runs_yesterday: List[RunRecord],
-    day_label: str,
-) -> str:
+        project_name: str,
+        board: Board,
+        runs_yesterday: List[RunRecord],
+        day_label: str,
+    ) -> str:
     """
     Build the 7 am summary from the board and yesterday's runs. Costs no tokens.
     "Done yesterday" lists cards the agent finished (sent for review or merged).
 
-    Parameters
-    ----------
-    project_name : str
+    --- Arguments ---
+    project_name
         The project.
-    board : Board
+    board
         The project's board now.
-    runs_yesterday : List[RunRecord]
+    runs_yesterday
         Runs started yesterday, oldest first.
-    day_label : str
+    day_label
         Today's date as shown in the heading, such as "Thursday, November 19".
-
-    Returns
-    -------
-    str
+    --- Returns ---
         The summary message.
     """
 
@@ -246,20 +237,20 @@ def build_morning_summary(
 
     # Next: the In Progress card, else the top To Do card
     next_line = "nothing in To Do"
-    for status in (STATUS_IN_PROGRESS, STATUS_TODO):
+    for status in (Status.IN_PROGRESS, Status.TODO):
         cards = [card for card in board.cards if card.status == status]
         if len(cards) > 0:
             next_line = f"{cards[0].title} ({status})"
             break
 
     # The owner's turn, and what can't move
-    review = [card.title for card in board.cards if card.status == STATUS_REVIEW]
+    review = [card.title for card in board.cards if card.status == Status.REVIEW]
     review_line = "; ".join(review) if len(review) > 0 else "nothing"
-    blocked = [card.title for card in board.cards if card.status == STATUS_BLOCKED]
+    blocked = [card.title for card in board.cards if card.status == Status.BLOCKED]
     blocked_line = "; ".join(blocked) if len(blocked) > 0 else "nothing"
 
     # Backlog size, so deferred work stays visible
-    backlog_count = len([card for card in board.cards if card.status == STATUS_BACKLOG])
+    backlog_count = len([card for card in board.cards if card.status == Status.BACKLOG])
 
     # Assemble
     summary = "\n".join([
@@ -286,7 +277,7 @@ def test_file() -> None:
 
     # Local imports used only by the test
     from simplesoftwarefactory.state.runs import RunRecord
-    from simplesoftwarefactory.board.engines.github_projects.api import Board, BoardSchema, Card, STATUS_DONE
+    from simplesoftwarefactory.datatypes.cards import Board, BoardSource, Card
 
     # Channel names are lowercase and dashed
     assert get_channel_name(project_name="Animal Facts") == "animal-facts"
@@ -311,15 +302,12 @@ def test_file() -> None:
     # a stalled or sync-failed card go to the project's channel (its manager handles them first);
     # the platform-wide "running again" notices go to the overseer's
     for quiet_kind in (KIND_FAILED, KIND_BLOCKED, KIND_CLOSED, KIND_STALLED, KIND_SYNC):
-        assert route_post(project_name="Color of Music", kind=quiet_kind,
-                          text="x")[0] == "color-of-music"
+        assert route_post(project_name="Color of Music", kind=quiet_kind, text="x")[0] == "color-of-music"
     for owner_kind in (KIND_NEEDS_OWNER, KIND_REVIEW, KIND_ACCESS, KIND_DUE, KIND_USAGE_LIMIT,
                        KIND_MODEL_DOWN):
-        assert route_post(project_name="Color of Music", kind=owner_kind,
-                          text="x")[0] == NEEDS_YOU_CHANNEL
+        assert route_post(project_name="Color of Music", kind=owner_kind, text="x")[0] == NEEDS_YOU_CHANNEL
     for platform_kind in (KIND_USAGE_BACK, KIND_MODEL_BACK):
-        assert route_post(project_name="Color of Music", kind=platform_kind,
-                          text="x")[0] == OVERSEER_CHANNEL
+        assert route_post(project_name="Color of Music", kind=platform_kind, text="x")[0] == OVERSEER_CHANNEL
 
     # Speakers follow the kind
     assert get_speaker(kind=KIND_MANAGER_REPLY) == SPEAKER_MANAGER
@@ -337,18 +325,28 @@ def test_file() -> None:
     assert channel == "animal-facts" and len(message) == MESSAGE_LIMIT
 
     # The morning summary lists done, next, stuck and the backlog size
-    schema = BoardSchema(project_id="P", title="T", status_field_id="F", status_option_ids={})
     cards = [
-        Card(item_id="I_0", title="Dec 4", body="", status=STATUS_DONE, done_when="x"),
-        Card(item_id="I_1", title="Dec 6", body="", status=STATUS_TODO, done_when="x"),
-        Card(item_id="I_2", title="Dec 7", body="", status=STATUS_TODO, done_when="x"),
-        Card(item_id="I_3", title="Idea", body="", status=STATUS_BACKLOG, done_when=None),
+        Card(card_id="I_0", title="Dec 4", body="", status=Status.DONE, done_when="x"),
+        Card(card_id="I_1", title="Dec 6", body="", status=Status.TODO, done_when="x"),
+        Card(card_id="I_2", title="Dec 7", body="", status=Status.TODO, done_when="x"),
+        Card(card_id="I_3", title="Idea", body="", status=Status.BACKLOG, done_when=None),
     ]
-    board = Board(schema=schema, cards=cards)
+    board = Board(source=BoardSource(engine="memory"), title="T", cards=cards)
     run = RunRecord(
-        run_id=1, project="Animal Facts", agent="claude_code", card_item_id="I_0",
-        card_title="Dec 4", session_ref=None, started_at="", finished_at=None, outcome="done",
-        summary=None, question=None, error=None, input_tokens=None, output_tokens=None,
+        run_id=1,
+        project="Animal Facts",
+        agent="claude_code",
+        card_item_id="I_0",
+        card_title="Dec 4",
+        session_ref=None,
+        started_at="",
+        finished_at=None,
+        outcome="done",
+        summary=None,
+        question=None,
+        error=None,
+        input_tokens=None,
+        output_tokens=None,
         cost_usd=None,
     )
     summary = build_morning_summary(
@@ -365,7 +363,9 @@ def test_file() -> None:
     # Runs are counted per worker when the run log knows who ran them
     from dataclasses import replace
     summary_team = build_morning_summary(
-        project_name="Animal Facts", board=board, day_label="Thursday, November 19",
+        project_name="Animal Facts",
+        board=board,
+        day_label="Thursday, November 19",
         runs_yesterday=[replace(run, worker="CodeMonkey"), replace(run, worker="CodeMonkey")],
     )
     assert "Done yesterday: Dec 4 (2 runs: CodeMonkey 2)" in summary_team
