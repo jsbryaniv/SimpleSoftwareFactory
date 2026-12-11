@@ -214,44 +214,11 @@ in `.github/`, which keeps the root clean.
 2. macOS (launchd) and Windows (Task Scheduler): **Decision.** Recommended to leave out of the
    first release and document `ssf serve` for both, then add them if people ask.
 
-## Phase 10: One repo on its own
+## Phase 10: Config for one repo and for many
 
-Deferred: not in the first release (see Decisions). Kept here as the design to start from.
-
-Today the platform is one install that oversees every project. The same tool is also useful
-inside a single repo: `cd` into it, set it up there, and have agents work that repo's cards,
-with nothing else to register. This is how git, ruff and pre-commit already behave (settings for
-the user, overridden by settings in the repo), so users will expect it, and it is the shortest
-path from install to a first result.
-
-It should not become a second mode with its own code paths. A repo on its own is the platform
-with one project; the only thing that differs is where the config is found.
-
-1. **Finding the config.** In order: `SSF_CONFIG` if set; a `.ssf/` folder in the current
-   directory or any folder above it, up to the top of the git repo; then the per-user config
-   folder. Every command prints which one it used when asked (`ssf doctor`).
-2. **What the repo's folder holds.** `.ssf/platform.toml` with the settings, and a project entry
-   whose folder is the repo itself, so `--project` is never needed there. It holds no secrets and
-   is meant to be committed, so a team shares one setup.
-3. **What comes from the user's folder.** The secrets file always, since tokens must never sit
-   in a repo. Settings are read from the user's `platform.toml` first, then the repo's, and a
-   table in the repo's file replaces the same table in the user's. So accounts, the working
-   hours and the engines can be set once per user and overridden by a repo that needs to.
-4. **State kept apart.** Boards, chats, logs and worker copies are stored per config, so two
-   repos, or a repo and the all-projects install, never share a board or a database. Locks on
-   accounts stay per user, so two installs cannot run the same login past its limit at once.
-5. **Two servers at once.** Each `ssf serve` needs its own port for the web pages; pick a free
-   one and print it when the configured one is taken.
-6. **Setup.** `ssf setup` run inside a git repo asks whether to set up this repo alone or all
-   projects, and writes to the matching place. One command, not two.
-7. **No overseer or secretary** in a repo on its own; they exist to span projects. This is
-   already how a config without them behaves.
-8. **What is left out for now:** a board made of the repo's plain issues and labels (the GitHub
-   board engine needs a Projects board today). The web board covers a single repo until someone
-   asks for it.
-
-The first two items change the same code as Phase 1 item 1, so they are designed together even
-if the rest lands later.
+The design is in [config.md](config.md): one user file, one file per project in its repo, and no
+separate modes. It replaces the earlier "one repo on its own" phase, which was deferred over a
+misunderstanding: both uses are wanted.
 
 ## Order and size
 
@@ -262,7 +229,7 @@ if the rest lands later.
 | C | 4 | 1 day, plus whatever Windows turns up | yes |
 | D | 6 items 1 to 3, 7, 8 | 1 to 2 days | yes |
 | E | 5, with a first release to TestPyPI | 1 day | yes |
-| F | 10 | 2 to 3 days | no: deferred |
+| F | 10 | about a week | yes |
 | G | 6 item 4, 9 | later | no |
 
 Steps A to C fit on the `refactor` branch before it merges. The trial of the refactor itself (a
@@ -275,8 +242,8 @@ Made on 2026-12-11:
 
 - `pyproject.toml` moves to the repo root. Done.
 - `ssf setup` offers a newcomer the web board, the web chat and `ssf serve` first.
-- One repo on its own (Phase 10) is not in the first release. The owner runs one install for
-  all projects and nothing done for newcomers may disturb it.
+- Config works for one repo and for every project on a machine (2026-12-11, see
+  [config.md](config.md)). An earlier "no" to this was a misunderstanding.
 
 Still open:
 
@@ -285,3 +252,10 @@ Still open:
 3. A docs website now or later. (Recommended: later.)
 4. Which setups are called supported and which best effort.
 5. launchd and Task Scheduler installers in the first release. (Recommended: no.)
+
+## Long-term scope
+
+After the config work, and not part of this plan: the platform as the maintainer of a live
+application, not only a builder of new ones. It reads issues as they are filed, triages them
+(duplicate, needs information, bug, request), turns the real ones into cards, and has agents
+reproduce and fix bugs, with the same review and merge rules as any other card.
