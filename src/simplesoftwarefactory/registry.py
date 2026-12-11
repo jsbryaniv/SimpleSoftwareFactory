@@ -8,7 +8,7 @@ exist, where their folders are, who is on each team, and whether it is active. A
 cards are the board's issues in its folder's GitHub repo.
 
 A project's own settings (its name, repo, team and daily cap) may be written in a file in its
-repo, `.ssf/project.toml`, so they travel with the repo and are the same wherever it is run. The
+repo, `.simplesf/project.toml`, so they travel with the repo and are the same wherever it is run. The
 config then only names the folder. A key written in the config's block for the project wins over
 the same key in the project's file, so one machine can run a project its own way.
 
@@ -94,7 +94,7 @@ every project's team (assign one a card in any project by name).
 Folders and file paths may start with ~ so the same files work on any machine with the same
 layout; relative paths are taken from the config folder.
 
-.ssf/project.toml, in a project's repo:
+.simplesf/project.toml, in a project's repo:
 
     version = 1
     name = "Shed Builder"
@@ -105,7 +105,7 @@ layout; relative paths are taken from the config folder.
 It may hold a project's `name`, `repo`, `branch`, `daily_cap`, `manager` and `workers`. It arrives
 with a clone, written by someone else, so it may not say which account pays for a member's runs
 (`account`, `billing`), and the files its members name must be inside the repo; relative paths
-are taken from the `.ssf` folder.
+are taken from the `.simplesf` folder.
 
 A process may be limited to one project by naming it in the SSF_PROJECT variable (`ssf serve`
 does this when run inside a project's repo): the registry then holds that project alone, and no
@@ -158,7 +158,7 @@ PROJECT_KEYS      = ("name", "folder", "repo", "branch", "active", "daily_cap", 
 PROJECT_FILE_KEYS = (VERSION_KEY, "name", "repo", "branch", "daily_cap", "manager", "workers")
 
 # A project's own file, from its folder
-PROJECT_FILE = Path(".ssf") / "project.toml"
+PROJECT_FILE = Path(".simplesf") / "project.toml"
 
 # What a member in a project's own file may not set: which account pays is the machine's owner's to say
 MEMBER_KEYS_OWNER = ("account", "billing")
@@ -1094,7 +1094,7 @@ def test_file() -> None:
         assert config_file.read_text() == text_before
 
         # The project a folder is in, and one project kept alone with nobody above it
-        assert find_entry_at(registry_own, shed / ".ssf") == entry_own and find_entry_at(registry_own, root) is None
+        assert find_entry_at(registry_own, shed / "beds") == entry_own and find_entry_at(registry_own, root) is None
         document_top = {**document_own, "overseer": {"name": "Overseer"}}
         registry_one = parse_registry(document=document_top, base=root, only="Shed Builder")
         assert [entry.project.name for entry in registry_one.entries] == ["Shed Builder"]

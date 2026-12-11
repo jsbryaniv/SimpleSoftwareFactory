@@ -31,7 +31,7 @@ folder = "~/Code/shed"
 ```
 
 ```toml
-# ~/Code/garden/.ssf/project.toml
+# ~/Code/garden/.simplesf/project.toml
 version = 1
 name = "Garden Planner"
 manager = { name = "Gardener", agent = "claude_code" }
@@ -119,7 +119,7 @@ project's state covers it, and is left for when someone needs it.
 - One `config.toml` in the per-user folder, `ssf --config` and `SSF_CONFIG`, `state_dir` for a
   config that is not the default one, secrets from the `.env` or the environment, and the message
   that says how to move a config of the older layout.
-- `.ssf/project.toml`, its limits, and the block that wins over it.
+- `.simplesf/project.toml`, its limits, and the block that wins over it.
 - `ssf init`, `ssf add`, `ssf config`, and `ssf new-project` writing the project's file into the
   new repo.
 - `ssf serve` for the project it is run in, `--all`, and `--project`; `ssf board`, `ssf dispatch`,
@@ -139,11 +139,15 @@ Left out, on purpose:
 
 ## Open choices
 
-1. The project file's name. Built as `.ssf/project.toml`; a single `ssf.toml` at the repo root
-   was the alternative.
-2. What a plain `ssf serve` inside a repo does. Built as that project only.
-3. `ssf setup` defaults, for a newcomer: no overseer, no git repo for the config's folder, and the
-   platform acting as the owner on GitHub. Each is one question with the other answer available.
+Settled on 2026-12-11:
+
+- The project's folder in its repo is `.simplesf/`, with `project.toml` in it and room for more.
+- `ssf setup` offers an overseer by default. Its other defaults stand: no git repo for the
+  config's folder, and the platform acting as the owner on GitHub.
+
+Still open:
+
+1. What a plain `ssf serve` inside a repo does. Built as that project only.
 
 ## Left for later
 

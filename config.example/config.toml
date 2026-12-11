@@ -87,12 +87,12 @@ max_concurrent_runs = 1              # Most workers running at once, across all 
 # The projects this machine runs. `ssf init` (in a repo), `ssf add` and `ssf new-project` add them.
 #
 # A project's own settings (name, repo, team, daily cap) live in a file in its repo,
-# .ssf/project.toml, so they travel with it: see project.toml beside this file. The block here then
+# .simplesf/project.toml, so they travel with it: see project.toml beside this file. The block here then
 # only names the folder. Anything written in the block wins over the repo's file, so this machine
 # can run a project its own way.
 
 [[projects]]
-folder = "~/Code/GardenPlanner"      # Your checkout of its repo, which has a .ssf/project.toml
+folder = "~/Code/GardenPlanner"      # Your checkout of its repo, which has a .simplesf/project.toml
 # active = false                     # Listed, but not worked by this machine
 # daily_cap = 4                      # This machine's own limit, over the repo's
 # account = "team-claude"            # Bill every member that can use it to this account. Which

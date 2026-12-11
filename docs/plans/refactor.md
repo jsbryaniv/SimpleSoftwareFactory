@@ -161,7 +161,7 @@ tried on Windows: everything was built and tested on macOS.
 - [x] `board` engine `web`: a board the platform hosts itself (in place of Vikunja, see the decisions).
 - [x] `chat` engine `web`: a chat page the platform hosts itself, on the same small server.
 - [x] `agents` engine `kiro`, written from Kiro's documentation and not yet run against a real install.
-- [ ] `board` engine `vikunja`.
+- [x] `board` engine `vikunja`: dropped (2026-12-11). The web board covers it.
 
 **Done when** a project runs with none of GitHub Projects, Discord or Claude Code.
 

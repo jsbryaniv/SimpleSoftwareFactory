@@ -2,9 +2,9 @@
 """
 Add Command
 
-Adds a repo to this machine's projects. The repo carries its own settings in `.ssf/project.toml` (written by `ssf init`
-or `ssf new-project`, perhaps on someone else's machine), so adding it is one line in the config: its folder. From
-then on the platform works its cards along with every other project's.
+Adds a repo to this machine's projects. The repo carries its own settings in `.simplesf/project.toml` (written by
+`ssf init` or `ssf new-project`, perhaps on someone else's machine), so adding it is one line in the config: its
+folder. From then on the platform works its cards along with every other project's.
 
 Usage:
     ssf add                  # the repo you are in

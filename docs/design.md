@@ -124,7 +124,7 @@ board stays accurate even if a run crashes.
 ## 4. The agents
 
 Each project has a team: one manager and one or more workers, each with its own name and
-persistent session, set in the project's file (`.ssf/project.toml` in its repo) or its block in `config.toml`. Each member has an agent tool, an optional scope
+persistent session, set in the project's file (`.simplesf/project.toml` in its repo) or its block in `config.toml`. Each member has an agent tool, an optional scope
 (what it is for) and an optional instructions file (its skills and rules); a worker can be defined
 once in a worker file and reused. The board's **Worker** field names who works each card; the
 first worker takes cards nobody is assigned to.
@@ -283,7 +283,7 @@ The rest of the package:
 
 | Part | What it does |
 |---|---|
-| `folders.py`, `settings.py`, `registry.py` | Where the config and state are, and reading them: `config.toml`, each project's `.ssf/project.toml`, and `.env`. |
+| `folders.py`, `settings.py`, `registry.py` | Where the config and state are, and reading them: `config.toml`, each project's `.simplesf/project.toml`, and `.env`. |
 | `datatypes/` | What every engine speaks: cards, pull requests, messages, runs. |
 | `dispatch/` | The cycle in section 2, in small steps: deciding, working a card, the review pass, notices, repeats. |
 | `roles/` | The worker, manager, overseer and secretary, all on one run path (`run.py`): session, run log, outcome, usage limits. |

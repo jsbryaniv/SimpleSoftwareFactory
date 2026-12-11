@@ -13,7 +13,7 @@ ssf serve      # works this project's cards until you stop it
 
 `ssf init` offers a board and a chat page the platform serves itself
 (`http://127.0.0.1:8765/board` and `http://127.0.0.1:8765/`), and acts on GitHub as you. It
-writes two things: your own config, once, and `.ssf/project.toml` in the repo, which you commit.
+writes two things: your own config, once, and `.simplesf/project.toml` in the repo, which you commit.
 Run it in another repo and that project joins the first; `ssf serve --all` then works them all.
 
 The rest of this page is the full setup, for a machine that works your projects around the clock.
@@ -92,7 +92,7 @@ It writes your config in the per-user config folder (`~/.config/simplesoftwarefa
 | `.env` | The tokens and any API keys: never committed. Environment variables of the same names work too |
 
 A project's own settings (its name, team and daily cap) are not here but in its repo, in
-`.ssf/project.toml`. `ssf config` shows every setting in effect and which file it came from, and
+`.simplesf/project.toml`. `ssf config` shows every setting in effect and which file it came from, and
 every setting is explained in [config.example/](../config.example/). If you say yes to git, the
 config's folder is a git repo of its own: push it to a private repo of yours to keep its history, and the
 platform pulls it each cycle and commits its own edits there (`.env` stays out).
@@ -131,7 +131,7 @@ ssf new-project --name "Garden Planner" --charter-file charter.md
 
 It creates a private repo on your account (or adopts one with `--repo you/name`), invites the bot
 with Write, adds the labels and the review workflow, writes the charter and a README, clones your
-checkout to `~/Code/GardenPlanner` with its `.ssf/project.toml`, and adds the folder to your
+checkout to `~/Code/GardenPlanner` with its `.simplesf/project.toml`, and adds the folder to your
 config's projects. For a repo that already exists, run `ssf init` inside your checkout instead. With an overseer, you
 can instead describe the project to her in `#overseer` and she runs it for you.
 
@@ -161,7 +161,7 @@ changes a repo's settings. GitHub won't let you approve your own pull request, s
 **GitHub Enterprise.** Set `host = "github.example.com"` under `[github]`.
 
 **A repo you can't create or administer.** Clone it yourself and run `ssf init` in it. Nothing is
-created or configured on the forge. Set `branch` in its `.ssf/project.toml` if cards should start
+created or configured on the forge. Set `branch` in its `.simplesf/project.toml` if cards should start
 from a branch other than the default. If you would rather not add a file to the repo, write the
 project out in your own `config.toml` instead, as [config.example/](../config.example/) shows.
 

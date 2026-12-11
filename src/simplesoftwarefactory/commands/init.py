@@ -5,7 +5,7 @@ Init Command
 Makes the repo you are in a project. Run it in any git repo:
 
 1. The first time on a machine, it makes the machine's config by asking the questions of `ssf setup`.
-2. It writes the project's own settings to `.ssf/project.toml` in the repo, to be committed with it. A repo that
+2. It writes the project's own settings to `.simplesf/project.toml` in the repo, to be committed with it. A repo that
    already has that file, from a teammate or another machine, keeps it.
 3. It adds the repo to this machine's projects.
 

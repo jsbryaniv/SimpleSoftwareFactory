@@ -10,8 +10,8 @@ talking the project through with the owner; the owner can run it too.
 2. **The owner's checkout** of it at --folder (default ~/Code/<RepoName>), with the project's charter (from
    --charter-file, or a skeleton to fill in), a README and a .gitignore, pushed to the repo.
 3. **What the platform relies on in the repo:** the forge adds its labels, settings and review automation.
-4. **The platform:** the project's own settings go into the repo (`.ssf/project.toml`) with its first files, and its
-   folder is added to config.toml, which is pushed if the config folder is in git. Its channel appears within a
+4. **The platform:** the project's own settings go into the repo (`.simplesf/project.toml`) with its first files,
+   and its folder is added to config.toml, which is pushed if the config folder is in git. Its channel appears within a
    minute, and its team on the board within a cycle.
 5. **Other repos** (--other-repo, repeatable), for a project known from the start to deliver elsewhere: the
    platform's account gets write access to each where the forge allows it, and the result is printed. Nothing is

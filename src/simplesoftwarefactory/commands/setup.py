@@ -271,7 +271,7 @@ def run_setup(config_path: Path = CONFIG_PATH, *, read: Callable[[str], str] = i
     answers["timezone"] = ask("\nYour time zone", detect_timezone(), read=read)
     answers["start_hour"] = ask("Work on cards from (hour, 0-23)", "7", read=read)
     answers["end_hour"] = ask("... until (hour, 1-24)", "21", read=read)
-    answers["overseer"] = ask("An overseer above the project managers? (y/n)", "n", read=read).lower()[:1]
+    answers["overseer"] = ask("An overseer above the project managers? (y/n)", "y", read=read).lower()[:1]
 
     # The secrets
     answers["github_token"] = ask(

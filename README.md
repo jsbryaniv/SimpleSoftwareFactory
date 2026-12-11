@@ -69,7 +69,7 @@ Settings belong either to you or to a project:
 - **Yours** are in one file, `config.toml`, in your per-user config folder (`ssf config path` says
   where): you, the board and chat tools, working hours, accounts, and the list of projects.
   Tokens sit beside it in `.env`, or in environment variables.
-- **A project's** are in its repo, in `.ssf/project.toml`, committed with it: its name, team and
+- **A project's** are in its repo, in `.simplesf/project.toml`, committed with it: its name, team and
   daily cap. It holds no secrets, so a teammate who clones the repo gets the team and supplies
   their own logins.
 

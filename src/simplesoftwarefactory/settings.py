@@ -62,7 +62,6 @@ ENV_PATH = CONFIG_DIR / ENV_FILE
 # Environment variable names
 ENV_GITHUB_TOKEN      = "GITHUB_TOKEN"
 ENV_DISCORD_BOT_TOKEN = "DISCORD_BOT_TOKEN"
-ENV_VIKUNJA_TOKEN     = "VIKUNJA_TOKEN"
 ENV_WEB_PASSWORD      = "WEB_PASSWORD"
 
 # The jobs an engine is chosen for, each with the tool used when the config names none
@@ -84,14 +83,13 @@ ENGINE_SECTIONS = {
 
 # The config.toml tables that belong to the engines: the one that chooses them, and the ones that configure them
 ENGINES_TABLE = "engines"
-ENGINE_TABLES = ("github", "discord", "vikunja", "web")
+ENGINE_TABLES = ("github", "discord", "web")
 
 # The secret each engine is handed as its `token` option, by the variable that holds it
 ENGINE_SECRETS = {
     "github"          : ENV_GITHUB_TOKEN,
     "github_projects" : ENV_GITHUB_TOKEN,
     "discord"         : ENV_DISCORD_BOT_TOKEN,
-    "vikunja"         : ENV_VIKUNJA_TOKEN,
     "web"             : ENV_WEB_PASSWORD,
 }
 
@@ -337,13 +335,13 @@ def test_file() -> None:
 
     # The config chooses other engines, each configured by its own table
     platform_other = {
-        "engines": {"board": "vikunja", "checks": "local"},
-        "vikunja": {"url": "http://localhost:3456"},
+        "engines": {"board": "web", "checks": "local"},
+        "web": {"port": 9000},
         "github": {"host": "git.example.test"},
     }
-    settings_other = parse_settings(environment={ENV_VIKUNJA_TOKEN: "tk"}, platform=platform_other)
-    assert settings_other.board.engine == "vikunja" and settings_other.checks == "local"
-    assert settings_other.board.options == {"url": "http://localhost:3456", "token": "tk"}
+    settings_other = parse_settings(environment={ENV_WEB_PASSWORD: "tk"}, platform=platform_other)
+    assert settings_other.board.engine == "web" and settings_other.checks == "local"
+    assert settings_other.board.options == {"port": 9000, "token": "tk"}
     assert get_forge_host(settings_other) == "git.example.test"
 
     # A job the platform does not have is refused
