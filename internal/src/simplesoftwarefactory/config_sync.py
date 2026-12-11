@@ -48,7 +48,7 @@ GIT_TIMEOUT_SECONDS = 120
 # ------------------------------------
 
 # Run git in a folder, with the token if given
-def _git(folder: Path, arguments: List[str], *, login: GitLogin | None = None
+def _git(folder: Path, arguments: List[str], *, login: GitLogin | None = None,
          ) -> subprocess.CompletedProcess[str]:
     """Run one git command in the folder and return the finished process."""
     environment = {**os.environ, TOKEN_VARIABLE: login.token} if login is not None else None

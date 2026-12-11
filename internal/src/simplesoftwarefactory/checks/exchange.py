@@ -136,7 +136,7 @@ class CheckWatcher:
         else:
             try:
                 result = self.runner(spec=spec, folder=self.folder, request_id=request_id)
-            except Exception as error:  # A platform fault must still answer the worker
+            except Exception as error:  # noqa: BLE001 (any platform fault must still answer the worker)
                 result = CheckResult(id=request_id, check=name, exit_code=None,
                                      timed_out=False, seconds=0.0, tail="", log=None,
                                      error=f"The platform could not run the check: {error}")

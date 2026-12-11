@@ -164,7 +164,7 @@ def headline_from_summary(summary: str) -> str:
 
 
 # Quote a value briefly in a warning
-def _quote(value: Any) -> str:
+def _quote(value: object) -> str:
     """Return the value's repr, cut to WARNING_QUOTE_CHARS."""
     text = repr(value)
     return text if len(text) <= WARNING_QUOTE_CHARS else text[:WARNING_QUOTE_CHARS - 1] + "…"
@@ -185,7 +185,7 @@ def _split_title(text: str) -> tuple[str, str]:
 
 
 # Turn whatever an agent wrote as follow-ups into FollowUps
-def coerce_follow_ups(raw: Any) -> tuple[List[FollowUp], List[str]]:
+def coerce_follow_ups(raw: object) -> tuple[List[FollowUp], List[str]]:
     """
     Return the follow-ups that can be salvaged, and a warning for each one fixed up or dropped.
 

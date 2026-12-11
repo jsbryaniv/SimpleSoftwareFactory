@@ -557,7 +557,7 @@ def parse_board_schema(project_node: Dict[str, Any]) -> BoardSchema:
     if len(statuses_missing) > 0:
         raise ValueError(
             f"Board's {FIELD_STATUS} field is missing options {statuses_missing}. "
-            f"It has {list(status_option_ids)}."
+            f"It has {list(status_option_ids)}.",
         )
 
     # The Worker field is optional until sync_worker_options creates it
@@ -609,7 +609,7 @@ def parse_card(item_node: Dict[str, Any]) -> Card:
     if content is None or "title" not in content:
         raise ValueError(
             f"Cannot read card {item_node['id']}: its content is hidden from this token "
-            "or is an unsupported type."
+            "or is an unsupported type.",
         )
     body = content["body"] if content["body"] is not None else ""
 
@@ -944,7 +944,7 @@ def fetch_board_pages(settings: Settings, board_number: int) -> List[Dict[str, A
         if project_node is None:
             raise ValueError(
                 f"No board number {board_number} owned by {settings.board_owner!r}, "
-                "or the token cannot see it."
+                "or the token cannot see it.",
             )
         project_pages.append(project_node)
 

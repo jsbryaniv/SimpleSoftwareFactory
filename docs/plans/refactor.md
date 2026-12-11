@@ -130,10 +130,10 @@ like `main` on a real trial project. The first half is true; the trial is milest
 - [x] Prompts that name no specific tool.
 - [x] Every script is a module in `commands/`, run as `python -m simplesoftwarefactory.commands.<name>`;
       `scripts/` holds one-line wrappers.
-- [ ] The older-style files restyled (accounts, registry, projects, health, self_update, config_sync,
-      local_model, usage_limits, schedule, outcome, the GitHub API files, the Claude Code and Qwen Code
-      engines, the Docker checks). They work and are typed; they are listed as exempt from the newer lint
-      rules in `internal/pyproject.toml`.
+- [x] Every file passes the guide's lint rules: the list of exempt files in `internal/pyproject.toml` is gone.
+- [ ] The older files' docstrings moved to the guide's `--- Arguments ---` form (accounts, registry, projects,
+      health, self_update, config_sync, local_model, usage_limits, schedule, outcome, the GitHub API files, the
+      Claude Code and Qwen Code engines, the Docker checks). They still use the numpy form; no lint rule covers it.
 - [ ] `Settings.github_token`, `board_owner` and `github_host` removed (the GitHub engines still read
       them).
 
@@ -211,8 +211,9 @@ Choices made along the way that are the owner's to overrule.
 1. **Board functions take no `engine` argument.** The motif's public function takes `engine=`; here the engine comes
    from the board's source, so it is chosen once in the config instead of at each of a hundred call sites.
 2. **One router per operation,** as the motif has it, rather than one router returning a whole engine object.
-3. **Line length is 120 and the lint rules are the guide's,** for new code. Files not yet rewritten are listed as
-   exempt in `internal/pyproject.toml` and leave the list as they are rewritten.
+3. **Line length is 120 and the lint rules are the guide's,** for every file. Two lines carry a `noqa` with its
+   reason: the GitHub REST helper returns `Any`, and the check watcher catches every exception so a worker is
+   always answered.
 4. **The type checker is still pyright.** The guide's template uses mypy; switching is a separate, small change.
 5. **A web board instead of Vikunja.** The board for machines without GitHub Projects is one the platform hosts
    itself: no install, no account, tested here. A Vikunja engine is still possible later and would be written

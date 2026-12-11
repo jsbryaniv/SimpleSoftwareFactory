@@ -444,7 +444,7 @@ def parse_registry(document: Dict[str, Any], base: Path = CONFIG_DIR) -> Registr
     if not 0 <= dispatcher.start_hour < dispatcher.end_hour <= 24:
         raise ValueError(
             f"Working hours must satisfy 0 <= start_hour < end_hour <= 24, "
-            f"got {dispatcher.start_hour} to {dispatcher.end_hour}"
+            f"got {dispatcher.start_hour} to {dispatcher.end_hour}",
         )
     if dispatcher.max_concurrent_runs < 1 or dispatcher.max_concurrent_checks < 1:
         raise ValueError("max_concurrent_runs and max_concurrent_checks must be at least 1")
@@ -715,7 +715,7 @@ def test_file() -> None:
         except ValueError as error:
             assert "unknown keys" in str(error)
     platform_only = {key: value for key, value in document.items() if key != "projects"}
-    assert merge_config(platform=platform_only, projects={"projects": document["projects"]}
+    assert merge_config(platform=platform_only, projects={"projects": document["projects"]},
                         ) == document
 
     # A named team, with a worker defined in a file whose instructions sit beside it

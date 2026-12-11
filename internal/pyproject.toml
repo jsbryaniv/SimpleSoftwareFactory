@@ -67,34 +67,6 @@ allowed-unused-imports = [
 [tool.ruff.lint.isort]
 required-imports = ["from __future__ import annotations"]
 
-# Code not yet rewritten to the guide keeps the checks it was written under. Remove a file from this list when it is
-# rewritten (docs/plans/refactor.md)
-[tool.ruff.lint.per-file-ignores]
-"internal/src/simplesoftwarefactory/__init__.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/accounts.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/agents/__init__.py"         = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/agents/base.py"             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/agents/engines/claude_code.py" = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/agents/engines/qwen_code/core.py" = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/agents/engines/qwen_code/qwen_code_search.py" = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/board/engines/github_projects/api.py"                  = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/config_sync.py"             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/utils/github_api.py"           = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/health.py"                  = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/checks/check_client.py" = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/checks/specs.py" = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/checks/exchange.py" = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/checks/engines/docker.py" = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/local_model.py"             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/outcome.py"                 = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/projects.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/pull_requests.py"           = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/registry.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/schedule.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/self_update.py"             = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/settings.py"                = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-"internal/src/simplesoftwarefactory/usage_limits.py"            = ["ANN", "COM812", "N806", "D", "BLE001", "S110", "PLW0603", "E251", "TC004"]
-
 
 # ------------------------------------
 # --- Pyright

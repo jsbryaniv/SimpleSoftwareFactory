@@ -176,7 +176,7 @@ def run_rest(
     *,
     body: Dict[str, Any] | None = None,
     host: str = HOST_GITHUB,
-) -> Any:
+) -> Any:  # noqa: ANN401 (GitHub's JSON, whose shape depends on the endpoint)
     """
     Send a REST request to GitHub and return its decoded JSON.
 
@@ -214,7 +214,7 @@ def run_rest(
     # Raise on HTTP failure
     if response.status_code >= 400:
         raise GitHubApiError(
-            f"GitHub returned HTTP {response.status_code} for {method} {path}: {response.text}"
+            f"GitHub returned HTTP {response.status_code} for {method} {path}: {response.text}",
         )
 
     # Return output

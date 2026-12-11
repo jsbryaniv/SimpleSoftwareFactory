@@ -148,7 +148,7 @@ class CheckResult:
 
 
 # Read one check's table
-def _parse_check(name: str, table: Any) -> CheckSpec:
+def _parse_check(name: str, table: object) -> CheckSpec:
     """Return the check, or raise ValueError saying what is wrong with it."""
 
     # Name and required fields
@@ -299,7 +299,7 @@ def build_result(
 
 
 # Write a file all at once, so a reader never sees half of it
-def write_json_atomic(path: Path, payload: Any) -> None:
+def write_json_atomic(path: Path, payload: object) -> None:
     """Write JSON to a temporary file beside the path, then rename it into place."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")

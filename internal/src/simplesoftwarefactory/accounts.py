@@ -488,7 +488,7 @@ def test_file() -> None:
     assert local.get_host_url() == server.get_host_url() and local.billing == BILLING_LOCAL
 
     # Left out, Claude Code is on the subscription and Qwen Code on the local server
-    def resolve(tool: str, **options: Any) -> str:
+    def resolve(tool: str, **options: str) -> str:
         return resolve_account(accounts, tool, member_name="M", **options).name
     assert resolve(AGENT_CLAUDE_CODE) == ACCOUNT_CLAUDE_SUBSCRIPTION
     assert resolve(AGENT_QWEN_CODE) == "gpu-box"

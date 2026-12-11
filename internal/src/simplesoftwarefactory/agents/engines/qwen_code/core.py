@@ -132,7 +132,7 @@ SESSION_MISSING_MARKER = "No saved session found"
 UNREACHABLE_PATTERN = re.compile(
     r"econnrefused|enotfound|eai_again|fetch failed|connection error|getaddrinfo"
     r"|socket hang up|status code 50[234]|\b50[234]\b.{0,40}(gateway|unavailable)"
-    r"|quota|rate limit|too many requests|\b429\b|usage limit"
+    r"|quota|rate limit|too many requests|\b429\b|usage limit",
 )
 
 # How a full context shows up: Qwen Code refusing to send a prompt over its hard limit even after
@@ -143,7 +143,7 @@ UNREACHABLE_PATTERN = re.compile(
 # changed by any setting. It compresses earlier, at contextWindowSize - 33,000.
 CONTEXT_FULL_PATTERN = re.compile(
     r"context is too large to send|maximum context length is"
-    r"|exceeds the available context size|exceed_context_size", re.IGNORECASE
+    r"|exceeds the available context size|exceed_context_size", re.IGNORECASE,
 )
 
 # Characters of stderr or output kept in error messages
