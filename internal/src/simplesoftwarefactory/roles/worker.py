@@ -50,7 +50,7 @@ from simplesoftwarefactory.roles.run import finish_member_run, get_identity_envi
 from simplesoftwarefactory.git_sync import ensure_local_exclude
 from simplesoftwarefactory.outcome import OutcomeError, read_outcome_file
 from simplesoftwarefactory.projects import SESSION_PER_CARD, get_outcome_path
-from simplesoftwarefactory.task_prompt import build_task_prompt
+from simplesoftwarefactory.roles.task_prompt import build_task_prompt
 
 
 # ------------------------------------
@@ -251,13 +251,13 @@ def run_card(
         message=message,
         branch=branch,
         base=base,
-        conflict=has_conflict,
-        auto_merge=is_auto_merge,
+        has_conflict=has_conflict,
+        is_auto_merge=is_auto_merge,
         checks=list(specs.values()),
         check_problems=problems,
         other_repos=other_repos,
         folder=folder,
-        context_full=is_context_full,
+        is_context_full=is_context_full,
     )
 
     # Run the agent, with a watcher running the checks it asks for meanwhile

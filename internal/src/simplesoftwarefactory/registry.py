@@ -784,12 +784,12 @@ def test_file() -> None:
     assert registry_secretary.secretary.name == "Secretary"
     assert registry_secretary.secretary.model == MODEL_HAIKU
     assert [agent.name for agent in registry_secretary.top_agents()] == ["Overseer", "Secretary"]
-    assert registry_secretary.daily_agent().name == "Secretary"
-    assert registry_secretary.top_agent_named("SECRETARY").name == "Secretary"
+    assert getattr(registry_secretary.daily_agent(), "name", None) == "Secretary"
+    assert getattr(registry_secretary.top_agent_named("SECRETARY"), "name", None) == "Secretary"
     assert registry_secretary.top_agent_named("Nobody") is None
     assert any(member.name == "Secretary" for member in registry_secretary.list_members())
     assert parse_registry(document=document_platform).secretary is None
-    assert parse_registry(document=document_platform).daily_agent().name == "Overseer"
+    assert getattr(parse_registry(document=document_platform).daily_agent(), "name", None) == "Overseer"
     for bad in ({**document, "secretary": {}},
                 {**document_platform, "secretary": {"name": "Overseer"}}):
         try:

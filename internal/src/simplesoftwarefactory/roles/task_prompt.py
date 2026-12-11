@@ -74,8 +74,9 @@ answer questions until the run ends.
 
 {branch_section}# Boundaries
 
-- Stay inside this project folder. Files such as `.bashrc`, `.gitconfig`, `.mcp.json`, `.claude/`,
-  `.idea` and `.vscode` that appear in it during a run belong to your sandbox: ignore them.
+- Stay inside this project folder. Settings files that appear in it during a run (such as
+  `.bashrc`, `.gitconfig`, `.mcp.json`, `.idea`, `.vscode` or your own tool's folder) belong to
+  your sandbox: ignore them.
 - Never spend money, publish or post anything, contact anyone, create accounts, accept terms,
   delete anything that cannot be recovered, or change the charter. If the card needs any of
   these, stop and report "needs_owner" with the question.
@@ -117,14 +118,14 @@ KNOWN_FOLLOW_UPS_TEMPLATE = """
      Already reported for this card, so do not report again:
 {titles}"""
 
-# Extra section carrying the owner's message from Discord
+# Extra section carrying the owner's message from the chat
 MESSAGE_TEMPLATE = """
 # Message from {owner}
 
 {text}
 
 Answer it or act on it in this run, within the boundaries below. Your outcome's "summary" (and
-"question", if you ask one) is posted back to {owner} on Discord as your reply, so write it to
+"question", if you ask one) is posted back to {owner} in the chat as your reply, so write it to
 {owner}.
 """
 
@@ -152,11 +153,11 @@ AUTO_MERGE_TEXT = (
     " first."
 )
 
-# Extra section for a project with checks: real builds and tests the platform runs (checks.py)
+# Extra section for a project with checks: real builds and tests the platform runs (the checks package)
 CHECKS_TEMPLATE = """# Checks
 
-This project's real builds and tests run in containers the platform starts for you (your
-sandbox can't run Docker). Run one from the repo root, and read its output:
+The platform runs this project's real builds and tests for you, outside your own sandbox. Run one
+from the repo root, and read its output:
 
 {lines}
 
@@ -219,13 +220,13 @@ def build_task_prompt(
         message: str | None = None,
         branch: str | None = None,
         base: str | None = None,
-        conflict: bool = False,
-        auto_merge: bool = False,
+        has_conflict: bool = False,
+        is_auto_merge: bool = False,
         checks: List[CheckSpec] | None = None,
         check_problems: List[str] | None = None,
         other_repos: List[OtherRepo] | None = None,
         folder: Path | None = None,
-        context_full: bool = False,
+        is_context_full: bool = False,
     ) -> str:
     """
     Build the message that starts an agent's run on a card.
@@ -243,24 +244,24 @@ def build_task_prompt(
         If the previous run on this card was stopped by the time limit, that limit in minutes,
         so the agent knows and looks for what hung.
     message
-        The owner's message from Discord, or the owner's feedback on the card's pull request.
+        The owner's message from the chat, or the owner's feedback on the card's pull request.
     branch
         The card's git branch, if the project is a repo.
     base
         The default branch the card's branch comes from.
-    conflict
+    has_conflict
         True if the default branch could not be merged in; the agent must merge it first.
-    auto_merge
+    is_auto_merge
         True if the card's pull request is merged without the owner's review.
     checks
-        The project's checks for this run (checks.py), or None.
+        The project's checks for this run (the checks package), or None.
     check_problems
         Problems with the project's checks.toml, told to the worker.
     other_repos
         The card's other repos, checked out in the folder (cross-repo work), or None.
     folder
         The worker's folder, so each other repo's checkout is named relative to it.
-    context_full
+    is_context_full
         True if the previous run's session outgrew the model's context, so the agent starts
         from the progress note and keeps what it reads small.
     --- Returns ---
@@ -280,14 +281,14 @@ def build_task_prompt(
     stopped = ""
     if stopped_after_minutes is not None:
         stopped = STOPPED_TEMPLATE.format(minutes=stopped_after_minutes)
-    if context_full:
+    if is_context_full:
         stopped += CONTEXT_FULL_TEMPLATE.format(progress=get_progress_relative(card=card))
     known_lines = "\n".join(f"       - {title}" for title in known_follow_ups)
     message_section = "" if message is None else MESSAGE_TEMPLATE.format(text=message.strip(), owner=project.owner)
     branch_section = ""
     if branch is not None:
-        conflict_text = CONFLICT_TEMPLATE.format(base=base) if conflict else ""
-        review_text = (AUTO_MERGE_TEXT if auto_merge else REVIEW_TEXT).format(owner=project.owner)
+        conflict_text = CONFLICT_TEMPLATE.format(base=base) if has_conflict else ""
+        review_text = (AUTO_MERGE_TEXT if is_auto_merge else REVIEW_TEXT).format(owner=project.owner)
         branch_section = BRANCH_TEMPLATE.format(
             branch=branch,
             base=base,
@@ -349,7 +350,7 @@ def test_file() -> None:
 
     # Local imports used only by the test
     from pathlib import Path
-    from simplesoftwarefactory.datatypes.cards import Card
+    from simplesoftwarefactory.datatypes.cards import Card, Status
     from simplesoftwarefactory.projects import AGENT_QWEN_CODE, Member, Project
     from simplesoftwarefactory.git_sync import OtherRepo
 
@@ -364,7 +365,7 @@ def test_file() -> None:
         card_id="I_1",
         title="December 1, 2026",
         body="Write the first entry.",
-        status="To Do",
+        status=Status.TODO,
         done_when="calendar/2026-12.md has a sourced December 1 entry.",
     )
 
@@ -383,7 +384,7 @@ def test_file() -> None:
     assert "# Message from Ada\n\nUse NOAA too." in prompt_message
 
     # A repo project's run is told its branch, and to merge first after a conflict
-    prompt_branch = build_task_prompt(project=project, card=card, branch="card/1-x", base="main", conflict=True)
+    prompt_branch = build_task_prompt(project=project, card=card, branch="card/1-x", base="main", has_conflict=True)
     assert "branch `card/1-x`, made for this card from `main`" in prompt_branch
     assert "git merge origin/main" in prompt_branch
     assert "Its manager merges it" in prompt_branch and "owner-review" in prompt_branch
@@ -434,7 +435,7 @@ def test_file() -> None:
     assert "# Other repos" not in prompt_branch
 
     # An automatically merged card is told how to ask for review anyway
-    prompt_auto = build_task_prompt(project=project, card=card, branch="card/1-x", base="main", auto_merge=True)
+    prompt_auto = build_task_prompt(project=project, card=card, branch="card/1-x", base="main", is_auto_merge=True)
     assert "merged automatically" in prompt_auto and '"review": true' in prompt_auto
 
     # Runs are never told to stop early
@@ -451,7 +452,7 @@ def test_file() -> None:
     assert "do not report again" in prompt_full and "- Add images" in prompt_full
 
     # A run after a full context is told to start from the note and read less
-    prompt_context = build_task_prompt(project=project, card=card, context_full=True)
+    prompt_context = build_task_prompt(project=project, card=card, is_context_full=True)
     assert "# Your previous run ran out of context" in prompt_context
     assert "project/progress/december-1-2026.md` rather than" in prompt_context
     assert "in parts" in prompt_context and "ran out of context" not in prompt
@@ -469,7 +470,7 @@ def test_file() -> None:
     assert "# Your role" not in prompt
 
     # A card without Done when fails loudly
-    card_bare = Card(card_id="I_2", title="Bare", body="", status="To Do", done_when=None)
+    card_bare = Card(card_id="I_2", title="Bare", body="", status=Status.TODO, done_when=None)
     try:
         build_task_prompt(project=project, card=card_bare)
         raise AssertionError("Expected a card without Done when to raise")

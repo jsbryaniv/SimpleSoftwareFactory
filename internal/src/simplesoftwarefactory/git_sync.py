@@ -673,12 +673,13 @@ def commit_and_push(
         folder: Path,
         message: str,
         author: Identity,
-        login: GitLogin,
+        login: GitLogin | None,
         branch: str,
     ) -> str | None:
     """
-    Commit every change in the folder as the author and push it to the branch on GitHub (an
-    empty repo's first commit makes the branch). Return error text, or None.
+    Commit every change in the folder as the author and push it to the branch on the forge (an
+    empty repo's first commit makes the branch). Without a login, git uses the machine's own. Return error text,
+    or None.
     """
     _git(folder=folder, arguments=["add", "-A"])
     if _git(folder=folder, arguments=["diff", "--cached", "--quiet"]).returncode != 0:
