@@ -87,9 +87,14 @@ The code must stop assuming it lives in a git clone.
    `pip install simplesoftwarefactory[discord]`, and have the Discord engine say so when it is
    missing. Lower bounds on dependencies only, no upper caps.
 4. **One source for the version**, shown by `ssf --version` and in `ssf doctor`.
-5. **Decision: the names.** Check that `simplesoftwarefactory` is free on PyPI, and whether the
-   short command `ssf` collides with another tool people commonly have installed. If it does,
-   the command could be `factory` or the full name. Names are hard to change after release.
+5. **The names** (checked 2026-12-11). `simplesoftwarefactory` is free on PyPI, with or without
+   hyphens. The command `ssf` is free where it matters: no Homebrew formula or cask installs a
+   command of that name. Two unrelated libraries are called `ssf` (a spreadsheet number
+   formatter on PyPI, last released in 2020, and its JavaScript original on npm); neither
+   installs a command, and our package would not use that name, so they do not collide. A
+   different project holds `software-factory` on PyPI, which is one more reason to keep the full
+   name. A name is only held once something is published under it, so the first TestPyPI and
+   PyPI upload should not wait long after the decision to release.
 6. **Supported Python versions.** State them (3.12 and newer today) and test each one.
 
 ## Phase 3: The command line
@@ -190,6 +195,43 @@ in `.github/`, which keeps the root clean.
 2. macOS (launchd) and Windows (Task Scheduler): **Decision.** Recommended to leave out of the
    first release and document `ssf serve` for both, then add them if people ask.
 
+## Phase 10: One repo on its own
+
+Today the platform is one install that oversees every project. The same tool is also useful
+inside a single repo: `cd` into it, set it up there, and have agents work that repo's cards,
+with nothing else to register. This is how git, ruff and pre-commit already behave (settings for
+the user, overridden by settings in the repo), so users will expect it, and it is the shortest
+path from install to a first result.
+
+It should not become a second mode with its own code paths. A repo on its own is the platform
+with one project; the only thing that differs is where the config is found.
+
+1. **Finding the config.** In order: `SSF_CONFIG` if set; a `.ssf/` folder in the current
+   directory or any folder above it, up to the top of the git repo; then the per-user config
+   folder. Every command prints which one it used when asked (`ssf doctor`).
+2. **What the repo's folder holds.** `.ssf/platform.toml` with the settings, and a project entry
+   whose folder is the repo itself, so `--project` is never needed there. It holds no secrets and
+   is meant to be committed, so a team shares one setup.
+3. **What comes from the user's folder.** The secrets file always, since tokens must never sit
+   in a repo. Settings are read from the user's `platform.toml` first, then the repo's, and a
+   table in the repo's file replaces the same table in the user's. So accounts, the working
+   hours and the engines can be set once per user and overridden by a repo that needs to.
+4. **State kept apart.** Boards, chats, logs and worker copies are stored per config, so two
+   repos, or a repo and the all-projects install, never share a board or a database. Locks on
+   accounts stay per user, so two installs cannot run the same login past its limit at once.
+5. **Two servers at once.** Each `ssf serve` needs its own port for the web pages; pick a free
+   one and print it when the configured one is taken.
+6. **Setup.** `ssf setup` run inside a git repo asks whether to set up this repo alone or all
+   projects, and writes to the matching place. One command, not two.
+7. **No overseer or secretary** in a repo on its own; they exist to span projects. This is
+   already how a config without them behaves.
+8. **What is left out for now:** a board made of the repo's plain issues and labels (the GitHub
+   board engine needs a Projects board today). The web board covers a single repo until someone
+   asks for it.
+
+The first two items change the same code as Phase 1 item 1, so they are designed together even
+if the rest lands later.
+
 ## Order and size
 
 | Step | Phases | Size | Blocks a first release |
@@ -199,7 +241,8 @@ in `.github/`, which keeps the root clean.
 | C | 4 | 1 day, plus whatever Windows turns up | yes |
 | D | 6 items 1 to 3, 7, 8 | 1 to 2 days | yes |
 | E | 5, with a first release to TestPyPI | 1 day | yes |
-| F | 6 item 4, 9 | later | no |
+| F | 10 | 2 to 3 days | **Decision** |
+| G | 6 item 4, 9 | later | no |
 
 Steps A to C fit on the `refactor` branch before it merges. The trial of the refactor itself (a
 second install beside the live one) is unaffected and should still happen first: publishing a
@@ -208,9 +251,12 @@ release of code that has not run for real would be the wrong order.
 ## Decisions to make
 
 1. Move `pyproject.toml` to the repo root? (Recommended: yes.)
-2. The PyPI name and the command name, after checking both are free.
+2. Keep the name `simplesoftwarefactory` and the command `ssf`. (Both are free; recommended.)
 3. The default setup `ssf setup` offers a newcomer. (Recommended: web board, web chat, `serve`.)
 4. Who creates the PyPI account and when. (Only the owner can.)
 5. A docs website now or later. (Recommended: later.)
 6. Which setups are called supported and which best effort.
 7. launchd and Task Scheduler installers in the first release. (Recommended: no.)
+8. One repo on its own (Phase 10): in the first release? (Recommended: yes, since it is the
+   easiest way for a newcomer to try the platform, and the config search has to be designed
+   either way.) And is a repo's `.ssf/` folder committed by default? (Recommended: yes.)
