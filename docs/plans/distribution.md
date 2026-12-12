@@ -267,3 +267,26 @@ After the config work, and not part of this plan: the platform as the maintainer
 application, not only a builder of new ones. It reads issues as they are filed, triages them
 (duplicate, needs information, bug, request), turns the real ones into cards, and has agents
 reproduce and fix bugs, with the same review and merge rules as any other card.
+
+## Next: one application of the platform's own
+
+The direction straight after an existing install has moved to this version. Not started.
+
+Today the owner works in three places: a hosted board, a hosted chat, and the platform's review
+pages. The aim is one application the platform serves itself, where the owner sees each
+project's board, chat, charter and reviews, and approves work, in one interface. The web board,
+the web chat and the review pages already run on one server; what is missing is listed below.
+
+1. **One interface.** A home page per project that joins its board, chat, charter and reviews,
+   and a front page of everything that waits for the owner.
+2. **Notifications.** The hosted chat pings the owner's phone today. The platform's own pages
+   need a replacement (web push, or email) before the hosted chat can be dropped.
+3. **Moving off the hosted board and chat.** A one-time import of an existing board's cards into
+   the web board, and a decision on how cards relate to the forge's issues and pull requests
+   once they are no longer issues themselves.
+4. **A small always-on server.** The application, the dispatcher and the state on a cheap
+   machine. Agents that need more than that machine has, such as a local model on a GPU, keep
+   running elsewhere, so the dispatcher must be able to start a run on another machine. That
+   split does not exist yet: everything runs on one machine today.
+5. **Sign-in.** A server on the public internet needs real sign-in; one on a private network
+   (the setup guide's phone instructions) does not.
