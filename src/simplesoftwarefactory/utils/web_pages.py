@@ -15,7 +15,7 @@ sends it with every request (HTTP Basic), unencrypted unless something in front 
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from typing import Callable, Dict, Sequence
+    from typing import Any, Callable, Dict, Mapping, Sequence
 
     # A page: takes a request, returns its reply or None when the request is not for it
     Route = Callable[["PageRequest"], "PageReply | None"]
@@ -49,6 +49,15 @@ BODY_LIMIT = 200_000
 
 # The name the browser shows when it asks for the password
 REALM = "SimpleSoftwareFactory"
+
+# The options that say where the pages are: config.toml's [web] table
+OPTION_URL  = "url"    # The address the pages are reached at, for links
+OPTION_HOST = "host"   # The address the pages listen on, used for links when no url is set
+OPTION_PORT = "port"   # The port the pages listen on
+
+# Where the pages listen unless told otherwise: this machine only
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8765
 
 
 # ------------------------------------
@@ -129,6 +138,15 @@ def reply_error(text: str, *, status: int = 400) -> PageReply:
     """Return a JSON reply with an `error` line, for a request that could not be done."""
     reply = reply_json({"error": text}, status=status)
     return reply
+
+
+# Find the address the pages are reached at
+def get_pages_url(options: Mapping[str, Any]) -> str:
+    """Return the address links to the pages start with: the `url` option, or the host and port the pages listen on."""
+    host = options.get(OPTION_HOST, DEFAULT_HOST)
+    port = options.get(OPTION_PORT, DEFAULT_PORT)
+    url = str(options.get(OPTION_URL, f"http://{host}:{port}")).rstrip("/")
+    return url
 
 
 # Check a request's password
@@ -288,6 +306,10 @@ def test_file() -> None:
     # Routes are tried in order, and a request nobody takes is a 404
     assert answer(PageRequest(method=METHOD_GET, path="/", query={}), routes).body == b"Hello, you."
     assert answer(PageRequest(method=METHOD_GET, path="/nothing", query={}), routes).status == 404
+
+    # Links start with the address the owner reaches the pages at, or else with where they listen
+    assert get_pages_url({}) == "http://127.0.0.1:8765" and get_pages_url({OPTION_PORT: 9000}) == "http://127.0.0.1:9000"
+    assert get_pages_url({OPTION_URL: "https://pages.example/"}) == "https://pages.example"
 
     # A password is matched under any user name; none lets everything through
     def make_header(password: str) -> str:

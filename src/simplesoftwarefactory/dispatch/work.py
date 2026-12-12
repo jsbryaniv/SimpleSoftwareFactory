@@ -60,12 +60,16 @@ from simplesoftwarefactory.dispatch.pulls import prepare_other_repos, push_run_w
 from simplesoftwarefactory.dispatch.slots import LOCK_DIR, ROUTINE_MAX_WAIT, WAITING_STALE, WORKERS_DIR
 from simplesoftwarefactory.dispatch.slots import count_free_run_slots, get_worker_folder, try_lock_worker
 from simplesoftwarefactory.dispatch.slots import try_take_run_slot
-from simplesoftwarefactory.git_sync import ensure_clone, has_diff, prepare_branch
+from simplesoftwarefactory.git_sync import ensure_clone, has_diff, list_changed_files, prepare_branch
 from simplesoftwarefactory.outcome import OUTCOME_BLOCKED, OUTCOME_DONE, OUTCOME_NEEDS_OWNER, OUTCOME_PROGRESS
 from simplesoftwarefactory.projects import get_project_repo
 from simplesoftwarefactory.posts import KIND_BLOCKED, KIND_QUESTION, KIND_REPLY, KIND_STOPPED, KIND_SYNC
 from simplesoftwarefactory.registry import load_registry
+from simplesoftwarefactory.review_decks import DECK_DIR_RELATIVE, REVIEWS_DIR, Review
+from simplesoftwarefactory.review_decks import clear_deck, read_deck, save_review
+from simplesoftwarefactory.review_pages import REVIEW_PATH
 from simplesoftwarefactory.settings import get_board_source, get_git_login
+from simplesoftwarefactory.utils.web_pages import get_pages_url
 from simplesoftwarefactory.usage_limits import check_limit, clear_limit, format_reset, record_limit
 
 
@@ -129,6 +133,8 @@ class WorkPass:
         The folder the workers' copies of the repos are in.
     clone_url
         Gives the address to clone another repo from; None clones from the forge. Replaced in tests.
+    reviews_dir
+        The folder the owner's reviews are kept in.
     """
 
     settings       : Settings
@@ -144,6 +150,7 @@ class WorkPass:
     lock_dir       : Path = LOCK_DIR
     workers_dir    : Path = WORKERS_DIR
     clone_url      : Callable[[str], str] | None = None
+    reviews_dir    : Path = REVIEWS_DIR
 
     @property
     def project_name(self) -> str:
@@ -1010,6 +1017,83 @@ def open_other_pulls(work: WorkPass, job: CardJob, report: RunReport) -> Tuple[L
 
 
 # ------------------------------------
+# --- The owner's review page
+# ------------------------------------
+
+# Keep the review of finished work that waits for the owner
+def keep_review(
+        work: WorkPass,
+        job: CardJob,
+        report: RunReport,
+        pull: PullRef | None,
+        pulls_other: List[PullRef],
+    ) -> Tuple[str | None, str | None]:
+    """
+    Keep a review of a finished card for the owner to decide on its page: the slides the worker left, if any, with
+    the card, the run's summary, its pull requests and what the platform counted itself. Writes to the reviews
+    folder, and removes the worker's deck from its folder.
+
+    --- Arguments ---
+    work
+        The pass.
+    job
+        The card that was run.
+    report
+        The run, which reported an outcome.
+    pull
+        The card's own pull request, or None.
+    pulls_other
+        The card's pull requests in other repos.
+    --- Returns ---
+        The address of the review's page and a note for the logs. The address is None, and the note says why, when
+        the review could not be kept.
+    """
+
+    # Gather what the worker left and what the platform knows itself
+    card, outcome = job.card, report.outcome
+    slides, warnings = read_deck(folder=job.folder)
+    links = [(f"Pull request #{pull.number}", pull.url)] if pull is not None else []
+    links += [(f"Pull request {other.repo}#{other.number}", other.url) for other in pulls_other]
+    links += [("The card", card.url)] if card.url is not None else []
+    facts = []
+    if job.base is not None:
+        n_files = len(list_changed_files(folder=job.folder, base=job.base))
+        facts.append(f"{n_files} file{'' if n_files == 1 else 's'} changed on the branch `{job.branch}`.")
+    facts.append(f"Run #{report.run_id} by {work.member.name}, the same agent that wrote these slides.")
+
+    # Keep it, then clear the deck so a later run cannot show this one's slides again
+    url, note = None, None
+    try:
+        review = save_review(
+            Review(
+                key="",
+                token="",
+                project=work.project_name,
+                card_id=card.card_id,
+                card_title=card.title,
+                worker=work.member.name,
+                headline=outcome.headline if outcome is not None else "",
+                summary=outcome.summary if outcome is not None else "",
+                done_when=(card.done_when or "").strip(),
+                links=links,
+                facts=facts,
+                warnings=warnings,
+                slides=slides,
+            ),
+            images_dir=job.folder / DECK_DIR_RELATIVE,
+            reviews_dir=work.reviews_dir,
+        )
+        url = f"{get_pages_url(work.settings.web)}{REVIEW_PATH}{review.key}"
+        note = f"kept a review with {len(review.slides)} slide(s)"
+    except OSError as error:
+        note = f"could not keep a review: {error}"
+    clear_deck(folder=job.folder)
+
+    # Return output
+    return url, note
+
+
+# ------------------------------------
 # --- Recording a run's outcome
 # ------------------------------------
 
@@ -1208,6 +1292,12 @@ def finish_job(work: WorkPass, job: CardJob, report: RunReport) -> str:
         )
     status = status_finished
 
+    # Finished work that waits for the owner gets a page to decide it on
+    review_url = None
+    if is_done and status == Status.REVIEW:
+        review_url, review_note = keep_review(work, job, report, pull, pulls_other)
+        notes += [review_note] if review_note is not None else []
+
     # Reply where the owner wrote, or leave the summary on the pull request
     post_run_reply(work, job, report, pull, is_pull_opened=is_pull_opened)
 
@@ -1230,6 +1320,7 @@ def finish_job(work: WorkPass, job: CardJob, report: RunReport) -> str:
         merge_error=merge_error,
         cross_pulls=pulls_other,
         is_for_review=status == Status.REVIEW,
+        review_url=review_url,
     )
     if ping is not None:
         add_alert(connection=connection, project=project_name, kind=ping[0], text=ping[1], card_item_id=card.card_id)
@@ -1401,6 +1492,7 @@ def test_file() -> None:
     from simplesoftwarefactory.outcome import FollowUp, Outcome
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, Member, Project
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry
+    from simplesoftwarefactory.review_decks import list_reviews
     from simplesoftwarefactory.settings import Settings
     from simplesoftwarefactory.git_sync import IDENTITY_VARIABLES, _git
     from simplesoftwarefactory.state.store import open_state
@@ -1428,6 +1520,7 @@ def test_file() -> None:
         is_changed    : bool = True
         is_push_fails : bool = False
         merge_error   : str | None = None
+        has_deck      : bool = False
         has_pull      : bool = False
         message       : str | None = None
         n_runs_before : int = 0
@@ -1447,6 +1540,9 @@ def test_file() -> None:
         is_pushed     : bool = False
         is_card_open  : bool = True
         pull_body     : str = ""
+        reviews       : List[Review] = field(default_factory=list)
+        ping          : str = ""
+        has_deck_left : bool = False
 
     # A team and its limits
     repo = "grace/chess"
@@ -1559,6 +1655,11 @@ def test_file() -> None:
                 assert message == scenario.message
                 if scenario.is_changed:
                     (folder / "castling.py").write_text("def castle(): ...\n")
+                if scenario.has_deck:
+                    deck_dir = folder / DECK_DIR_RELATIVE
+                    deck_dir.mkdir(parents=True)
+                    (deck_dir / "board.png").write_bytes(b"png-bytes")
+                    (deck_dir / "deck.json").write_text('{"slides": [{"title": "Castling", "image": "board.png"}]}')
                 run_id = log_run()
                 if scenario.outcome is not None:
                     add_follow_ups(connection, run_id, "Chess", scenario.outcome.follow_ups)
@@ -1586,8 +1687,14 @@ def test_file() -> None:
                 start_overseer=starts.append,
                 lock_dir=root / "locks",
                 workers_dir=root / "workers",
+                reviews_dir=root / "reviews",
             )
             record.line = work_project(work)
+            record.reviews = list_reviews(reviews_dir=root / "reviews")
+            pings = [row["text"] for row in list_unsent_alerts(connection=connection) if row["kind"] == "review"]
+            record.ping = pings[-1] if len(pings) > 0 else ""
+            folder_worker = get_worker_folder("Chess", entry.workers[0].name, workers_dir=root / "workers")
+            record.has_deck_left = (folder_worker / DECK_DIR_RELATIVE).exists()
 
             # Record what it left
             record.status = board_store.cards[0].status
@@ -1658,6 +1765,23 @@ def test_file() -> None:
         ]:
             record = check(scenario, Status.REVIEW, [moved, moved, "review"], "-> done, card Review")
             assert (record.n_pulls, record.n_merged, record.n_manager) == (1, 0, 0)
+            assert len(record.reviews) == 1 and record.reviews[0].slides == [] and "kept a review" in record.line
+            assert record.reviews[0].summary == "What the run did."
+            assert record.reviews[0].links[0][0] == "Pull request #1"
+            assert f"{REVIEW_PATH}{record.reviews[0].key}" in record.ping
+
+        # A worker's deck becomes the review's slides, its image kept with it, and is gone from the folder
+        record = check(
+            Scenario(outcome=done, labels=(Label.OWNER_REVIEW,), has_deck=True),
+            Status.REVIEW,
+            [moved, moved, "review"],
+            "kept a review with 1 slide(s)",
+        )
+        assert [(slide.title, slide.image) for slide in record.reviews[0].slides] == [("Castling", "image-1.png")]
+        assert record.reviews[0].card_title == "Castling" and not record.has_deck_left
+
+        # Work that waits for the manager, not the owner, has no review
+        assert check(Scenario(outcome=done, has_deck=True), Status.MERGE, [moved, moved], "card Merge").reviews == []
 
         # Finished with nothing to review goes straight to Done, with no pull request
         record = check(Scenario(outcome=done, is_changed=False), Status.DONE, [moved, moved], "-> done, card Done")

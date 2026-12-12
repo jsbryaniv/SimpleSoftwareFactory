@@ -49,6 +49,7 @@ from simplesoftwarefactory.state.sessions import get_live_session, retire_sessio
 from simplesoftwarefactory.roles.run import finish_member_run, get_identity_environment, run_member
 from simplesoftwarefactory.git_sync import ensure_local_exclude
 from simplesoftwarefactory.outcome import OutcomeError, read_outcome_file
+from simplesoftwarefactory.review_decks import clear_deck
 from simplesoftwarefactory.projects import SESSION_PER_CARD, get_outcome_path
 from simplesoftwarefactory.roles.task_prompt import build_task_prompt
 
@@ -231,9 +232,10 @@ def run_card(
     # Choose the session
     session = choose_session(connection, project.name, member, card, is_fresh=is_fresh or is_context_full)
 
-    # Get the folder ready: no old outcome, and the project's checks if it declares any
+    # Get the folder ready: no old outcome or review deck, and the project's checks if it declares any
     outcome_path = get_outcome_path(folder=folder)
     outcome_path.unlink(missing_ok=True)
+    clear_deck(folder=folder)
     specs, problems = {}, []
     if base is not None:
         ensure_local_exclude(folder=folder, path="/.cache/")

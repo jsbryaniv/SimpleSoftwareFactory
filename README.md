@@ -29,6 +29,10 @@ Windows or macOS. See [Other setups](docs/setup.md#other-setups-choosing-the-too
   tested. You review only major changes: a card labeled `owner-review` waits for you to merge it.
   Comment on a pull request and the worker revises it; label a card `auto-merge` to have the
   platform merge it at once.
+- **You review from a slide deck, not from the code.** Work that waits for you comes with a
+  review page the platform hosts: a few slides with screenshots of what changed, the decisions
+  made and what was not tested, and an Approve and a Revise button. It is made for a phone. The
+  pull request is one link away when you want the code.
 - **Each project's manager** is who you talk to, in the project's Discord channel, at any hour.
   It plans with you, keeps the board right, assigns cards, and answers the workers' questions so
   you don't have to.
@@ -94,7 +98,7 @@ ssf run-check --check tests                       # one of a project's checks
 ssf usage-report                                  # what each project costs
 ```
 
-Mostly, though, you talk to the managers in the chat and review pull requests.
+Mostly, though, you talk to the managers in the chat and decide the reviews that reach you.
 
 ## Layout
 

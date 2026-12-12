@@ -148,8 +148,8 @@ def list_jobs(settings: Settings) -> List[Job]:
     settings
         The platform's settings.
     --- Returns ---
-        The board sync, the cycle, the chat bridge when the chat has one to keep running, and the web board's
-        page when nothing else serves it.
+        The board sync, the cycle, the chat bridge when the chat has one to keep running, and the platform's own
+        pages when the web chat is not there to serve them.
     """
 
     # The dispatcher's two timers
@@ -162,8 +162,8 @@ def list_jobs(settings: Settings) -> List[Job]:
     if settings.chat.engine != CHAT_ENGINE_MEMORY:
         jobs.append(Job(name="chat", arguments=("-m", CHAT_MODULE), interval_seconds=CHAT_SECONDS))
 
-    # The web board's page, when the web chat is not there to serve it
-    if settings.board.engine == ENGINE_WEB and settings.chat.engine != ENGINE_WEB:
+    # The platform's own pages (the reviews, and the web board), when the web chat is not there to serve them
+    if settings.chat.engine != ENGINE_WEB:
         jobs.append(Job(name="pages", arguments=("-m", PAGES_MODULE), interval_seconds=CHAT_SECONDS))
 
     # Return output
@@ -385,9 +385,9 @@ def test_file() -> None:
             checks="local",
         )
         return settings
-    assert [job.name for job in list_jobs(make_settings("memory"))] == ["sync", "cycle"]
+    assert [job.name for job in list_jobs(make_settings("memory"))] == ["sync", "cycle", "pages"]
     jobs = list_jobs(make_settings("discord"))
-    assert [job.name for job in jobs] == ["sync", "cycle", "chat"]
+    assert [job.name for job in jobs] == ["sync", "cycle", "chat", "pages"]
     assert jobs[0].arguments == ("-m", "simplesoftwarefactory.commands.dispatch", "sync")
     assert [job.name for job in list_jobs(make_settings("web", "web"))] == ["sync", "cycle", "chat"]
     assert [job.name for job in list_jobs(make_settings("discord", "web"))] == ["sync", "cycle", "chat", "pages"]
@@ -399,11 +399,11 @@ def test_file() -> None:
         return processes[job.name]
     running: Dict[str, Process] = {}
     next_start: Dict[str, float] = {}
-    assert run_tick(jobs, running, next_start, now=0.0, start=start) == ["sync", "cycle", "chat"]
+    assert run_tick(jobs, running, next_start, now=0.0, start=start) == ["sync", "cycle", "chat", "pages"]
     for process in processes.values():
         process.is_ended = True
     assert run_tick(jobs, running, next_start, now=29.0, start=start) == []
-    assert run_tick(jobs, running, next_start, now=30.0, start=start) == ["chat"]
+    assert run_tick(jobs, running, next_start, now=30.0, start=start) == ["chat", "pages"]
     assert run_tick(jobs, running, next_start, now=120.0, start=start) == ["sync"]
     assert run_tick(jobs, running, next_start, now=900.0, start=start) == ["cycle"]
     processes["sync"].is_ended = True

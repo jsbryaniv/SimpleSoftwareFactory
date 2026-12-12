@@ -114,8 +114,9 @@ sudo loginctl enable-linger $USER     # keep them running when you are logged ou
 
 This installs systemd user services: the dispatcher's timer (a cycle every 15 minutes), the board
 sync timer (`ssf-sync`, every 2 minutes, which keeps pull request approvals and merges on the
-board quickly), the Discord bridge, a SearXNG search server for local workers, the checks proxy,
-and the local model server if `config.toml` has one. Their names start with `ssf-`. Check them with
+board quickly), the Discord bridge, the platform's own pages (`ssf-pages`, the review pages), a
+SearXNG search server for local workers, the checks proxy, and the local model server if
+`config.toml` has one. Their names start with `ssf-`. Check them with
 `systemctl --user list-timers`, `journalctl --user -u ssf-discord` and
 `ssf dispatch status`. The bot makes its Discord channels on its first
 connection.
@@ -186,8 +187,8 @@ machine, with nothing confining them.
 ssf serve --all
 ```
 
-It runs the board sync every 2 minutes, a cycle every 15, and the chat bridge, and writes their
-output to the logs folder it names. Run it or the services, not both.
+It runs the board sync every 2 minutes, a cycle every 15, the chat bridge and the platform's own
+pages, and writes their output to the logs folder it names. Run it or the services, not both.
 
 **Kiro in place of Claude Code.** Install the [Kiro CLI](https://kiro.dev/docs/cli/), run
 `kiro-cli login`, and set `agent = "kiro"` on the members that should use it: workers through
@@ -198,6 +199,42 @@ install yet: expect to adjust it.
 
 After changing any of these, run `ssf doctor`: it checks the tools your choices need, and
 nothing else.
+
+## Reviewing from your phone
+
+Finished work that waits for you has a review page: slides with screenshots, and an Approve and a
+Revise button. The ping in `#needs-you` links to it, and `/reviews` lists every review. The pages
+are served on the machine the platform runs on, at `http://127.0.0.1:8765` unless `[web]` says
+otherwise, so out of the box the links open on that machine only.
+
+Whoever can open a review page can approve the work, so do not put the pages on the public
+internet. The simplest private way to reach them from a phone is [Tailscale](https://tailscale.com),
+a private network between your own devices:
+
+1. Install Tailscale on the platform's machine and on your phone, and sign both in to the same
+   account. This is the only sign-in; pages then open without one.
+2. On the platform's machine, publish the pages to your own devices over HTTPS:
+
+   ```bash
+   sudo tailscale serve --bg 8765
+   tailscale serve status              # shows the address, such as https://my-machine.my-tailnet.ts.net
+   ```
+
+3. Tell the platform that address, so the links in your pings use it. In `config.toml`:
+
+   ```toml
+   [web]
+   url = "https://my-machine.my-tailnet.ts.net"
+   ```
+
+Leave `host` at `127.0.0.1`: Tailscale reaches the pages on the machine itself, and nothing else
+on the network can. Use `tailscale serve`, not `tailscale funnel`, which would publish the pages
+to everyone.
+
+Approve moves the card to Merge for its manager, the same as moving it yourself. Revise hands
+your note to the card's worker and moves the card back to In Progress. A card you already
+decided another way (on the board, or on its pull request) is refused with a line saying where it
+is.
 
 ## Optional: a local model
 

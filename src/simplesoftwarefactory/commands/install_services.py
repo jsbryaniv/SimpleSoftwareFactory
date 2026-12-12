@@ -8,6 +8,8 @@ Installs the platform on a Linux machine as systemd user units:
 - a sync timer (`ssf-sync`) that runs `commands.dispatch sync` every 2 minutes: the review pass
   only, no worker and no self-update, so the board follows pull request changes quickly.
 - the chat bridge (`commands.chat`), always running and restarted if it exits.
+- the platform's own pages (`commands.pages`): the pages the owner reviews finished work on, always
+  running, unless the chat is the web one, whose bridge serves them itself.
 - the local model server, if config.toml has a [model_server] (local_model.py): its image in
   Docker serving the model on the GPU, around the clock. It listens on localhost, and on the
   ssf-local Docker network for local workers' containers (agents/qwen_code.py). It is
@@ -53,6 +55,7 @@ from pathlib import Path
 # Local imports
 from simplesoftwarefactory.folders import CLONE_ROOT, CONFIG_PATH, STATE_DIR
 from simplesoftwarefactory.registry import load_registry
+from simplesoftwarefactory.settings import load_settings
 from simplesoftwarefactory.self_update import SELF_UPDATE_VARIABLE
 from simplesoftwarefactory.agents.engines.qwen_code.core import NETWORK, SEARCH_CONTAINER
 from simplesoftwarefactory.local_model import MODEL_CONTAINER, ModelServer
@@ -69,6 +72,7 @@ from simplesoftwarefactory.checks.engines.docker import PROXY_IMAGE, write_proxy
 UNIT_NAME = "ssf-dispatch"
 SYNC_UNIT_NAME = "ssf-sync"
 BRIDGE_UNIT_NAME = "ssf-discord"
+PAGES_UNIT_NAME = "ssf-pages"
 LLM_UNIT_NAME = "ssf-local-model"
 SEARCH_UNIT_NAME = "ssf-search"
 PROXY_UNIT_NAME  = "ssf-checks-proxy"
@@ -165,6 +169,29 @@ KillMode=process
 [Install]
 WantedBy=default.target
 """
+
+# Pages service unit: always running. It starts no agents, so it needs no KillMode of its own.
+PAGES_TEMPLATE = """\
+[Unit]
+Description=SimpleSoftwareFactory pages
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory={repo_root}
+Environment=PATH={path}
+Environment=SSF_CONFIG={config_dir}
+Environment=PYTHONUNBUFFERED=1
+ExecStart={python} -m simplesoftwarefactory.commands.pages
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+"""
+
+# The chat engine whose bridge serves the platform's pages itself
+CHAT_ENGINE_WEB = "web"
 
 # Local model service: the container runs in the foreground so systemd restarts it if it dies.
 # The model is downloaded once beforehand, so the server runs offline.
@@ -319,6 +346,14 @@ def install(*, print_only: bool) -> None:
         config_dir=CONFIG_PATH,
         python=sys.executable,
     )
+    pages = None
+    if load_settings().chat.engine != CHAT_ENGINE_WEB:
+        pages = PAGES_TEMPLATE.format(
+            repo_root=get_working_dir(),
+            path=build_service_path(),
+            config_dir=CONFIG_PATH,
+            python=sys.executable,
+        )
     server = registry.model_server
     llm = render_model_unit(server=server) if server is not None else None
     search =SEARCH_TEMPLATE.format(
@@ -343,6 +378,8 @@ def install(*, print_only: bool) -> None:
         print(f"# {SYNC_UNIT_NAME}.service\n{sync_service}\n# {SYNC_UNIT_NAME}.timer\n"
               f"{SYNC_TIMER_TEMPLATE}")
         print(f"# {BRIDGE_UNIT_NAME}.service\n{bridge}")
+        if pages is not None:
+            print(f"# {PAGES_UNIT_NAME}.service\n{pages}")
         if llm is not None:
             print(f"# {LLM_UNIT_NAME}.service\n{llm}")
         print(f"# {SEARCH_UNIT_NAME}.service\n{search}")
@@ -360,6 +397,8 @@ def install(*, print_only: bool) -> None:
     (UNIT_DIR / f"{SYNC_UNIT_NAME}.service").write_text(sync_service)
     (UNIT_DIR / f"{SYNC_UNIT_NAME}.timer").write_text(SYNC_TIMER_TEMPLATE)
     (UNIT_DIR / f"{BRIDGE_UNIT_NAME}.service").write_text(bridge)
+    if pages is not None:
+        (UNIT_DIR / f"{PAGES_UNIT_NAME}.service").write_text(pages)
     llm_path = UNIT_DIR / f"{LLM_UNIT_NAME}.service"
     llm_changed = llm is not None and (not llm_path.exists() or llm_path.read_text() != llm)
     if llm is not None:
@@ -380,6 +419,9 @@ def install(*, print_only: bool) -> None:
     subprocess.run(["systemctl", "--user", "enable", "--now", f"{SYNC_UNIT_NAME}.timer"], check=True)
     subprocess.run(["systemctl", "--user", "enable", f"{BRIDGE_UNIT_NAME}.service"], check=True)
     subprocess.run(["systemctl", "--user", "restart", f"{BRIDGE_UNIT_NAME}.service"], check=True)
+    if pages is not None:
+        subprocess.run(["systemctl", "--user", "enable", f"{PAGES_UNIT_NAME}.service"], check=True)
+        subprocess.run(["systemctl", "--user", "restart", f"{PAGES_UNIT_NAME}.service"], check=True)
     if llm is not None:
         subprocess.run(["systemctl", "--user", "enable", "--now", f"{LLM_UNIT_NAME}.service"], check=True)
     if llm_changed:
@@ -389,6 +431,7 @@ def install(*, print_only: bool) -> None:
     subprocess.run(["systemctl", "--user", "enable", f"{PROXY_UNIT_NAME}.service"], check=True)
     subprocess.run(["systemctl", "--user", "restart", f"{PROXY_UNIT_NAME}.service"], check=True)
     model_unit = f"{LLM_UNIT_NAME}.service, " if llm is not None else ""
+    model_unit += f"{PAGES_UNIT_NAME}.service, " if pages is not None else ""
     print(f"Installed and started {UNIT_NAME}.timer, {BRIDGE_UNIT_NAME}.service, {model_unit}"
           f"{SEARCH_UNIT_NAME}.service and {PROXY_UNIT_NAME}.service in {UNIT_DIR}")
     print(f"Next: sudo loginctl enable-linger {os.environ.get('USER', '$USER')}")
@@ -456,6 +499,10 @@ def test_file() -> None:
     syncing = SYNC_SERVICE_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py")
     assert "ExecStart=py -m simplesoftwarefactory.commands.dispatch sync" in syncing and "SELF_UPDATE" not in syncing
     assert "OnCalendar=*:0/2" in SYNC_TIMER_TEMPLATE and SYNC_UNIT_NAME == "ssf-sync"
+
+    # The pages unit serves the platform's own pages with the same config
+    serving = PAGES_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py")
+    assert "ExecStart=py -m simplesoftwarefactory.commands.pages" in serving and "Environment=SSF_CONFIG=/c" in serving
 
     # Done
     print(f"All tests passed for {__file__}")

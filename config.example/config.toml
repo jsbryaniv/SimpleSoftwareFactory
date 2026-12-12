@@ -40,12 +40,14 @@ board = 1                            # The board's number, from its URL: .../pro
                                      # the platform. It then never invites a bot or changes repo
                                      # settings, and you approve a card by moving it to Merge.
 
-# Optional: where the web board and web chat are served. WEB_PASSWORD in .env makes the pages ask
-# for a password; set one before letting other machines reach them.
+# Optional: where the platform's own pages are served: the review pages, and the web board and
+# web chat if you use them. WEB_PASSWORD in .env makes the pages ask for a password; set one
+# before letting other machines reach them.
 # [web]
 # host = "127.0.0.1"                 # "0.0.0.0" lets other machines on the network open the pages
 # port = 8765
-# url = "http://my-machine:8765"     # The address links use, if not the host and port above
+# url = "http://my-machine:8765"     # The address links use, if not the host and port above.
+#                                    # Set it to reach the review pages from your phone (docs/setup.md)
 
 [dispatcher]
 timezone = "America/New_York"        # Your time zone (IANA name)

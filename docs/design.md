@@ -48,8 +48,15 @@ Discord only when something needs you. There is no agent deciding when to work: 
    review pass keeps that line right for each Review, Merge and In Progress card, whoever opened
    its pull requests (any pull request GitHub links to the issue, such as "Closes #N"). A Review
    card with no pull request gets `**Waiting on <owner>: <what>** <link>` at its top instead, and
-   an escalation writes its question there. It logs the run and posts to Discord.
-7. **Review.** Merging the pull request moves the card to Done. Your comments on it wake the
+   an escalation writes its question there. It logs the run and posts to Discord. Finished work
+   that waits for you in Review also gets a review page: the slides the worker left in
+   `.cache/agent/review/` (a `deck.json` and its images, asked for in the worker's task), framed
+   by what the platform knows itself (the card, the run's summary, the pull requests, the number
+   of files changed). Reviews are kept in the state folder, not in the repo, and your ping links
+   to the page.
+7. **Review.** On the review page, Approve moves the card to Merge and tells its manager; Revise
+   hands your note to the card's worker and moves the card to In Progress. Both are refused for a
+   card that has already left Review. The pull request works as before: merging it moves the card to Done. Your comments on it wake the
    worker on the same card and branch, and its revision updates the pull request. Approving it
    (or moving an `owner-review` card to Merge yourself) moves the card to Merge, the manager's
    queue, and requesting changes moves it back to In Progress. Closing it unmerged moves the card to Blocked and pings you. A pull request that

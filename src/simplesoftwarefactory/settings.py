@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 import os
 import tomllib
 from pathlib import Path
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from dotenv import dotenv_values
 
 # Local imports
@@ -85,6 +85,9 @@ ENGINE_SECTIONS = {
 ENGINES_TABLE = "engines"
 ENGINE_TABLES = ("github", "discord", "web")
 
+# The engine whose table also configures the platform's own pages, whatever the board and the chat are
+ENGINE_WEB = "web"
+
 # The secret each engine is handed as its `token` option, by the variable that holds it
 ENGINE_SECRETS = {
     "github"          : ENV_GITHUB_TOKEN,
@@ -121,12 +124,15 @@ class Settings:
         Where the owner and the agents talk.
     checks
         The name of the engine that runs projects' builds and tests.
+    web
+        The platform's own pages: config.toml's [web] table, and WEB_PASSWORD as `token` when it is set.
     """
 
     board  : BoardSource
     forge  : ForgeSource
     chat   : ChatSource
     checks : str = DEFAULT_ENGINES[JOB_CHECKS]
+    web    : Mapping[str, Any] = field(default_factory=dict, repr=False)
 
 
 # ------------------------------------
@@ -225,6 +231,7 @@ def parse_settings(environment: Mapping[str, str], platform: Mapping[str, Any]) 
             options=get_engine_options(engines[JOB_CHAT], platform, environment),
         ),
         checks=engines[JOB_CHECKS],
+        web=get_engine_options(ENGINE_WEB, platform, environment),
     )
 
     # Return output
@@ -342,6 +349,10 @@ def test_file() -> None:
     settings_other = parse_settings(environment={ENV_WEB_PASSWORD: "tk"}, platform=platform_other)
     assert settings_other.board.engine == "web" and settings_other.checks == "local"
     assert settings_other.board.options == {"port": 9000, "token": "tk"}
+
+    # The platform's own pages are configured by [web] whatever the engines are, and their password is not printed
+    assert settings_other.web == {"port": 9000, "token": "tk"} and settings.web == {}
+    assert "tk" not in repr(settings_other)
     assert get_forge_host(settings_other) == "git.example.test"
 
     # A job the platform does not have is refused
