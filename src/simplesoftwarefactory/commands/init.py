@@ -4,15 +4,16 @@ Init Command
 
 Makes the repo you are in a project. Run it in any git repo:
 
-1. The first time on a machine, it makes the machine's config by asking the questions of `ssf setup`.
+1. The first time on a machine, it makes the machine's config by asking the questions of `simplesf setup`.
 2. It writes the project's own settings to `.simplesf/project.toml` in the repo, to be committed with it. A repo that
    already has that file, from a teammate or another machine, keeps it.
 3. It adds the repo to this machine's projects.
 
-After it, `ssf serve` in the repo works that project's cards, and `ssf serve --all` anywhere works every project's.
+After it, `simplesf serve` in the repo works that project's cards, and `simplesf serve --all` anywhere works every
+project's.
 
 Usage:
-    ssf init
+    simplesf init
 """
 
 # Annotation imports
@@ -72,7 +73,7 @@ def init_project(
     # The repo
     repo_root = find_repo_root(folder)
     if repo_root is None:
-        raise ValueError(f"{folder.resolve()} is not in a git repo. Run `git init` first, or `ssf new-project`.")
+        raise ValueError(f"{folder.resolve()} is not in a git repo. Run `git init` first, or `simplesf new-project`.")
 
     # Its own settings, unless it carries them already
     lines = []
@@ -123,7 +124,7 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
     except ValueError as error:
         raise SystemExit(str(error)) from error
     print("\n".join(lines))
-    print("Next: `ssf doctor` checks everything; `ssf serve` here works this project's cards.")
+    print("Next: `simplesf doctor` checks everything; `simplesf serve` here works this project's cards.")
 
     # Done
     return

@@ -107,7 +107,7 @@ with a clone, written by someone else, so it may not say which account pays for 
 (`account`, `billing`), and the files its members name must be inside the repo; relative paths
 are taken from the `.simplesf` folder.
 
-A process may be limited to one project by naming it in the SSF_PROJECT variable (`ssf serve`
+A process may be limited to one project by naming it in the SIMPLESF_PROJECT variable (`simplesf serve`
 does this when run inside a project's repo): the registry then holds that project alone, and no
 overseer or secretary.
 """
@@ -164,7 +164,7 @@ PROJECT_FILE = Path(".simplesf") / "project.toml"
 MEMBER_KEYS_OWNER = ("account", "billing")
 
 # The environment variable that limits a process to one project, by name
-ONLY_VARIABLE = "SSF_PROJECT"
+ONLY_VARIABLE = "SIMPLESF_PROJECT"
 
 # The board engine that finds its board by a number in [github]
 ENGINE_GITHUB_PROJECTS = "github_projects"
@@ -753,7 +753,7 @@ def load_registry(config_path: Path = CONFIG_PATH, *, only: str | None = None) -
     config_path
         The config file. Defaults to the one in use.
     only
-        A project's name, to keep that project alone. None takes it from the SSF_PROJECT variable, which is
+        A project's name, to keep that project alone. None takes it from the SIMPLESF_PROJECT variable, which is
         usually unset; an empty name keeps every project whatever the variable says.
     --- Returns ---
         The validated registry.

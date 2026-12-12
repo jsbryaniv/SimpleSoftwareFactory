@@ -34,7 +34,7 @@ import urllib.request
 # ------------------------------------
 
 # Where the search server answers (set by the runner; this default is its container name)
-SEARCH_URL = os.environ.get("SSF_SEARCH_URL", "http://ssf-search:8080")
+SEARCH_URL = os.environ.get("SIMPLESF_SEARCH_URL", "http://simplesf-search:8080")
 
 # Seconds to wait for results
 TIMEOUT_SECONDS = 30

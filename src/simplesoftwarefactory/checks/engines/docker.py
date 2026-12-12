@@ -31,10 +31,10 @@ from simplesoftwarefactory.checks.specs import build_result, get_log_path, take_
 
 
 # The checks' network and its proxy (scripts/install_services.py installs both)
-CHECKS_NETWORK  = "ssf-checks"
+CHECKS_NETWORK  = "simplesf-checks"
 
 
-PROXY_CONTAINER = "ssf-checks-proxy"
+PROXY_CONTAINER = "simplesf-checks-proxy"
 
 
 PROXY_PORT      = 8888
@@ -56,7 +56,7 @@ PROXY_RUNNING   = "running"        # One file per running check with its domains
 PROXY_DOCKERFILE = Path(__file__).with_name("checks_proxy.Dockerfile")
 
 
-PROXY_IMAGE      = "ssf-checks-proxy"
+PROXY_IMAGE      = "simplesf-checks-proxy"
 
 
 PROXY_CONFIG     = """\
@@ -65,7 +65,7 @@ Listen 0.0.0.0
 Timeout 600
 MaxClients 64
 LogLevel Info
-Filter "/etc/ssf-proxy/{filter}"
+Filter "/etc/simplesf-proxy/{filter}"
 FilterExtended On
 FilterDefaultDeny Yes
 ConnectPort 443
@@ -112,7 +112,7 @@ def build_check_command(spec: CheckSpec, folder: Path, check_id: str, *,
     uid = os.getuid() if uid is None else uid
     gid = os.getgid() if gid is None else gid
     command = [
-        "docker", "run", "--rm", "--name", f"ssf-check-{check_id}",
+        "docker", "run", "--rm", "--name", f"simplesf-check-{check_id}",
         "--user", f"{uid}:{gid}",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
         "--pids-limit", str(PIDS_LIMIT), "--memory", MEMORY, "--cpus", CPUS,
@@ -265,7 +265,7 @@ def run_check_docker(
             try:
                 exit_code = process.wait(timeout=max(1.0, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
-                subprocess.run([docker, "kill", f"ssf-check-{check_id}"], capture_output=True,
+                subprocess.run([docker, "kill", f"simplesf-check-{check_id}"], capture_output=True,
                                timeout=KILL_TIMEOUT_SECONDS)
                 process.kill()
                 process.wait(timeout=KILL_TIMEOUT_SECONDS)

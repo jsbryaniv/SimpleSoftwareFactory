@@ -1,5 +1,5 @@
 # One project's own settings. This file lives in the project's repo at .simplesf/project.toml and is
-# committed with it, so everyone who runs the project gets the same team. `ssf init` writes it.
+# committed with it, so everyone who runs the project gets the same team. `simplesf init` writes it.
 #
 # It holds no secrets and cannot say which account pays for a run (`account`, `billing`): those
 # belong to each person's own config. The files it names must be inside the repo; relative paths

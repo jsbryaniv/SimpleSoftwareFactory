@@ -9,8 +9,8 @@ what you expect, this says which file to open.
 A secret's value is never printed, only whether it is set and where.
 
 Usage:
-    ssf config           # everything
-    ssf config path      # only where the config file is
+    simplesf config           # everything
+    simplesf config path      # only where the config file is
 """
 
 # Annotation imports
@@ -134,7 +134,7 @@ def describe_config(
     environment: Mapping[str, str],
 ) -> List[str]:
     """
-    Return the lines `ssf config` prints. Reads the config and each project's own file.
+    Return the lines `simplesf config` prints. Reads the config and each project's own file.
 
     --- Arguments ---
     config_path
@@ -178,7 +178,7 @@ def describe_config(
         pairs = flatten(settings.values)
         lines += format_rows([(key, value, name_origin(settings.origins[key.split(".")[0]])) for key, value in pairs])
     if len(names) == 0:
-        lines += ["", "No projects yet: `ssf init` in a repo adds one."]
+        lines += ["", "No projects yet: `simplesf init` in a repo adds one."]
 
     # Return output
     return lines

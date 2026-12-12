@@ -15,9 +15,9 @@ to it (registry.ONLY_VARIABLE). Anywhere else, or with --all, it runs every proj
 by one runner at a time, so this and the services, or two of these, can be up together.
 
 Usage:
-    ssf serve                  # the project whose repo you are in, else every project
-    ssf serve --all            # every project, wherever you are
-    ssf serve --project NAME   # one project, from anywhere
+    simplesf serve                  # the project whose repo you are in, else every project
+    simplesf serve --all            # every project, wherever you are
+    simplesf serve --project NAME   # one project, from anywhere
 """
 
 # Annotation imports

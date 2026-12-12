@@ -30,8 +30,8 @@ approves every tool, "yolo"):
   covered by an empty file, and no credentials are passed in: it cannot push, post, or log in
   anywhere. The dispatcher commits and pushes from outside, as for every agent.
 - It has the internet, for research and package installs, plus the local model server
-  (ssf-local-model) and the platform's search server (ssf-search, used through the `search`
-  command) on the ssf-local Docker network. Both run as services (scripts/install_services.py).
+  (simplesf-local-model) and the platform's search server (simplesf-search, used through the `search`
+  command) on the simplesf-local Docker network. Both run as services (scripts/install_services.py).
 - It runs as the owner's user, so files it writes stay theirs.
 
 A manager's run (unrestricted, with the bot's GitHub token) runs Qwen Code on the machine itself,
@@ -82,11 +82,11 @@ from simplesoftwarefactory.accounts import hold_account_slot, read_secret
 
 # The Docker network local workers join, and the search container on it (the local model
 # server's container joins it too: local_model.py)
-NETWORK          = "ssf-local"
-SEARCH_CONTAINER = "ssf-search"
+NETWORK          = "simplesf-local"
+SEARCH_CONTAINER = "simplesf-search"
 
 # The variable a run's model key is passed in (a local server ignores it, but Qwen Code wants one)
-KEY_VARIABLE = "SSF_MODEL_KEY"
+KEY_VARIABLE = "SIMPLESF_MODEL_KEY"
 
 # Qwen Code's Qwen Plus sign-in file, in its home's .qwen folder (Qwen Code 0.28.4)
 CREDENTIALS_NAME = QWEN_PLUS_CREDENTIALS.name
@@ -107,7 +107,7 @@ MAX_REPLY_TOKENS = 8192
 SEARCH_URL = f"http://{SEARCH_CONTAINER}:8080"
 
 # The worker image: its definition and the files it is built from
-IMAGE_NAME    = "ssf-qwen-worker"
+IMAGE_NAME    = "simplesf-qwen-worker"
 DOCKERFILE    = Path(__file__).with_name("qwen_code.Dockerfile")
 SEARCH_SCRIPT = Path(__file__).with_name("qwen_code_search.py")
 
@@ -309,7 +309,7 @@ def sync_credentials(home: Path, *, back: bool, shared: Path = QWEN_PLUS_CREDENT
 # Return the container name for a project folder
 def get_container_name(folder: Path) -> str:
     """Return the run's container name, one per worker folder."""
-    return f"ssf-worker-{get_folder_slug(folder=folder)}"
+    return f"simplesf-worker-{get_folder_slug(folder=folder)}"
 
 
 # Build the docker command for one run
@@ -350,7 +350,7 @@ def build_command(
         "docker", "run", "-i", "--rm", "--name", get_container_name(folder=folder),
         "--network", NETWORK,
         "-v", f"{folder}:/work", "-v", f"{home}:/home/worker",
-        "-e", f"{KEY_VARIABLE}={key}", "-e", f"SSF_SEARCH_URL={SEARCH_URL}",
+        "-e", f"{KEY_VARIABLE}={key}", "-e", f"SIMPLESF_SEARCH_URL={SEARCH_URL}",
     ]
     if (folder / ".env").exists():
         command += ["-v", "/dev/null:/work/.env:ro"]

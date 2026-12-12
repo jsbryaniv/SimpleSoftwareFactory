@@ -63,7 +63,7 @@ EXCLUDED_PATHS = (".cache", OTHER_REPOS_DIR)
 GIT_TIMEOUT_SECONDS = 120
 
 # Environment variable that hands the bot's token to the credential helper below
-TOKEN_VARIABLE = "SSF_GIT_TOKEN"
+TOKEN_VARIABLE = "SIMPLESF_GIT_TOKEN"
 
 # The host of GitHub itself, used when a login names none
 HOST_GITHUB = "github.com"

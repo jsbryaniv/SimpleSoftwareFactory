@@ -6,7 +6,7 @@ Where the platform keeps its own files on this machine: the config file the owne
 platform writes (its database, logs, locks and the agents' working copies).
 
 The config is one file, `config.toml`, in the per-user config folder of the system. Secrets may sit beside it in a
-`.env`. It is never beside the code. `ssf --config` or the SSF_CONFIG variable names another file (or a folder
+`.env`. It is never beside the code. `simplesf --config` or the SIMPLESF_CONFIG variable names another file (or a folder
 holding a `config.toml`), which makes a second, separate factory on the same machine.
 
 | System  | Config                                             | State                                       |
@@ -43,7 +43,7 @@ from platformdirs import user_config_path, user_state_path
 APP_NAME = "simplesoftwarefactory"
 
 # The environment variable that names the config file
-CONFIG_VARIABLE = "SSF_CONFIG"
+CONFIG_VARIABLE = "SIMPLESF_CONFIG"
 
 # The config file, the secrets file beside it, and the key that names a config's own state folder
 CONFIG_FILE = "config.toml"
@@ -53,7 +53,7 @@ STATE_KEY   = "state_dir"
 # The config folder's name inside a folder the system gives for both config and state
 CONFIG_NAME = "config"
 
-# The state folder's name beside a config that is not the default one, as `ssf setup` writes it
+# The state folder's name beside a config that is not the default one, as `simplesf setup` writes it
 STATE_NAME = "state"
 
 # What marks a folder as a clone of the platform's repo
@@ -71,7 +71,7 @@ OLD_CONFIG_NAME   = "config"
 
 # Raised when the config cannot be used as it stands
 class ConfigError(ValueError):
-    """The config is missing or cannot be used. The `ssf` command prints this as one message, not as a failure."""
+    """The config is missing or cannot be used. The `simplesf` command prints this as one message, not as a failure."""
 
 
 # Raised when the platform has not been set up
@@ -152,7 +152,7 @@ def get_config_path(*, environment: Mapping[str, str], default_path: Path) -> Pa
 
     --- Arguments ---
     environment
-        The process's environment, for SSF_CONFIG.
+        The process's environment, for SIMPLESF_CONFIG.
     default_path
         The config file when the environment names none.
     --- Returns ---
@@ -194,7 +194,7 @@ def get_config_state_dir(*, config_path: Path, default_path: Path, default_state
     if config_path == default_path:
         return default_state_dir
 
-    # Another config that is not written yet will get a folder beside it (`ssf setup` writes the key)
+    # Another config that is not written yet will get a folder beside it (`simplesf setup` writes the key)
     if not config_path.exists():
         return config_path.parent / STATE_NAME
 
@@ -243,11 +243,12 @@ def explain_missing_config(config_path: Path, *, clone_root: Path | None) -> str
         message = (
             f"No {config_path}, but {old_dir} holds a config of the older layout. The config is now one file. "
             f"To move it: 1) append {OLD_PROJECTS_FILE} to the end of {OLD_PLATFORM_FILE} and save the result as "
-            f"{config_path}; 2) move {ENV_FILE} beside it; 3) rerun `ssf install-services` if you use the services."
+            f"{config_path}; 2) move {ENV_FILE} beside it; 3) rerun `simplesf install-services` if you use the "
+            f"services."
         )
     else:
         message = (
-            f"No {config_path}. Run `ssf setup` to make it, or name another with `ssf --config FILE` or "
+            f"No {config_path}. Run `simplesf setup` to make it, or name another with `simplesf --config FILE` or "
             f"{CONFIG_VARIABLE}."
         )
 
@@ -334,7 +335,7 @@ def test_file() -> None:
         assert get_state(other) == Path("/elsewhere")
 
         # A missing config says how to make one, or how to move one of the older layout
-        assert "ssf setup" in explain_missing_config(other.parent / "none" / CONFIG_FILE, clone_root=None)
+        assert "simplesf setup" in explain_missing_config(other.parent / "none" / CONFIG_FILE, clone_root=None)
         clone = Path(folder).resolve() / "clone"
         (clone / OLD_CONFIG_NAME).mkdir(parents=True)
         (clone / OLD_CONFIG_NAME / OLD_PLATFORM_FILE).write_text("")

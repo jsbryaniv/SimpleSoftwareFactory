@@ -397,12 +397,12 @@ def test_file() -> None:
         is_sandboxed=True,
         forge_token=None,
         timezone="UTC",
-        environment={"SSF_ROLE": "worker"},
+        environment={"SIMPLESF_ROLE": "worker"},
         run=run_recorded,
     )
     assert (agent_run.session_ref, agent_run.error) == ("s-9", None)
     assert calls[0]["input"] == "Plant the tulips." and calls[0]["cwd"] == Path("/work/garden")
-    assert isinstance(calls[0]["env"], dict) and calls[0]["env"]["SSF_ROLE"] == "worker"
+    assert isinstance(calls[0]["env"], dict) and calls[0]["env"]["SIMPLESF_ROLE"] == "worker"
 
     # A run past its time limit keeps its session for later; a missing program is an error, not an exception
     def run_slow(command: List[str], **options: object) -> subprocess.CompletedProcess[str]:

@@ -6,15 +6,15 @@ With git, a GitHub token and an agent tool (such as Claude Code) logged in, inst
 (step 1 below), then in any repo of yours:
 
 ```bash
-ssf init       # the first time, asks about you and your tools; then makes this repo a project
-ssf doctor     # checks everything, says how to fix it
-ssf serve      # works this project's cards until you stop it
+simplesf init       # the first time, asks about you and your tools; then makes this repo a project
+simplesf doctor     # checks everything, says how to fix it
+simplesf serve      # works this project's cards until you stop it
 ```
 
-`ssf init` offers a board and a chat page the platform serves itself
+`simplesf init` offers a board and a chat page the platform serves itself
 (`http://127.0.0.1:8765/board` and `http://127.0.0.1:8765/`), and acts on GitHub as you. It
 writes two things: your own config, once, and `.simplesf/project.toml` in the repo, which you commit.
-Run it in another repo and that project joins the first; `ssf serve --all` then works them all.
+Run it in another repo and that project joins the first; `simplesf serve --all` then works them all.
 
 The rest of this page is the full setup, for a machine that works your projects around the clock.
 
@@ -44,9 +44,9 @@ uv venv --python 3.12 --seed .venv      # --seed adds pip, which self-update use
 .venv/bin/pip install -e ".[dev]"
 ```
 
-Activate the environment (`source .venv/bin/activate`) so `ssf` is on your path, or write
-`.venv/bin/ssf` each time.
-The install adds one `ssf` command, used throughout this page; `ssf` alone lists what it can do.
+Activate the environment (`source .venv/bin/activate`) so `simplesf` is on your path, or write
+`.venv/bin/simplesf` each time.
+The install adds one `simplesf` command, used throughout this page; `simplesf` alone lists what it can do.
 
 ## 2. GitHub
 
@@ -77,14 +77,14 @@ The install adds one `ssf` command, used throughout this page; `ssf` alone lists
 ## 4. The config
 
 ```bash
-ssf setup
+simplesf setup
 ```
 
 It asks for your name, where the cards and the chat are (answer `github` and `discord` for this
 setup), your GitHub login, the board's number, whether the platform has its own GitHub account
 (yes, here), your time zone and working hours, whether you want an overseer, and the two tokens.
 It writes your config in the per-user config folder (`~/.config/simplesoftwarefactory` on Linux;
-`ssf config path` prints it):
+`simplesf config path` prints it):
 
 | File | Holds |
 |---|---|
@@ -92,7 +92,7 @@ It writes your config in the per-user config folder (`~/.config/simplesoftwarefa
 | `.env` | The tokens and any API keys: never committed. Environment variables of the same names work too |
 
 A project's own settings (its name, team and daily cap) are not here but in its repo, in
-`.simplesf/project.toml`. `ssf config` shows every setting in effect and which file it came from, and
+`.simplesf/project.toml`. `simplesf config` shows every setting in effect and which file it came from, and
 every setting is explained in [config.example/](../config.example/). If you say yes to git, the
 config's folder is a git repo of its own: push it to a private repo of yours to keep its history, and the
 platform pulls it each cycle and commits its own edits there (`.env` stays out).
@@ -100,7 +100,7 @@ platform pulls it each cycle and commits its own edits there (`.env` stays out).
 Then check everything:
 
 ```bash
-ssf doctor
+simplesf doctor
 ```
 
 It says what is wrong and how to fix it. Projects come in step 6, so a project check can wait.
@@ -108,17 +108,17 @@ It says what is wrong and how to fix it. Projects come in step 6, so a project c
 ## 5. Start the services
 
 ```bash
-ssf install-services
+simplesf install-services
 sudo loginctl enable-linger $USER     # keep them running when you are logged out
 ```
 
 This installs systemd user services: the dispatcher's timer (a cycle every 15 minutes), the board
-sync timer (`ssf-sync`, every 2 minutes, which keeps pull request approvals and merges on the
-board quickly), the Discord bridge, the platform's own pages (`ssf-pages`, the review pages), a
+sync timer (`simplesf-sync`, every 2 minutes, which keeps pull request approvals and merges on the
+board quickly), the Discord bridge, the platform's own pages (`simplesf-pages`, the review pages), a
 SearXNG search server for local workers, the checks proxy, and the local model server if
-`config.toml` has one. Their names start with `ssf-`. Check them with
-`systemctl --user list-timers`, `journalctl --user -u ssf-discord` and
-`ssf dispatch status`. The bot makes its Discord channels on its first
+`config.toml` has one. Their names start with `simplesf-`. Check them with
+`systemctl --user list-timers`, `journalctl --user -u simplesf-discord` and
+`simplesf dispatch status`. The bot makes its Discord channels on its first
 connection.
 
 ## 6. A first project
@@ -127,20 +127,20 @@ Write a short charter: why the project exists, what success looks like, and what
 may not do. Then:
 
 ```bash
-ssf new-project --name "Garden Planner" --charter-file charter.md
+simplesf new-project --name "Garden Planner" --charter-file charter.md
 ```
 
 It creates a private repo on your account (or adopts one with `--repo you/name`), invites the bot
 with Write, adds the labels and the review workflow, writes the charter and a README, clones your
 checkout to `~/Code/GardenPlanner` with its `.simplesf/project.toml`, and adds the folder to your
-config's projects. For a repo that already exists, run `ssf init` inside your checkout instead. With an overseer, you
+config's projects. For a repo that already exists, run `simplesf init` inside your checkout instead. With an overseer, you
 can instead describe the project to her in `#overseer` and she runs it for you.
 
 Talk to the project's manager in its Discord channel: tell it what you want first, and it writes
 the cards. Or add one yourself:
 
 ```bash
-ssf board --project "Garden Planner" add --title "Hello" \
+simplesf board --project "Garden Planner" add --title "Hello" \
     --done-when "The README says hello." --status "To Do"
 ```
 
@@ -161,13 +161,13 @@ changes a repo's settings. GitHub won't let you approve your own pull request, s
 
 **GitHub Enterprise.** Set `host = "github.example.com"` under `[github]`.
 
-**A repo you can't create or administer.** Clone it yourself and run `ssf init` in it. Nothing is
+**A repo you can't create or administer.** Clone it yourself and run `simplesf init` in it. Nothing is
 created or configured on the forge. Set `branch` in its `.simplesf/project.toml` if cards should start
 from a branch other than the default. If you would rather not add a file to the repo, write the
 project out in your own `config.toml` instead, as [config.example/](../config.example/) shows.
 
 **A second, separate factory on one machine,** for example to keep work and personal projects
-apart: `ssf --config ~/work/config.toml setup`, then use `--config` (or `SSF_CONFIG`) with every
+apart: `simplesf --config ~/work/config.toml setup`, then use `--config` (or `SIMPLESF_CONFIG`) with every
 command. It keeps its own board, history and locks in the `state` folder beside its config.
 
 **No GitHub Projects.** `board = "web"` gives you a board the platform hosts itself, at
@@ -184,7 +184,7 @@ machine, with nothing confining them.
 **No systemd (Windows, macOS).** Skip step 5 and keep one terminal open with:
 
 ```bash
-ssf serve --all
+simplesf serve --all
 ```
 
 It runs the board sync every 2 minutes, a cycle every 15, the chat bridge and the platform's own
@@ -197,7 +197,7 @@ an overseer the same way. Sandboxed members (workers) need Kiro's own command sa
 The Kiro engine was written from Kiro's documentation and has not been run against a real
 install yet: expect to adjust it.
 
-After changing any of these, run `ssf doctor`: it checks the tools your choices need, and
+After changing any of these, run `simplesf doctor`: it checks the tools your choices need, and
 nothing else.
 
 ## Reviewing from your phone
@@ -241,7 +241,7 @@ is.
 To run workers on your own GPU for free, add a `[model_server]` to `config.toml` (see
 config.example/), download its model file into `model_dir`, set `[defaults] worker_agent =
 "qwen_code"` (or `agent = "qwen_code"` on single workers), install Qwen Code
-(`npm install -g @qwen-code/qwen-code`), and rerun `ssf install-services`. Measure the
+(`npm install -g @qwen-code/qwen-code`), and rerun `simplesf install-services`. Measure the
 context window your GPU holds (load the server with a candidate `context`, check `nvidia-smi`,
 leave some headroom).
 

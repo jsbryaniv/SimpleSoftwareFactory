@@ -46,7 +46,7 @@ dev = [
 ]
 
 [project.scripts]
-ssf = "simplesoftwarefactory.commands.cli:main"
+simplesf = "simplesoftwarefactory.commands.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.25"]

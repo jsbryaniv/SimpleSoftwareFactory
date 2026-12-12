@@ -6,13 +6,13 @@ owner's answer before the work starts; the answers given so far are under "Decis
 
 ## Progress
 
-- [x] The `ssf` command, with `--version`.
+- [x] The `simplesf` command, with `--version`.
 - [x] Phase 1, items 1 to 6: the code runs as an installed package. A wheel built from the branch,
-      installed into a clean environment with no clone, ran `ssf doctor` and `ssf dispatch status`
+      installed into a clean environment with no clone, ran `simplesf doctor` and `simplesf dispatch status`
       against a config in the per-user folder (macOS only so far).
 - [x] Phase 2, items 1 to 5: `pyproject.toml` at the root with full metadata; Discord is an extra.
 - [x] Phase 10: the config for one repo and for many ([config.md](config.md) says what was built
-      and checked). `ssf setup` offers the self-hosted board and chat first (Phase 3, item 4).
+      and checked). `simplesf setup` offers the self-hosted board and chat first (Phase 3, item 4).
 - [ ] Phase 1, item 7: the clean-install check as something that runs on every change (with
       Phase 4).
 - [ ] Everything else.
@@ -24,9 +24,9 @@ What changes for an existing install when it moves to this branch:
 
 1. Reinstall once with `pip install -e ".[dev]"` (the old `internal[dev]` path is gone).
 2. Move the config: append `projects.toml` to the end of `platform.toml`, save the result as
-   `config.toml` in the per-user folder (`ssf config path` prints it), and move `.env` beside it.
+   `config.toml` in the per-user folder (`simplesf config path` prints it), and move `.env` beside it.
    Any command says this when it finds the old files.
-3. Rerun `ssf install-services`.
+3. Rerun `simplesf install-services`.
 
 The checks are now `pytest`, `ruff check src scripts` and `pyright` from the root. State and
 services stay where they are on Linux. On macOS the state folder moves from `~/.local/state` to
@@ -38,9 +38,9 @@ A new user, on Linux, macOS or Windows, does this and nothing else:
 
 ```
 uv tool install simplesoftwarefactory      # or: pipx install simplesoftwarefactory
-ssf setup                                  # asks a few questions, writes the config
-ssf doctor                                 # says what is missing and how to fix it
-ssf serve                                  # runs it
+simplesf setup                                  # asks a few questions, writes the config
+simplesf doctor                                 # says what is missing and how to fix it
+simplesf serve                                  # runs it
 ```
 
 `uv tool install` and `pipx install` are the standard ways to install a Python command-line
@@ -59,7 +59,7 @@ later for people who run it on a server.
 |---|---|---|
 | Package metadata | name, version, description, license | also readme, authors, URLs, keywords, classifiers |
 | Layout | `pyproject.toml` in `internal/`, README and LICENSE at the root | all three in one folder |
-| Command | `ssf` exists | also `--version`, consistent help and exit codes |
+| Command | `simplesf` exists | also `--version`, consistent help and exit codes |
 | Install without a clone | breaks in four places | works |
 | Config location | `config/` beside the code | the per-user config folder of each system |
 | State and logs | `~/.local/state` on every system | the per-user state folder of each system |
@@ -74,7 +74,7 @@ later for people who run it on a server.
 
 The code must stop assuming it lives in a git clone.
 
-1. **Config folder.** Use, in order: `SSF_CONFIG` if set; `config/` beside the code if the code is
+1. **Config folder.** Use, in order: `SIMPLESF_CONFIG` if set; `config/` beside the code if the code is
    a clone (so today's installs do not move); otherwise the per-user config
    folder (`~/.config/simplesoftwarefactory` on Linux, `~/Library/Application Support/...` on
    macOS, `%APPDATA%\...` on Windows). The `platformdirs` library is the standard way to get
@@ -82,18 +82,18 @@ The code must stop assuming it lives in a git clone.
 2. **State and logs.** Same treatment for the state folder, which today is `~/.local/state` even
    on Windows. Existing Linux installs resolve to the same path, so nothing moves.
 3. **Files shipped with the package.** The review workflow file is found by a path through the
-   repo; read it from inside the installed package (`importlib.resources`). `ssf setup` should
+   repo; read it from inside the installed package (`importlib.resources`). `simplesf setup` should
    write the example config from templates inside the package, so `config.example/` does not have
    to exist on the user's disk.
 4. **Self-update.** It runs `git pull` on the clone. Keep it for clones, where it is already off
-   unless asked for. For an installed package, never update itself; `ssf doctor` says when a
+   unless asked for. For an installed package, never update itself; `simplesf doctor` says when a
    newer release exists and names the upgrade command.
 5. **Service installer.** The systemd units carry the clone's path. Write them from the running
    Python and the resolved config folder instead.
 6. **Messages that name files in the repo.** Errors and help that say "see `config.example/`" or
-   "run `scripts/setup.py`" should name `ssf` commands and a docs URL.
+   "run `scripts/setup.py`" should name `simplesf` commands and a docs URL.
 7. **Proof.** A check that builds the wheel, installs it into a fresh environment away from the
-   repo, and runs `ssf setup`, `ssf doctor` and one dispatch cycle on the in-memory engines.
+   repo, and runs `simplesf setup`, `simplesf doctor` and one dispatch cycle on the in-memory engines.
 
 ## Phase 2: Package metadata and layout
 
@@ -114,12 +114,11 @@ The code must stop assuming it lives in a git clone.
 3. **Optional tools as extras.** `discord.py` is only needed for the Discord chat. Make it
    `pip install simplesoftwarefactory[discord]`, and have the Discord engine say so when it is
    missing. Lower bounds on dependencies only, no upper caps.
-4. **One source for the version**, shown by `ssf --version` and in `ssf doctor`.
-5. **The names** (checked 2026-12-11). `simplesoftwarefactory` is free on PyPI, with or without
-   hyphens. The command `ssf` is free where it matters: no Homebrew formula or cask installs a
-   command of that name. Two unrelated libraries are called `ssf` (a spreadsheet number
-   formatter on PyPI, last released in 2020, and its JavaScript original on npm); neither
-   installs a command, and our package would not use that name, so they do not collide. A
+4. **One source for the version**, shown by `simplesf --version` and in `simplesf doctor`.
+5. **The names** (checked 2026-12-12). `simplesoftwarefactory` is free on PyPI, with or without
+   hyphens. The command is `simplesf`, the same name as the project folder `.simplesf` and the
+   `SIMPLESF_*` variables. Nothing on PyPI, Homebrew or npm is called `simplesf`. It was `ssf` at
+   first, which only makes sense to someone who already knows what it stands for. A
    different project holds `software-factory` on PyPI, which is one more reason to keep the full
    name. A name is only held once something is published under it, so the first TestPyPI and
    PyPI upload should not wait long after the decision to release.
@@ -129,16 +128,16 @@ The code must stop assuming it lives in a git clone.
 
 The conventions most command-line tools follow (see clig.dev):
 
-1. `ssf --version`, and `ssf` alone prints the commands (done).
+1. `simplesf --version`, and `simplesf` alone prints the commands (done).
 2. Every command: `--help` with an example, errors on stderr, exit code 0 on success and non-zero
    on failure, no stack trace for an expected mistake such as a missing config.
-3. **A missing config says what to do.** Any command run before `ssf setup` should print one line
-   naming `ssf setup`, not a file-not-found error.
-4. **`ssf setup` leads with the easiest path.** **Decision:** which setup is the default for a
-   newcomer. Recommended: the web board, the web chat, local checks and `ssf serve`, which need
+3. **A missing config says what to do.** Any command run before `simplesf setup` should print one line
+   naming `simplesf setup`, not a file-not-found error.
+4. **`simplesf setup` leads with the easiest path.** **Decision:** which setup is the default for a
+   newcomer. Recommended: the web board, the web chat, local checks and `simplesf serve`, which need
    only git, one forge token and an agent tool. GitHub Projects, Discord, Docker and the Linux
    services become choices the wizard offers, as they are in the config today.
-5. `ssf doctor` reports the version, the system, where the config and state folders are, and
+5. `simplesf doctor` reports the version, the system, where the config and state folders are, and
    which optional pieces are installed. This is what people paste into a bug report.
 6. Commands that only make sense in one setup (`install-services` on Linux, `grant-access` with
    a bot account) say so plainly when run elsewhere.
@@ -166,9 +165,9 @@ Nothing runs automatically today. Standard practice is a GitHub Actions workflow
    with the changelog entry. **Decision:** the owner creates the PyPI account and approves the
    workflow as a publisher; this cannot be done for them.
 4. **Upgrades that do not break installs.** A release may change the config keys or the state
-   database. The state store needs numbered migrations that run on start. `ssf doctor` should
+   database. The state store needs numbered migrations that run on start. `simplesf doctor` should
    name any config key a release renamed or dropped and say what replaces it.
-5. **What a release must not break.** Write down what counts as the public surface: the `ssf`
+5. **What a release must not break.** Write down what counts as the public surface: the `simplesf`
    commands and their options, the config keys, and the files the platform writes into project
    repos. The Python modules are internal and may change freely.
 
@@ -209,7 +208,7 @@ in `.github/`, which keeps the root clean.
 
 1. `CONTRIBUTING.md`: how to propose a change, run the checks, and what a pull request needs.
 2. `CODE_OF_CONDUCT.md`: the Contributor Covenant is the usual choice.
-3. Issue forms for a bug report (asks for `ssf doctor` output) and a feature request, and a pull
+3. Issue forms for a bug report (asks for `simplesf doctor` output) and a feature request, and a pull
    request template.
 4. Repo description, topics and a social preview image, so it is findable.
 5. **Decision: how much support to offer.** Say in the README which setups are supported (tested
@@ -217,11 +216,11 @@ in `.github/`, which keeps the root clean.
 
 ## Phase 9: Running as a service on each system
 
-`ssf serve` works everywhere but stops when the terminal closes.
+`simplesf serve` works everywhere but stops when the terminal closes.
 
 1. Linux: the systemd user units, already there.
 2. macOS (launchd) and Windows (Task Scheduler): **Decision.** Recommended to leave out of the
-   first release and document `ssf serve` for both, then add them if people ask.
+   first release and document `simplesf serve` for both, then add them if people ask.
 
 ## Phase 10: Config for one repo and for many
 
@@ -250,13 +249,13 @@ release of code that has not run for real would be the wrong order.
 Made on 2026-12-11:
 
 - `pyproject.toml` moves to the repo root. Done.
-- `ssf setup` offers a newcomer the web board, the web chat and `ssf serve` first.
+- `simplesf setup` offers a newcomer the web board, the web chat and `simplesf serve` first.
 - Config works for one repo and for every project on a machine (2026-12-11, see
   [config.md](config.md)). An earlier "no" to this was a misunderstanding.
 
 Still open:
 
-1. Keep the name `simplesoftwarefactory` and the command `ssf`. (Both are free; recommended.)
+1. Keep the name `simplesoftwarefactory` and the command `simplesf`. (Both are free; recommended.)
 2. Who creates the PyPI account and when. (Only the owner can.)
 3. A docs website now or later. (Recommended: later.)
 4. Which setups are called supported and which best effort.

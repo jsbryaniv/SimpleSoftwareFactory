@@ -1511,7 +1511,7 @@ def test_file() -> None:
             assert "manager run #1 replied" in line and "Pushed 1 commit(s) to main" in line
             assert _git(folder=remote, arguments=["show", "main:project/roadmap.md"]).stdout == "Spring plan\n"
             call = script.calls[-1]
-            assert not call.is_sandboxed and call.environment["SSF_ROLE"] == ROLE_MANAGER
+            assert not call.is_sandboxed and call.environment["SIMPLESF_ROLE"] == ROLE_MANAGER
             assert "# Messages\n\nPlan the spring." in call.prompt
             assert (call.folder / DIGEST_RELATIVE).read_text().startswith("# Board: ")
             assert list_posts()[-1][0] == KIND_MANAGER_REPLY and "Planned it." in list_posts()[-1][1]
@@ -1523,7 +1523,7 @@ def test_file() -> None:
             script.steps.append(make_step({"reply": "Nothing new."}))
             assert "replied" in run_manager(replace(work, entry=entry_sandboxed))
             call = script.calls[-1]
-            assert call.is_sandboxed and call.environment["SSF_ROLE"] == ROLE_MANAGER
+            assert call.is_sandboxed and call.environment["SIMPLESF_ROLE"] == ROLE_MANAGER
             assert (call.folder / ".cache" / "platform" / "run").is_file()
             assert ".cache/platform/run board" in call.prompt
 

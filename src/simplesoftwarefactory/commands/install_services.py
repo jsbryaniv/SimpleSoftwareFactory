@@ -5,24 +5,24 @@ Install Services
 Installs the platform on a Linux machine as systemd user units:
 - a timer that runs `commands.dispatch cycle` every 15 minutes. The dispatcher itself
   decides whether it is inside working hours, so the timer can fire around the clock.
-- a sync timer (`ssf-sync`) that runs `commands.dispatch sync` every 2 minutes: the review pass
+- a sync timer (`simplesf-sync`) that runs `commands.dispatch sync` every 2 minutes: the review pass
   only, no worker and no self-update, so the board follows pull request changes quickly.
 - the chat bridge (`commands.chat`), always running and restarted if it exits.
 - the platform's own pages (`commands.pages`): the pages the owner reviews finished work on, always
   running, unless the chat is the web one, whose bridge serves them itself.
 - the local model server, if config.toml has a [model_server] (local_model.py): its image in
   Docker serving the model on the GPU, around the clock. It listens on localhost, and on the
-  ssf-local Docker network for local workers' containers (agents/qwen_code.py). It is
+  simplesf-local Docker network for local workers' containers (agents/qwen_code.py). It is
   restarted only when its unit changes, since loading takes a minute or two.
 - the search server: SearXNG in Docker, a free metasearch engine with no API key, on the same
   network, behind the workers' `search` command.
 - the checks' proxy: tinyproxy in Docker (checks_proxy.Dockerfile), on the default bridge and on
-  ssf-checks, an internal Docker network with no other way out. A check with network
-  "registries" (checks.py) joins ssf-checks and reaches only the hosts in the proxy's filter:
+  simplesf-checks, an internal Docker network with no other way out. A check with network
+  "registries" (checks.py) joins simplesf-checks and reaches only the hosts in the proxy's filter:
   package registries, plus that check's extra_domains while it runs.
 
 It writes the unit files to ~/.config/systemd/user/, reloads systemd, and (re)starts them. Every
-service gets the config folder (settings.CONFIG_DIR) in SSF_CONFIG. Both the timer's service and
+service gets the config folder (settings.CONFIG_DIR) in SIMPLESF_CONFIG. Both the timer's service and
 the bridge start agents in their own processes, so they use KillMode=process to let agents
 outlive them. The timer's cycle deploys new platform code itself (self_update.py), and reruns
 this installer when it changes. Running it by hand is safe too and restarts the bridge. The
@@ -69,13 +69,13 @@ from simplesoftwarefactory.checks.engines.docker import PROXY_IMAGE, write_proxy
 # ------------------------------------
 
 # Unit names and location
-UNIT_NAME = "ssf-dispatch"
-SYNC_UNIT_NAME = "ssf-sync"
-BRIDGE_UNIT_NAME = "ssf-discord"
-PAGES_UNIT_NAME = "ssf-pages"
-LLM_UNIT_NAME = "ssf-local-model"
-SEARCH_UNIT_NAME = "ssf-search"
-PROXY_UNIT_NAME  = "ssf-checks-proxy"
+UNIT_NAME = "simplesf-dispatch"
+SYNC_UNIT_NAME = "simplesf-sync"
+BRIDGE_UNIT_NAME = "simplesf-discord"
+PAGES_UNIT_NAME = "simplesf-pages"
+LLM_UNIT_NAME = "simplesf-local-model"
+SEARCH_UNIT_NAME = "simplesf-search"
+PROXY_UNIT_NAME  = "simplesf-checks-proxy"
 UNIT_DIR = Path.home() / ".config" / "systemd" / "user"
 
 # The search server: pinned, with its settings (and secret key) kept in the state directory
@@ -127,7 +127,7 @@ Description=SimpleSoftwareFactory board sync
 Type=oneshot
 WorkingDirectory={repo_root}
 Environment=PATH={path}
-Environment=SSF_CONFIG={config_dir}
+Environment=SIMPLESF_CONFIG={config_dir}
 ExecStart={python} -m simplesoftwarefactory.commands.dispatch sync
 KillMode=process
 """
@@ -144,7 +144,7 @@ Description=SimpleSoftwareFactory dispatcher cycle
 Type=oneshot
 WorkingDirectory={repo_root}
 Environment=PATH={path}
-Environment=SSF_CONFIG={config_dir}
+Environment=SIMPLESF_CONFIG={config_dir}
 {self_update}ExecStart={python} -m simplesoftwarefactory.commands.dispatch cycle
 KillMode=process
 """
@@ -159,7 +159,7 @@ After=network-online.target
 Type=simple
 WorkingDirectory={repo_root}
 Environment=PATH={path}
-Environment=SSF_CONFIG={config_dir}
+Environment=SIMPLESF_CONFIG={config_dir}
 Environment=PYTHONUNBUFFERED=1
 ExecStart={python} -m simplesoftwarefactory.commands.chat
 Restart=always
@@ -180,7 +180,7 @@ After=network-online.target
 Type=simple
 WorkingDirectory={repo_root}
 Environment=PATH={path}
-Environment=SSF_CONFIG={config_dir}
+Environment=SIMPLESF_CONFIG={config_dir}
 Environment=PYTHONUNBUFFERED=1
 ExecStart={python} -m simplesoftwarefactory.commands.pages
 Restart=always
@@ -251,7 +251,7 @@ ExecStartPre=-/usr/bin/docker rm -f {container}
 ExecStartPre=/bin/sh -c '/usr/bin/docker network inspect {network} >/dev/null 2>&1 || \\
   /usr/bin/docker network create --internal {network}'
 ExecStartPre=/usr/bin/docker build -q -t {image} -f {dockerfile} {context}
-ExecStart=/usr/bin/docker run --rm --name {container} -v {config}:/etc/ssf-proxy:ro {image}
+ExecStart=/usr/bin/docker run --rm --name {container} -v {config}:/etc/simplesf-proxy:ro {image}
 ExecStartPost=/bin/sh -c 'sleep 3; /usr/bin/docker network connect {network} {container}'
 ExecStop=/usr/bin/docker stop {container}
 Restart=always
@@ -485,7 +485,7 @@ def test_file() -> None:
 
     # The platform's services get the config folder
     rendered = SERVICE_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py", self_update="")
-    assert "Environment=SSF_CONFIG=/c" in rendered and "SELF_UPDATE" not in rendered
+    assert "Environment=SIMPLESF_CONFIG=/c" in rendered and "SELF_UPDATE" not in rendered
     updating = SERVICE_TEMPLATE.format(
         repo_root="/r",
         path="/bin",
@@ -498,11 +498,12 @@ def test_file() -> None:
     # The sync unit runs only the review pass, on its own timer every 2 minutes, never self-update
     syncing = SYNC_SERVICE_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py")
     assert "ExecStart=py -m simplesoftwarefactory.commands.dispatch sync" in syncing and "SELF_UPDATE" not in syncing
-    assert "OnCalendar=*:0/2" in SYNC_TIMER_TEMPLATE and SYNC_UNIT_NAME == "ssf-sync"
+    assert "OnCalendar=*:0/2" in SYNC_TIMER_TEMPLATE and SYNC_UNIT_NAME == "simplesf-sync"
 
     # The pages unit serves the platform's own pages with the same config
     serving = PAGES_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py")
-    assert "ExecStart=py -m simplesoftwarefactory.commands.pages" in serving and "Environment=SSF_CONFIG=/c" in serving
+    assert "ExecStart=py -m simplesoftwarefactory.commands.pages" in serving
+    assert "Environment=SIMPLESF_CONFIG=/c" in serving
 
     # Done
     print(f"All tests passed for {__file__}")

@@ -74,7 +74,7 @@ COMMAND_TIMEOUT_SECONDS = 60
 DETAIL_CHARS = 300
 
 # The platform's commands a fix names
-COMMAND_PREFIX = "ssf"
+COMMAND_PREFIX = "simplesf"
 
 # The command-line tool each agent engine runs, and how to get it
 AGENT_TOOLS = {
@@ -126,7 +126,7 @@ def check_config() -> List[Check]:
     """
 
     # The config file, or how to make it (or move one of the older layout)
-    where = f"{CONFIG_PATH} (`ssf --config FILE` or {CONFIG_VARIABLE} names another)"
+    where = f"{CONFIG_PATH} (`simplesf --config FILE` or {CONFIG_VARIABLE} names another)"
     if not CONFIG_PATH.is_file():
         fix = explain_missing_config(CONFIG_PATH, clone_root=CLONE_ROOT)
         return [Check(name="Config", is_ok=False, detail=f"{CONFIG_PATH} is missing", fix=fix)]

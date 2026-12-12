@@ -1,6 +1,6 @@
 # This machine's settings: who the platform works for, its tools, the schedule, and the projects it
-# runs. `ssf setup` writes your own, in the per-user config folder (`ssf config path` says where);
-# `ssf --config FILE` or the SSF_CONFIG environment variable names another file.
+# runs. `simplesf setup` writes your own, in the per-user config folder (`simplesf config path` says where);
+# `simplesf --config FILE` or the SIMPLESF_CONFIG environment variable names another file.
 
 version = 1                          # Optional: this file's format
 
@@ -67,7 +67,7 @@ max_concurrent_runs = 1              # Most workers running at once, across all 
 #                                    # kiro, or qwen_code to use the local model below
 
 # Optional: a local model server on this machine's GPU, for Qwen Code members.
-# `ssf install-services` runs it as a service. Download the model file first.
+# `simplesf install-services` runs it as a service. Download the model file first.
 # [model_server]
 # name = "gpu-box"                   # Its account's name, used by members with billing = "local"
 # description = "llama.cpp, Qwen3 30B-A3B Q4_K_M"
@@ -86,7 +86,7 @@ max_concurrent_runs = 1              # Most workers running at once, across all 
 # key = "TEAM_ANTHROPIC_KEY"         # The .env variable holding the API key
 # max_runs = 2                       # Optional: most runs on this account at once
 
-# The projects this machine runs. `ssf init` (in a repo), `ssf add` and `ssf new-project` add them.
+# The projects this machine runs. `simplesf init` (in a repo), `simplesf add` and `simplesf new-project` add them.
 #
 # A project's own settings (name, repo, team, daily cap) live in a file in its repo,
 # .simplesf/project.toml, so they travel with it: see project.toml beside this file. The block here then

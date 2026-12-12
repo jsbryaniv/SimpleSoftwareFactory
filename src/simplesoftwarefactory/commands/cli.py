@@ -1,17 +1,17 @@
 # Documentation
 """
-The `ssf` Command
+The `simplesf` Command
 
 The one command a pip install puts on the path. It names the platform's commands and hands the rest of the line to
-the one asked for, so `ssf dispatch status` is `python -m simplesoftwarefactory.commands.dispatch status`. A command
-is imported only when it is asked for, so `ssf` alone lists them without loading any engine.
+the one asked for, so `simplesf dispatch status` is `python -m simplesoftwarefactory.commands.dispatch status`. A
+command is imported only when it is asked for, so `simplesf` alone lists them without loading any engine.
 
 Usage:
-    ssf                     list the commands
-    ssf --version           the installed version
-    ssf COMMAND --help      one command's own usage
-    ssf COMMAND ARGUMENTS   run it
-    ssf --config FILE COMMAND ...   use another config file than the default (the same as setting SSF_CONFIG)
+    simplesf                     list the commands
+    simplesf --version           the installed version
+    simplesf COMMAND --help      one command's own usage
+    simplesf COMMAND ARGUMENTS   run it
+    simplesf --config FILE COMMAND ...   use another config file than the default (the same as setting SIMPLESF_CONFIG)
 
 Nothing of the platform is imported before the config is chosen: where its files are is worked out once, when the
 first module loads (folders.py).
@@ -35,7 +35,7 @@ from importlib.metadata import version
 # ------------------------------------
 
 # The program's name
-PROGRAM = "ssf"
+PROGRAM = "simplesf"
 
 # The package the commands' modules are in
 COMMANDS_PACKAGE = "simplesoftwarefactory.commands"
@@ -69,7 +69,7 @@ PACKAGE = "simplesoftwarefactory"
 
 # The option that names the config file, and the variable it sets for this process and those it starts
 CONFIG_OPTION   = "--config"
-CONFIG_VARIABLE = "SSF_CONFIG"
+CONFIG_VARIABLE = "SIMPLESF_CONFIG"
 
 
 # ------------------------------------
@@ -101,7 +101,7 @@ def get_module_name(command: str) -> str | None:
 # Write the list of commands
 def format_usage() -> str:
     """
-    Return the text `ssf` prints when no command is named.
+    Return the text `simplesf` prints when no command is named.
 
     --- Returns ---
         The usage and the commands, one per line.
@@ -131,7 +131,7 @@ def main(
     environment: MutableMapping[str, str] | None = None,
 ) -> None:
     """
-    Entry point for the `ssf` command.
+    Entry point for the `simplesf` command.
 
     --- Arguments ---
     arguments_line
@@ -219,12 +219,12 @@ def test_file() -> None:
     # A command run before the platform is set up ends with one line saying so
     from simplesoftwarefactory.folders import ConfigMissingError
     def fail(line: Sequence[str]) -> None:
-        raise ConfigMissingError("No config. Run `ssf setup`.")
+        raise ConfigMissingError("No config. Run `simplesf setup`.")
     try:
         main(["doctor"], load=lambda module_name: SimpleNamespace(main=fail))
         raise AssertionError("a missing config went unreported")
     except SystemExit as error:
-        assert str(error) == "ssf: No config. Run `ssf setup`."
+        assert str(error) == "simplesf: No config. Run `simplesf setup`."
 
     # The config file named on the line is recorded for the command, in either spelling, and taken off the line
     for config_line in (["--config", "/x/work.toml"], ["--config=/x/work.toml"]):

@@ -314,7 +314,7 @@ def test_file() -> None:
                 env: Dict[str, str],
                 **options: object,
             ) -> subprocess.CompletedProcess[str]:
-            calls.append((line[1:], env["SSF_ROLE"], cwd))
+            calls.append((line[1:], env["SIMPLESF_ROLE"], cwd))
             is_refused = "close" in line
             return subprocess.CompletedProcess(
                 args=line,
@@ -335,7 +335,7 @@ def test_file() -> None:
         watcher = CommandWatcher(
             folder=folder,
             commands=("board",),
-            environment={"SSF_ROLE": "manager"},
+            environment={"SIMPLESF_ROLE": "manager"},
             run=run_recorded,
             interval=0.02,
         )

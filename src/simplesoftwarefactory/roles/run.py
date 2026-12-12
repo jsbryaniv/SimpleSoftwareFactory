@@ -43,7 +43,7 @@ from simplesoftwarefactory.usage_limits import format_reset, get_limit_since, re
 # ------------------------------------
 
 # The variable that tells the board command which role runs it
-ROLE_VARIABLE = "SSF_ROLE"
+ROLE_VARIABLE = "SIMPLESF_ROLE"
 
 # How many characters of a reply are kept as a run's summary in the run log
 SUMMARY_CHARS = 500

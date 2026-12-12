@@ -1,7 +1,7 @@
 # The local worker's container: Qwen Code plus the tools a card needs (git, Python, uv, ripgrep).
 # Each run mounts one worker's clone of the project at /work and that worker's Qwen Code home
-# (sessions, settings) at /home/worker, and joins the ssf-local Docker network, where the local
-# model (ssf-llm) and the search server (ssf-search) answer. It has the internet but no
+# (sessions, settings) at /home/worker, and joins the simplesf-local Docker network, where the local
+# model (simplesf-llm) and the search server (simplesf-search) answer. It has the internet but no
 # credentials and nothing else from the host.
 #
 # Built by agents/engines/qwen_code/core.py (build_image), with this folder as the build context; the tag

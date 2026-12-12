@@ -91,8 +91,8 @@ SESSION_SUFFIX = ":overseer"
 
 # The variable that names the top-level agent a run is for, so the board command knows who asks or tells, and the
 # one that stops a run with only answers to pass on from asking
-TOP_AGENT_VARIABLE = "SSF_TOP_AGENT"
-NO_ASK_VARIABLE    = "SSF_NO_ASK"
+TOP_AGENT_VARIABLE = "SIMPLESF_TOP_AGENT"
+NO_ASK_VARIABLE    = "SIMPLESF_NO_ASK"
 
 # The platform's commands the overseer runs, besides the board command and the checks
 NEW_PROJECT_COMMAND  = "simplesoftwarefactory.commands.new_project"

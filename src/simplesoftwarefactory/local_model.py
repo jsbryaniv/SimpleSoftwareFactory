@@ -45,7 +45,7 @@ from dataclasses import dataclass
 # ------------------------------------
 
 # The server's container, and the name it serves its model under
-MODEL_CONTAINER = "ssf-local-model"
+MODEL_CONTAINER = "simplesf-local-model"
 MODEL_NAME      = "local"
 
 # Its port on this machine when config.toml sets none

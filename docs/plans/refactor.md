@@ -230,7 +230,7 @@ Choices made along the way that are the owner's to overrule.
 12. **The web pages' password is HTTP Basic over plain HTTP.** Fine on one machine or a trusted network;
     anything wider needs HTTPS in front.
 13. **Names kept for now:** the state table `cross_pulls`, the column `discord_message_id`, the service unit
-    `ssf-discord`, and `scripts/discord_bridge.py`. Renaming them touches the live install's data.
+    `simplesf-discord`, and `scripts/discord_bridge.py`. Renaming them touches the live install's data.
 14. **A worker added to a team becomes assignable after the next cycle** (when the board is prepared again).
 15. **The daily and monthly texts say "the owner"** where they used a name.
 16. **Only a manager can turn its sandbox on.** Workers are always sandboxed; the overseer and secretary keep

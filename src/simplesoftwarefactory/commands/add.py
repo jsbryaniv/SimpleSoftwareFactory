@@ -3,13 +3,13 @@
 Add Command
 
 Adds a repo to this machine's projects. The repo carries its own settings in `.simplesf/project.toml` (written by
-`ssf init` or `ssf new-project`, perhaps on someone else's machine), so adding it is one line in the config: its
-folder. From then on the platform works its cards along with every other project's.
+`simplesf init` or `simplesf new-project`, perhaps on someone else's machine), so adding it is one line in the
+config: its folder. From then on the platform works its cards along with every other project's.
 
 Usage:
-    ssf add                  # the repo you are in
-    ssf add ~/Code/Garden    # another one
-    ssf add --paused         # listed, but not worked until `active = false` is taken out of its block
+    simplesf add                  # the repo you are in
+    simplesf add ~/Code/Garden    # another one
+    simplesf add --paused         # listed, but not worked until `active = false` is taken out of its block
 """
 
 # Annotation imports
@@ -101,7 +101,7 @@ def add_project(folder: Path, *, config_path: Path = CONFIG_PATH, is_active: boo
     if repo_root is None:
         raise ValueError(f"{folder} is not in a git repo.")
     if not (repo_root / PROJECT_FILE).is_file():
-        raise ValueError(f"{repo_root} has no {PROJECT_FILE.as_posix()}. Run `ssf init` there to make it.")
+        raise ValueError(f"{repo_root} has no {PROJECT_FILE.as_posix()}. Run `simplesf init` there to make it.")
 
     # List it, and name it as the registry now knows it
     registry = register_project(get_folder_text(repo_root), config_path=config_path, is_active=is_active)
@@ -169,7 +169,7 @@ def test_file() -> None:
         (garden / ".git").mkdir(parents=True)
         (garden / "beds").mkdir()
         assert find_repo_root(garden / "beds") == garden and find_repo_root(root) is None
-        for folder, expected in ((root, "not in a git repo"), (garden, "ssf init")):
+        for folder, expected in ((root, "not in a git repo"), (garden, "simplesf init")):
             try:
                 add_project(folder, config_path=config_path)
                 raise AssertionError(f"Expected {expected!r}")

@@ -9,12 +9,12 @@ want them. It never overwrites an existing config.toml or .env: edit those by ha
 the config's folder becomes a git repo of its own (.env kept out of it), so its history is kept and the platform
 commits its own edits there.
 
-The config is the per-user one, or the file `ssf --config` or SSF_CONFIG names (folders.py). A config that is not the
-default one also gets a state folder of its own beside it.
+The config is the per-user one, or the file `simplesf --config` or SIMPLESF_CONFIG names (folders.py). A config that
+is not the default one also gets a state folder of its own beside it.
 
 Usage:
-    ssf setup         # answer the questions
-    ssf doctor        # then check everything
+    simplesf setup         # answer the questions
+    simplesf doctor        # then check everything
 """
 
 # Annotation imports
@@ -67,7 +67,7 @@ run_time_limit_minutes = 180         # Safety net: a run still going is stopped 
 stall_hours = 6                      # An In Progress card with no run this long is reported
 max_concurrent_runs = 1              # Most workers running at once, across all projects
 
-# The projects this machine runs. `ssf init`, `ssf add` and `ssf new-project` add them below.
+# The projects this machine runs. `simplesf init`, `simplesf add` and `simplesf new-project` add them below.
 """
 
 # The line that gives a config other than the default one its own state folder
@@ -252,7 +252,7 @@ def run_setup(config_path: Path = CONFIG_PATH, *, read: Callable[[str], str] = i
     """
 
     # Where the cards and the chat are
-    print(f"Config: {config_path} (`ssf --config FILE` or {CONFIG_VARIABLE} names another).\n")
+    print(f"Config: {config_path} (`simplesf --config FILE` or {CONFIG_VARIABLE} names another).\n")
     answers = {"owner": ask("Your name, as the agents should call you", read=read)}
     print("\nThe platform can serve its own board and chat pages, which need nothing else set up.")
     answers["board_engine"] = ask_choice("Where are the cards kept?", list(BOARDS), read=read)
@@ -308,7 +308,7 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
     """
     argparse.ArgumentParser(prog="setup", description="Make this machine's config.").parse_args(arguments_line)
     run_setup()
-    print("Next: `ssf doctor` checks everything; `ssf init` inside a repo makes it a project.")
+    print("Next: `simplesf doctor` checks everything; `simplesf init` inside a repo makes it a project.")
 
 
 # ------------------------------------

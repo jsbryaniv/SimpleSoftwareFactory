@@ -47,10 +47,10 @@ from simplesoftwarefactory.folders import CLONE_ROOT
 # ------------------------------------
 
 # Set by the timer's service unit; without it, nothing updates
-SELF_UPDATE_VARIABLE = "SSF_SELF_UPDATE"
+SELF_UPDATE_VARIABLE = "SIMPLESF_SELF_UPDATE"
 
 # Set after an update, when the cycle restarts itself in the new code
-UPDATED_VARIABLE = "SSF_UPDATED"
+UPDATED_VARIABLE = "SIMPLESF_UPDATED"
 
 # The branch the platform runs
 BRANCH = "main"
@@ -60,7 +60,7 @@ PYPROJECT  = "pyproject.toml"
 INSTALLER  = "scripts/install_services.py"
 
 # The Discord bridge's service
-BRIDGE_UNIT = "ssf-discord.service"
+BRIDGE_UNIT = "simplesf-discord.service"
 
 # Seconds allowed for the install, the check for pytest, and the tests
 INSTALL_TIMEOUT_SECONDS    = 600

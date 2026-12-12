@@ -1,6 +1,6 @@
 # Documentation
 """
-Runs the `ssf` command, so `python -m simplesoftwarefactory` works where the command itself is not on the path.
+Runs the `simplesf` command, so `python -m simplesoftwarefactory` works where the command itself is not on the path.
 """
 
 # Annotation imports
