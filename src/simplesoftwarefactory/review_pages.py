@@ -63,6 +63,7 @@ STYLE = """
   header { display: flex; gap: .75rem; align-items: baseline; padding: .7rem 1rem; border-bottom: 1px solid var(--line);
            font-size: .85rem; color: var(--dim); }
   header .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header .home { font-size: 1rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
   #deck { flex: 1; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
           scrollbar-width: none; }
   #deck::-webkit-scrollbar { display: none; }
@@ -95,6 +96,7 @@ STYLE = """
   button.plain { flex: 1; padding: .9rem 0; border: 1px solid var(--line); border-radius: 10px; background: none;
                  color: inherit; font: inherit; cursor: pointer; }
   footer .decided { flex: 1; text-align: center; }
+  footer a.plain { text-align: center; text-decoration: none; }
   dialog { width: min(34rem, 94vw); border: 1px solid var(--line); border-radius: 12px; padding: 1.2rem; }
   dialog h2 { margin: 0 0 .6rem; font-size: 1.15rem; }
   dialog textarea { width: 100%; min-height: 9rem; padding: .6rem; border: 1px solid var(--line); border-radius: 8px;
@@ -121,7 +123,10 @@ REVIEW_PAGE = """<!DOCTYPE html>
 <style>__STYLE__</style>
 </head>
 <body>
-<header><span class="name">__PROJECT__ · __CARD__</span><span id="count"></span><a href="/reviews">All</a></header>
+<header>
+  <a class="home" href="__LIST__">‹ Reviews</a>
+  <span class="name">__PROJECT__ · __CARD__</span><span id="count"></span>
+</header>
 <div id="deck">__SLIDES__</div>
 <footer><div class="row">
   <button class="step" id="back" aria-label="Previous slide">‹</button>
@@ -283,7 +288,8 @@ def render_slide(review: Review, slide: Slide) -> str:
 def render_review(review: Review) -> str:
     """
     Return a review's page: a cover made from the card, the worker's slides, and a last slide with the full summary
-    and what the platform found itself. The buttons stay under the slides until the owner has decided.
+    and what the platform found itself. The buttons stay under the slides until the owner has decided; then a link
+    back to the list stands beside the decision.
 
     --- Arguments ---
     review
@@ -327,7 +333,8 @@ def render_review(review: Review) -> str:
                   '<button class="big yes" data-decision="approve">Approve</button>')
     else:
         name = DECISION_NAMES.get(review.decision, review.decision)
-        footer = f'<div class="decided"><b>{html.escape(name)}</b> · {html.escape(review.decided_at[:10])}</div>'
+        footer = (f'<div class="decided"><b>{html.escape(name)}</b> · {html.escape(review.decided_at[:10])}</div>'
+                  f'<a class="plain" href="{LIST_PATH}">All reviews</a>')
 
     # Fill the page
     def wrap(parts: List[str]) -> str:
@@ -336,6 +343,7 @@ def render_review(review: Review) -> str:
     page = (
         REVIEW_PAGE
         .replace("__STYLE__", STYLE)
+        .replace("__LIST__", LIST_PATH)
         .replace("__SLIDES__", "".join(slides))
         .replace("__FOOTER__", footer)
         .replace("__TITLE__", html.escape(review.card_title))
@@ -542,6 +550,7 @@ def test_file() -> None:
         assert page is not None
         text = page.body.decode()
         assert "Sent back for changes" in text and "Make them red." in text and "data-decision=" not in text
+        assert f'<a class="plain" href="{LIST_PATH}">All reviews</a>' in text
         listing = get(LIST_PATH)
         assert listing is not None and "Decided" in listing.body.decode()
 
