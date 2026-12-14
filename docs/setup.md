@@ -207,6 +207,11 @@ Revise button. The ping in `#needs-you` links to it, and `/reviews` lists every 
 are served on the machine the platform runs on, at `http://127.0.0.1:8765` unless `[web]` says
 otherwise, so out of the box the links open on that machine only.
 
+The same server has a home page at `/home`: what is waiting for you across every project, then a
+page per project with what waits there, its board and its charter. These pages only read. The
+boards on them are copies, read again every five minutes, and each says when it was read; cards
+are changed on the board itself.
+
 Whoever can open a review page can approve the work, so do not put the pages on the public
 internet. The simplest private way to reach them from a phone is [Tailscale](https://tailscale.com),
 a private network between your own devices:

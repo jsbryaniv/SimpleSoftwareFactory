@@ -34,7 +34,8 @@ import html
 # Local imports
 from simplesoftwarefactory.review_decks import DECISION_APPROVE, DECISION_REVISE, DECISIONS, IMAGE_TYPES, REVIEWS_DIR
 from simplesoftwarefactory.review_decks import get_image_path, list_reviews, load_review, record_decision
-from simplesoftwarefactory.utils.web_pages import METHOD_GET, METHOD_POST, PageReply, reply_error, reply_json
+from simplesoftwarefactory.utils.web_pages import HOME_PATH, METHOD_GET, METHOD_POST
+from simplesoftwarefactory.utils.web_pages import PageReply, reply_error, reply_json
 
 
 # ------------------------------------
@@ -105,6 +106,7 @@ STYLE = """
   #problem { color: var(--no); margin-top: .6rem; }
   main.list { max-width: 46rem; width: 100%; margin: 0 auto; padding: 1rem 1.2rem 3rem; }
   main.list h1 { font-size: 1.4rem; }
+  main.list .back { display: inline-block; margin-top: .4rem; font-weight: 600; text-decoration: none; }
   main.list h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--dim);
                  margin: 1.6rem 0 .4rem; }
   main.list a.item { display: block; padding: .7rem .9rem; margin-bottom: .5rem; border: 1px solid var(--line);
@@ -223,6 +225,7 @@ LIST_PAGE = """<!DOCTYPE html>
 </head>
 <body>
 <main class="list">
+<a class="back" href="__HOME__">‹ Home</a>
 <h1>Reviews</h1>
 __ITEMS__
 </main>
@@ -378,7 +381,7 @@ def render_list(reviews: List[Review]) -> str:
     parts += [render_item(review) for review in waiting] or ["<p>Nothing is waiting for you.</p>"]
     if len(decided) > 0:
         parts += ["<h2>Decided</h2>", *(render_item(review) for review in decided)]
-    page = LIST_PAGE.replace("__STYLE__", STYLE).replace("__ITEMS__", "".join(parts))
+    page = LIST_PAGE.replace("__STYLE__", STYLE).replace("__HOME__", HOME_PATH).replace("__ITEMS__", "".join(parts))
 
     # Return output
     return page

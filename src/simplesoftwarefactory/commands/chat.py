@@ -29,7 +29,8 @@ from simplesoftwarefactory.chat.bridge import Wakers
 from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.settings import load_settings
 from simplesoftwarefactory.board.core import get_board_url
-from simplesoftwarefactory.commands.pages import build_routes
+from simplesoftwarefactory.home_pages import BoardShelf
+from simplesoftwarefactory.commands.pages import ENGINE_WEB, build_routes, keep_boards_fresh
 from simplesoftwarefactory.dispatch.processes import start_manager_process, start_top_agent_process
 from simplesoftwarefactory.dispatch.processes import start_worker_processes
 from simplesoftwarefactory.dispatch.slots import LOCK_DIR
@@ -54,21 +55,24 @@ BRIDGE_LOCK = "chat-bridge.lock"
 # ------------------------------------
 
 # Say which chat to bridge
-def build_source(settings: Settings) -> ChatSource:
+def build_source(settings: Settings, *, shelf: BoardShelf | None = None) -> ChatSource:
     """
     Return the chat source the bridge runs on: the configured one, with the board's address added for its links,
-    and the web board's page for the web chat to serve beside its own.
+    and the platform's own pages for the web chat to serve beside its own.
 
     --- Arguments ---
     settings
         The platform's settings.
+    shelf
+        The copies of the boards the home pages show. None shows no cards.
     --- Returns ---
         The chat source.
     """
 
-    # Add the board's address, and the board's own page for a chat that serves pages
+    # Add the board's address, and the platform's own pages for a chat that serves pages
     board_url = get_board_url(settings.board) or ""
-    options = {**settings.chat.options, OPTION_BOARD_URL: board_url, OPTION_ROUTES: build_routes(settings)}
+    routes = build_routes(settings, shelf=shelf)
+    options = {**settings.chat.options, OPTION_BOARD_URL: board_url, OPTION_ROUTES: routes}
     source = replace(settings.chat, options=options)
 
     # Return output
@@ -134,7 +138,11 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
     # Run the bridge until stopped
     connection = open_state()
     try:
-        run_chat(connection, build_wakers(), source=build_source(load_settings()))
+        settings = load_settings()
+        shelf = BoardShelf()
+        if settings.chat.engine == ENGINE_WEB:
+            keep_boards_fresh(settings, shelf)
+        run_chat(connection, build_wakers(), source=build_source(settings, shelf=shelf))
     finally:
         connection.close()
         lock_file.close()
@@ -168,7 +176,7 @@ def test_file() -> None:
     source = build_source(settings)
     assert source.engine == "memory" and source.options["guild"] == "garden"
     assert source.options[OPTION_BOARD_URL] == (get_board_url(settings.board) or "")
-    assert len(source.options[OPTION_ROUTES]) == 1
+    assert len(source.options[OPTION_ROUTES]) == 2
 
     # Each waker starts its own kind of agent
     started: List[str] = []

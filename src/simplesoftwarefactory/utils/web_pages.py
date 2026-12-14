@@ -50,6 +50,9 @@ BODY_LIMIT = 200_000
 # The name the browser shows when it asks for the password
 REALM = "SimpleSoftwareFactory"
 
+# Where the page the owner starts from is, so every other page can link back to it
+HOME_PATH = "/home"
+
 # The options that say where the pages are: config.toml's [web] table
 OPTION_URL  = "url"    # The address the pages are reached at, for links
 OPTION_HOST = "host"   # The address the pages listen on, used for links when no url is set
