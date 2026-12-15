@@ -274,7 +274,7 @@ def render_text(text: str) -> str:
     return markup
 
 
-# Write one of the worker's slides
+# Write one of the deck's slides
 def render_slide(review: Review, slide: Slide) -> str:
     """Return one slide of a review as HTML."""
     parts = [f"<h2>{html.escape(slide.title)}</h2>" if slide.title != "" else "", render_text(slide.text)]
@@ -290,7 +290,7 @@ def render_slide(review: Review, slide: Slide) -> str:
 # Write the page of one review
 def render_review(review: Review) -> str:
     """
-    Return a review's page: a cover made from the card, the worker's slides, and a last slide with the full summary
+    Return a review's page: a cover made from the card, the manager's slides, and a last slide with the full summary
     and what the platform found itself. The buttons stay under the slides until the owner has decided; then a link
     back to the list stands beside the decision.
 
@@ -302,8 +302,9 @@ def render_review(review: Review) -> str:
     """
 
     # The cover: what was asked, and the one sentence on what was done
+    names = (review.project, review.worker)
     cover = [
-        f'<div class="eyebrow">{html.escape(review.project)} · {html.escape(review.worker)}</div>',
+        f'<div class="eyebrow">{html.escape(" · ".join(part for part in names if part != ""))}</div>',
         f"<h1>{html.escape(review.card_title)}</h1>",
         f'<div class="lead">{render_text(review.headline)}</div>',
     ]
@@ -328,7 +329,7 @@ def render_review(review: Review) -> str:
         warnings = "\n".join(f"- {warning}" for warning in review.warnings)
         last += ["<h3>Problems with the deck</h3>", f'<div class="warn">{render_text(warnings)}</div>']
     if len(review.slides) == 0:
-        last.append("<p>The worker wrote no slides for this review.</p>")
+        last.append("<p>This review has no slides.</p>")
 
     # The buttons, or what was decided
     if review.decision == "":

@@ -4,7 +4,8 @@ Review Decks
 
 Defines the short slide deck the owner reviews finished work from, and keeps each review on this machine.
 
-A worker whose card will wait for the owner writes a deck beside its outcome file (see DECK_DIR_RELATIVE):
+A project's manager presents each card that waits for the owner (see dispatch/present). It writes a deck in its
+checkout (see DECK_DIR_RELATIVE):
 
     {
       "slides": [
@@ -12,14 +13,13 @@ A worker whose card will wait for the owner writes a deck beside its outcome fil
       ]
     }
 
-Images are PNG, JPEG, GIF or WebP files in the same folder, named by a slide's "image". The platform reads the deck
-when the run ends, adds what it knows itself (the card, the headline, the pull request, the files changed), and keeps
-the whole as one review: a folder under REVIEWS_DIR, named by a key nobody can guess, holding the review as JSON and
-its images. The owner's decision is written into the same file.
+Images are PNG, JPEG, GIF or WebP files in the same folder, named by a slide's "image". When the manager presents
+the card, the platform reads the deck, adds what it knows itself (the card, the headline, the worker's summary, the
+pull requests), and keeps the whole as one review: a folder under REVIEWS_DIR, named by a key nobody can guess,
+holding the review as JSON and its images. The owner's decision is written into the same file.
 
-Lenient fields: a deck is optional, and nothing in one fails a run. A slide without a title or text is dropped, a
-missing or oversized image is left out, and a deck that cannot be read counts as no deck. Each fix is recorded in the
-review's warnings, which the owner sees.
+Lenient fields: a slide without a title or text is dropped, a missing or oversized image is left out, and a deck that
+cannot be read counts as no deck. Each fix is recorded in the review's warnings, which the owner sees.
 """
 
 # Annotation imports
@@ -45,7 +45,7 @@ from simplesoftwarefactory.state.store import get_now_text
 # --- Constants
 # ------------------------------------
 
-# Where a worker writes its deck, relative to the project folder, and the deck's own file there
+# Where a manager writes a deck, relative to its checkout, and the deck's own file there
 DECK_DIR_RELATIVE = Path(".cache/agent/review")
 DECK_FILE         = "deck.json"
 
@@ -106,7 +106,7 @@ class Slide:
     text
         Its text: short paragraphs, or lines that start with "- " for a list.
     image
-        The file name of its image. In a worker's deck, a file beside the deck; in a kept review, a file in the
+        The file name of its image. In a manager's deck, a file beside the deck; in a kept review, a file in the
         review's folder. Empty for none.
     caption
         One line under the image.
@@ -136,11 +136,11 @@ class Review:
     card_title
         The card's title.
     worker
-        The team member whose run this is.
+        The team member who last worked the card, or "" when no run is on record.
     headline
-        The run's one sentence for the owner.
+        The manager's one sentence for the owner.
     summary
-        The run's full summary.
+        The full summary of the card's last run, or "".
     done_when
         The card's Done when.
     links
@@ -148,9 +148,9 @@ class Review:
     facts
         What the platform found itself, one line each, such as how many files changed.
     warnings
-        What was wrong with the worker's deck, one line each.
+        What was wrong with the deck, one line each.
     slides
-        The worker's slides.
+        The manager's slides.
     created_at
         When the review was made, as UTC ISO text.
     decision
@@ -181,7 +181,7 @@ class Review:
 
 
 # ------------------------------------
-# --- Reading a worker's deck
+# --- Reading a deck
 # ------------------------------------
 
 # Read the slides out of a decoded deck
@@ -226,16 +226,16 @@ def parse_slides(payload: object) -> Tuple[List[Slide], List[str]]:
     return slides, warnings
 
 
-# Read the deck a worker left in its folder
+# Read the deck a manager left in its checkout
 def read_deck(folder: Path) -> Tuple[List[Slide], List[str]]:
     """
     Read the deck a run left in a project folder.
 
     --- Arguments ---
     folder
-        The worker's copy of the repo.
+        The manager's checkout of the repo.
     --- Returns ---
-        The slides, each image still named as the worker named it, and one line per problem. No deck is no slides
+        The slides, each image still named as the manager named it, and one line per problem. No deck is no slides
         and no problems.
     """
 
@@ -300,7 +300,7 @@ def save_review(review: Review, *, images_dir: Path | None = None, reviews_dir: 
 
     --- Arguments ---
     review
-        The review, its slides naming images as the worker named them. Its key, token and created_at are set here.
+        The review, its slides naming images as the deck named them. Its key, token and created_at are set here.
     images_dir
         The folder those images are in. None keeps no images.
     reviews_dir
@@ -369,6 +369,13 @@ def list_reviews(*, reviews_dir: Path = REVIEWS_DIR) -> List[Review]:
     reviews = sorted((review for review in found if review is not None), key=lambda review: review.created_at)
     reviews.reverse()
     return reviews
+
+
+# Forget a review
+def drop_review(review: Review, *, reviews_dir: Path = REVIEWS_DIR) -> None:
+    """Delete a review's folder, with its images. Writes to the reviews folder."""
+    if is_key(review.key):
+        shutil.rmtree(reviews_dir / review.key, ignore_errors=True)
 
 
 # Find where one of a review's images is
@@ -493,6 +500,10 @@ def test_file() -> None:
         listed = list_reviews(reviews_dir=reviews_dir)
         assert {item.key for item in listed} == {review.key, later.key}
         assert list_reviews(reviews_dir=root / "nothing") == []
+
+        # A dropped review is gone, and the others stay
+        drop_review(later, reviews_dir=reviews_dir)
+        assert [item.key for item in list_reviews(reviews_dir=reviews_dir)] == [review.key]
 
         # Clearing the deck leaves the folder without one
         clear_deck(folder)

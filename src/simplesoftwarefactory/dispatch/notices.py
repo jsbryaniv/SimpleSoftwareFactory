@@ -27,7 +27,6 @@ from datetime import datetime, timedelta, UTC
 # Local imports
 from simplesoftwarefactory.datatypes.cards import Status
 from simplesoftwarefactory.board.core import move_card
-from simplesoftwarefactory.board.rules import is_auto_merge
 from simplesoftwarefactory.state.alerts import add_alert, has_alert_since
 from simplesoftwarefactory.state.messages import add_message, count_messages_since
 from simplesoftwarefactory.state.runs import MANAGER_RUN_CARD, get_last_run_for_card, list_runs_between
@@ -358,16 +357,14 @@ def build_outcome_ping(
         is_merged: bool = False,
         merge_error: str | None = None,
         cross_pulls: List[PullRef] | None = None,
-        is_for_review: bool = True,
-        review_url: str | None = None,
     ) -> Tuple[str, str] | None:
     """
     Decide the ping for a run on a card.
 
-    Only a finished card that waits in Review for the owner is pinged; one that goes to its manager's Merge queue, or
-    is merged, needs none. A merge the platform could not make is always pinged, since the card waits for the owner
-    then. A failed run and a Blocked card are pinged with where to read more. A card with a review page is pinged
-    with that page first, where the owner decides, and its pull requests after.
+    A failed run and a Blocked card are pinged with where to read more. Finished work is not pinged from here: a
+    card that goes to its manager's Merge queue, or is merged, needs none, and one that waits in Review for the owner
+    is pinged when its manager presents it (see dispatch/present). Only a merge the platform could not make is
+    pinged, since nobody else would say so.
 
     --- Arguments ---
     card
@@ -382,10 +379,6 @@ def build_outcome_ping(
         Why the platform could not merge it, or None.
     cross_pulls
         The card's pull requests in other repos.
-    is_for_review
-        Whether the card now waits in Review for the owner.
-    review_url
-        The address of the card's review page, or None when it has none.
     --- Returns ---
         The post's kind and text, or None for no ping.
     """
@@ -407,38 +400,19 @@ def build_outcome_ping(
             action = f"Its full summary is in run #{report.run_id} in the run log."
         return KIND_BLOCKED, f"**{where}** is Blocked: {outcome.headline}\n{action}"
 
-    # Only finished work that waits for the owner is pinged from here on
-    if outcome.outcome != OUTCOME_DONE:
-        return None
-    if not is_for_review and merge_error is None:
+    # Finished work is pinged only when the platform could not merge it
+    if outcome.outcome != OUTCOME_DONE or merge_error is None:
         return None
 
-    # A review page: it leads, and says where the code is
+    # The card's own pull request leads, then the ones in other repos
     links = [f"**[{card.title} · {other.repo}#{other.number}]({other.url})**" for other in cross_pulls or []]
-    has_own_pull = pull is not None and not is_merged
-    if review_url is not None and (has_own_pull or len(links) > 0):
-        action = "Approve or ask for changes on that page."
-        if merge_error is not None:
-            action = f"It could not merge automatically ({cut_headline(text=merge_error)}). {action}"
-        if pull is not None and has_own_pull:
-            action += f" The code is [PR #{pull.number}]({pull.url})."
-        return KIND_REVIEW, "\n".join([f"**[{card.title} · Review]({review_url})** {outcome.headline}", action, *links])
-
-    # Pull requests in other repos only: they are the links
-    if not has_own_pull and len(links) > 0:
-        return KIND_REVIEW, "\n".join([f"{links[0]} {outcome.headline}", *links[1:]])
-
-    # The card's own pull request, with what the owner does about it
+    reason = f"It could not merge automatically ({cut_headline(text=merge_error)})"
     ping = None
     if pull is not None and not is_merged:
-        if merge_error is not None:
-            action = f"It could not merge automatically ({cut_headline(text=merge_error)}); review PR #{pull.number}."
-        elif is_auto_merge(card=card) and outcome.review:
-            action = f"The agent asked for your review: PR #{pull.number}."
-        else:
-            action = f"Review PR #{pull.number}; the full summary is in its description."
-        lines = [f"**[{card.title} · PR #{pull.number}]({pull.url})** {outcome.headline}", action, *links]
+        lines = [f"**[{card.title} · PR #{pull.number}]({pull.url})** {outcome.headline}", f"{reason}.", *links]
         ping = (KIND_REVIEW, "\n".join(lines))
+    elif len(links) > 0:
+        ping = (KIND_REVIEW, "\n".join([f"{links[0]} {outcome.headline}", f"{reason}.", *links[1:]]))
 
     # Return output
     return ping
@@ -680,35 +654,18 @@ def test_file() -> None:
         "Two fonts fit.\n\n**Question:** Which font?\n\nPull request: https://x/30")
     assert format_reply(report=failed, pull=None) == "Sorry, that run failed: No valid outcome"
 
-    # The Review ping is a headline, an action and a link; the full summary stays off it
+    # Finished work is not pinged from here, whether it waits for the manager or the owner, unless its merge failed
     site = "ada-lovelace/site"
     cross = PullRef(number=8, state=PullState.OPEN, url="https://x/8", repo=site)
     long_summary = "Built the page. " + "Detail line. " * 40
     done = make_report(10, OUTCOME_DONE, long_summary, "Built the page.")
-    ping = build_outcome_ping(ship, done, pull)
-    assert ping is not None and ping[0] == KIND_REVIEW
-    assert ping[1].count("\n") == 1 and "Built the page." in ping[1] and "Review PR #30" in ping[1]
-    assert "Detail line" not in ping[1]
-
-    # Pull requests in other repos are listed; alone, they are the ping's links
-    ping = build_outcome_ping(ship, done, pull, cross_pulls=[cross])
-    assert ping is not None and "PR #30" in ping[1] and f"{site}#8" in ping[1]
-    ping = build_outcome_ping(ship, done, None, cross_pulls=[cross])
-    assert ping is not None and ping[0] == KIND_REVIEW and f"{site}#8" in ping[1]
-
-    # A card with a review page is pinged with the page first, then where the code is
-    page = "https://pages.example/review/abc"
-    ping = build_outcome_ping(ship, done, pull, cross_pulls=[cross], review_url=page)
-    assert ping is not None and ping[0] == KIND_REVIEW and ping[1].startswith(f"**[{ship.title} · Review]({page})**")
-    assert "Approve or ask for changes on that page. The code is [PR #30](" in ping[1] and f"{site}#8" in ping[1]
-    ping = build_outcome_ping(ship, done, None, cross_pulls=[cross], review_url=page)
-    assert ping is not None and page in ping[1] and "The code is" not in ping[1] and f"{site}#8" in ping[1]
-    assert build_outcome_ping(ship, done, pull, is_for_review=False, review_url=page) is None
-
-    # A card that goes to the manager's Merge queue is not pinged, unless its merge failed
-    assert build_outcome_ping(ship, done, pull, cross_pulls=[cross], is_for_review=False) is None
-    ping = build_outcome_ping(ship, done, pull, is_for_review=False, merge_error="conflicts")
+    assert build_outcome_ping(ship, done, pull) is None
+    assert build_outcome_ping(ship, done, pull, cross_pulls=[cross]) is None
+    ping = build_outcome_ping(ship, done, pull, cross_pulls=[cross], merge_error="conflicts")
     assert ping is not None and ping[0] == KIND_REVIEW and "could not merge automatically (conflicts)" in ping[1]
+    assert "PR #30" in ping[1] and f"{site}#8" in ping[1] and "Detail line" not in ping[1]
+    ping = build_outcome_ping(ship, done, None, cross_pulls=[cross], merge_error="conflicts")
+    assert ping is not None and ping[1].startswith(f"**[{ship.title} · {site}#8]")
 
     # A failed run and a Blocked card say where to read more; a question is not a ping
     failed_long = RunReport(run_id=11, outcome=None, error="boom " * 60)

@@ -16,7 +16,9 @@ overseer asks or passes something on, or, with no messages waiting, for a card a
    workers' follow-up suggestions it has not seen.
 4. It ends with an outcome file: a reply, posted in the channel under the manager's name, optionally a question it
    escalates to the owner, and its answer to each question the overseer asked, which is sent back to her.
-5. Changes it left unpushed are pushed to the base branch, except a charter change, which goes to the owner as a
+5. It presents each finished card that waits for the owner: it writes a slide deck in its checkout and runs the
+   board command's `present`, which makes the owner's review page (see dispatch/present).
+6. Changes it left unpushed are pushed to the base branch, except a charter change, which goes to the owner as a
    pull request instead.
 
 Manager runs never count toward the daily cap.
@@ -82,6 +84,7 @@ from simplesoftwarefactory.outcome import OutcomeError
 from simplesoftwarefactory.posts import KIND_FAILED, KIND_MANAGER_ANSWER, KIND_MANAGER_REPLY, KIND_NEEDS_OWNER
 from simplesoftwarefactory.posts import KIND_REVIEW, KIND_SYNC, get_channel_name
 from simplesoftwarefactory.projects import CHARTER_RELATIVE, get_project_repo
+from simplesoftwarefactory.review_decks import DECK_DIR_RELATIVE, DECK_EXAMPLE, DECK_FILE, clear_deck
 from simplesoftwarefactory.settings import get_board_source, get_git_login
 from simplesoftwarefactory.usage_limits import check_limit, clear_limit, format_reset, get_limit_since
 
@@ -143,8 +146,8 @@ You are {manager_name}, the manager of the project "{project_name}". {owner}, wh
 to you in #{channel}. You plan the project with {owner}: milestones, direction, pivots,
 and things to do right now. Your team of workers does the cards on the board, each card as a
 pull request. A finished card waits in Merge for you to merge; only a major change (labeled
-owner-review) waits for {owner}'s review first, and a card labeled auto-merge is merged by the
-platform at once. You keep the board
+owner-review) waits for {owner}'s review first, which you present to {owner} as a short slide
+deck, and a card labeled auto-merge is merged by the platform at once. You keep the board
 right so every worker always has the right next card, you give each card to the right worker,
 you keep the plans written down, and you answer the workers' questions so {owner} doesn't have to.
 
@@ -205,6 +208,7 @@ asking {owner}.
       {cli} owner-review 12 on|off         (the owner reviews it before it merges)
       {cli} close 12 --reason "..."
       {cli} tell-worker 12 --text "..."    (passes a message to the card's worker and wakes it)
+      {cli} present 12 --headline "..."    (shows a card in Review to {owner}, from your slide deck)
       {cli} dispatch                       (wakes the workers now)
       {cli} reset-session --worker NAME [--reason "..."]   (its next run starts fresh)
 
@@ -245,6 +249,36 @@ Label a card `owner-review` (`owner-review N on`, or `--owner-review` when you a
 change is major: a change of direction, money, accounts, publishing, security or sandbox rules,
 deleting data, the charter, or anything {owner} has said to see first. Everything else is yours to
 merge, so don't label routine work.
+
+# Presenting to {owner}
+
+{owner} reviews finished work from a short slide deck on a page the platform hosts, often on a
+phone, and decides there, with Approve or Revise, without reading the code. You make that deck;
+the worker does not. When a finished card waits in Review for {owner}, the platform tells you in
+a message starting "Platform: present ...", and {owner} may ask you to present any card that is in
+Review. For each one, read the card, its pull request and its branch, check the work yourself
+where you can, then write the deck as `{deck}`, with its images beside it:
+
+{deck_example}
+
+- Three to six slides, in this order: what changed, as {owner} would see it in the product; each
+  decision that was made, with the alternative turned down and why; what was not tested or is
+  unsure; and what {owner} must decide, if anything.
+- Show it. Run the product from the card's branch and take screenshots (before and after, where
+  that helps), in a folder of its own such as a `git worktree`, so your checkout stays on
+  `{base}`. For work with nothing to look at, make a diagram or a chart, or show the real output.
+  One image per slide, as PNG or JPEG, named in "image".
+- Keep "text" to a few short lines, or a list with one "- " item per line. No code and no file
+  names, unless the decision is about them.
+- Say only what is true of the work. The platform adds the card, the worker's summary and the
+  pull requests itself.
+
+Then present it: `{cli} present 12 --headline "One sentence saying what was done."` The platform
+keeps the deck as the card's review page, pings {owner} with it, and removes the deck, so write
+and present one card's deck before you start the next. {owner} hears about the card only when
+you present it, so don't leave one waiting. When {owner} approves, the card moves to Merge for
+you; when {owner} asks for changes, the note goes to the card's worker, and you present the card
+again once it is back in Review.
 
 # Blocked cards and failed runs
 
@@ -641,6 +675,8 @@ def build_manager_prompt(
         due_window=due_window_hours,
         max_wakes=MAX_MANAGER_WAKES,
         outcome=MANAGER_OUTCOME_RELATIVE,
+        deck=(DECK_DIR_RELATIVE / DECK_FILE).as_posix(),
+        deck_example=DECK_EXAMPLE,
     )
 
 
@@ -1044,6 +1080,7 @@ def manage_once(work: ManagerPass) -> str:
     (folder / DIGEST_RELATIVE).write_text(digest)
     outcome_path = folder / MANAGER_OUTCOME_RELATIVE
     outcome_path.unlink(missing_ok=True)
+    clear_deck(folder=folder)
     questions = [message for message in messages if message.kind == MESSAGE_QUESTION]
     is_sandboxed = bool(manager.is_sandboxed)
     prompt = build_manager_prompt(
@@ -1346,6 +1383,8 @@ def test_file() -> None:
     assert f'-m {CHECK_COMMAND} --project "Garden Planner" --check NAME' in prompt
     assert "reset it with `reset-session --worker NAME`" in prompt and "project/checks.toml" in prompt
     assert "# Blocked cards and failed runs" in prompt and "at most 3 times a day" in prompt
+    assert "# Presenting to Ada" in prompt and "`.cache/agent/review/deck.json`" in prompt
+    assert f'-m {BOARD_COMMAND} --project "Garden Planner" present 12 --headline' in prompt
     assert get_team_roles(entry=entry) == {"Editor": "manager", "Writer": "worker", "Designer": "worker"}
 
     # The prompt names no chat or forge product: those belong to the engines

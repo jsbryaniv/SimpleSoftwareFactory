@@ -26,9 +26,8 @@ from pathlib import Path
 
 # Local imports
 from simplesoftwarefactory.outcome import OUTCOME_EXAMPLE
-from simplesoftwarefactory.board.rules import get_card_slug, is_owner_review
+from simplesoftwarefactory.board.rules import get_card_slug
 from simplesoftwarefactory.projects import CHARTER_RELATIVE, OUTCOME_RELATIVE, PROGRESS_DIR_RELATIVE
-from simplesoftwarefactory.review_decks import DECK_DIR_RELATIVE, DECK_EXAMPLE, DECK_FILE
 
 
 # ------------------------------------
@@ -157,31 +156,6 @@ AUTO_MERGE_TEXT = (
     " are unsure it is right, add `\"review\": true` to the outcome file and {owner} will review it"
     " first."
 )
-
-# Extra section on the slides the owner reviews finished work from (see review_decks)
-REVIEW_DECK_TEMPLATE = """# Review deck
-
-{owner} reviews finished work from a short slide deck, often on a phone, and decides there without
-reading the code. {when} Write it as `{deck}`, with its images beside it:
-
-{example}
-
-- Three to six slides, in this order: what changed, as {owner} would see it in the product; each
-  decision you made, with the alternative you turned down and why; what you did not test or are
-  unsure of; and what {owner} must decide, if anything.
-- Show it. Run the product and take screenshots (before and after, where that helps). For work
-  with nothing to look at, make a diagram or a chart, or show the real output. One image per
-  slide, as PNG or JPEG, named in "image".
-- Keep "text" to a few short lines, or a list with one "- " item per line. No code and no file
-  names, unless the decision is about them.
-- Say only what is true of this run. The platform adds the card, your headline and summary, the
-  pull request and the number of files changed itself.
-
-"""
-
-# When a worker writes a deck: always for a card the owner reviews, else only when it asks for the review
-DECK_ALWAYS_TEXT = 'This card is labeled owner-review, so write one when you report "done".'
-DECK_ASKED_TEXT  = 'Write one only when you report "done" and add `"review": true` to the outcome file.'
 
 # Extra section for a project with checks: real builds and tests the platform runs (the checks package)
 CHECKS_TEMPLATE = """# Checks
@@ -326,12 +300,6 @@ def build_task_prompt(
             review_text=review_text,
             owner=project.owner,
         )
-        branch_section += REVIEW_DECK_TEMPLATE.format(
-            owner=project.owner,
-            when=DECK_ALWAYS_TEXT if is_owner_review(card=card) else DECK_ASKED_TEXT,
-            deck=(DECK_DIR_RELATIVE / DECK_FILE).as_posix(),
-            example=DECK_EXAMPLE,
-        )
     if checks:
         lines = "\n".join(f"- `{check.name}`: {check.description} (up to "
                           f"{check.timeout_minutes} min)" for check in checks)
@@ -425,13 +393,8 @@ def test_file() -> None:
     assert "git merge origin/main" in prompt_branch
     assert "Its manager merges it" in prompt_branch and "owner-review" in prompt_branch
 
-    # It is told how to write a review deck: always for a card the owner reviews, else only when it asks for one
-    assert "# Review deck" in prompt_branch and ".cache/agent/review/deck.json" in prompt_branch
-    assert DECK_ASKED_TEXT in prompt_branch and DECK_ALWAYS_TEXT not in prompt_branch
-    from dataclasses import replace
-    card_reviewed = replace(card, labels=("owner-review",))
-    prompt_reviewed = build_task_prompt(project=project, card=card_reviewed, branch="card/1-x", base="main")
-    assert DECK_ALWAYS_TEXT in prompt_reviewed and "# Review deck" not in prompt
+    # It writes no review deck: the manager presents finished work to the owner
+    assert "deck" not in prompt_branch
 
     # A project with checks is told each one, with its time limit; without, nothing
     from simplesoftwarefactory.checks.specs import CheckSpec as Spec

@@ -24,6 +24,7 @@ Usage (with --project, as named in config.toml):
     ... reset-session --worker NAME [--reason "..."]
     ... open-pull --branch NAME --title "..." --body-file body.md [--card 12] [--base main]
     ... merge-pull 34 --head COMMIT [--repo owner/name]
+    ... present 12 --headline "..."                (a manager's: its slide deck becomes the owner's review page)
     ... tell-manager --text "..."                  (a top-level agent's)
     ... ask-manager --text "..."                   (a top-level agent's; the answer comes back to it)
 
@@ -68,6 +69,7 @@ from simplesoftwarefactory.state.messages import MESSAGE_RELAYED, add_message
 from simplesoftwarefactory.state.reminders import cancel_reminder, get_reminder, list_reminders
 from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.dispatch.access import check_card_access
+from simplesoftwarefactory.dispatch.present import present_card
 from simplesoftwarefactory.dispatch.processes import start_manager_process, start_top_agent_process
 from simplesoftwarefactory.dispatch.processes import start_worker_processes
 from simplesoftwarefactory.dispatch.pulls import link_card_pulls
@@ -77,7 +79,7 @@ from simplesoftwarefactory.roles.board_actions import ACTION_SET_OWNER_REVIEW, A
 from simplesoftwarefactory.projects import ROLE_MANAGER
 from simplesoftwarefactory.roles.board_actions import apply_actions, validate_action
 from simplesoftwarefactory.projects import ROLE_WORKER
-from simplesoftwarefactory.roles.manager import format_digest_card, get_team_roles
+from simplesoftwarefactory.roles.manager import MANAGER_DIR, format_digest_card, get_manager_folder, get_team_roles
 from simplesoftwarefactory.roles.overseer import NO_ASK_VARIABLE, TOP_AGENT_VARIABLE
 from simplesoftwarefactory.roles.questions import ask_manager
 from simplesoftwarefactory.roles.reminders import format_reminder, set_reminder
@@ -88,6 +90,7 @@ from simplesoftwarefactory.posts import KIND_RELAYED
 from simplesoftwarefactory.projects import get_project_repo
 from simplesoftwarefactory.registry import find_entry, find_entry_at, find_member, load_registry
 from simplesoftwarefactory.repos import find_bad_repos, parse_repos
+from simplesoftwarefactory.review_decks import REVIEWS_DIR
 from simplesoftwarefactory.settings import get_board_source, get_git_login, load_settings
 
 
@@ -111,6 +114,7 @@ COMMAND_DISPATCH      = "dispatch"
 COMMAND_RESET_SESSION = "reset-session"
 COMMAND_OPEN_PULL     = "open-pull"
 COMMAND_MERGE_PULL    = "merge-pull"
+COMMAND_PRESENT       = "present"
 COMMAND_TELL_MANAGER  = "tell-manager"
 COMMAND_ASK_MANAGER   = "ask-manager"
 COMMAND_REMIND        = "remind-overseer"
@@ -163,6 +167,10 @@ class BoardCall:
         Starts the manager of a project, by project name.
     start_top_agent
         Starts a top-level agent, by its name.
+    manager_dir
+        The folder the managers' checkouts are in, where a manager writes its slide deck.
+    reviews_dir
+        The folder the owner's reviews are kept in.
     """
 
     settings        : Settings
@@ -173,6 +181,8 @@ class BoardCall:
     start_workers   : Callable[[str], Any] = start_worker_processes
     start_manager   : Callable[[str], Any] = start_manager_process
     start_top_agent : Callable[[str], Any] = start_top_agent_process
+    manager_dir     : Path = MANAGER_DIR
+    reviews_dir     : Path = REVIEWS_DIR
 
     # The role the command is run in
     @property
@@ -732,6 +742,22 @@ def run_project_command(call: BoardCall, arguments: argparse.Namespace) -> List[
             return [f"{FAILED_PREFIX} merge pull request #{arguments.number} in {repo_pull}: {error}"]
         return [f"Merged pull request #{arguments.number} in {repo_pull}."]
 
+    # Presenting a card in Review to the owner, from the deck in the manager's checkout
+    if command == COMMAND_PRESENT:
+        if call.role == ROLE_WORKER:
+            raise ValueError(f"Workers can't use {command}; the project's manager presents your card.")
+        board = load_board(get_board_source(call.settings, repo=repo))
+        line = present_card(
+            call.settings,
+            call.connection,
+            entry,
+            find_card_by_number(board, number=arguments.card),
+            headline=arguments.headline,
+            folder=get_manager_folder(project.name, manager_dir=call.manager_dir),
+            reviews_dir=call.reviews_dir,
+        )
+        return [line]
+
     # Changing the board
     lines = change_board(call, entry, repo, arguments)
 
@@ -870,6 +896,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser_merge.add_argument("--head", required=True, help="The head commit it must still end at.")
     parser_merge.add_argument("--repo", help="Its repo (default: the project's), as owner/name.")
 
+    # The owner's review page
+    parser_present = commands.add_parser(COMMAND_PRESENT, help="Put a card in Review before the owner, as slides.")
+    parser_present.add_argument("card", type=int)
+    parser_present.add_argument("--headline", required=True, help="One sentence for the owner: what was done.")
+
     # The manager, from a top-level agent
     parser_relay = commands.add_parser(COMMAND_TELL_MANAGER, help="Relay an instruction to the project's manager.")
     parser_relay.add_argument("--text", required=True)
@@ -966,6 +997,7 @@ def test_file() -> None:
     from simplesoftwarefactory.datatypes.messages import ChatSource
     from simplesoftwarefactory.datatypes.pulls import ForgeSource, Permission
     from simplesoftwarefactory.projects import ROLE_OVERSEER
+    from simplesoftwarefactory.review_decks import DECK_DIR_RELATIVE, DECK_FILE, list_reviews
     from simplesoftwarefactory.roles.worker import get_session_key
 
     # The parser builds each command's action
@@ -1045,6 +1077,8 @@ def test_file() -> None:
                 start_workers=lambda name: started.append(("work", name)),
                 start_manager=lambda name: started.append(("manage", name)),
                 start_top_agent=lambda name: started.append(("oversee", name)),
+                manager_dir=Path(folder) / "managers",
+                reviews_dir=Path(folder) / "reviews",
             )
             return run_command(call, parse(*words))
         def on_project(
@@ -1098,6 +1132,20 @@ def test_file() -> None:
         assert refused == [f"{FAILED_PREFIX} merge pull request #1 in ada/recipes: Head commit is abc123, not fff000."]
         assert on_project("merge-pull", "1", "--head", "abc123") == ["Merged pull request #1 in ada/recipes."]
         assert stored.pull.state == PullState.MERGED
+
+        # A manager presents a card in Review from the deck in its checkout; a worker may not, and slides are needed
+        assert on_project("move", "2", "--status", "Review")[0].startswith("Moved")
+        with pytest.raises(ValueError, match="Workers can't use present"):
+            on_project("present", "2", "--headline", "The site PR is ready.", role=ROLE_WORKER)
+        with pytest.raises(ValueError, match="no slides to present"):
+            on_project("present", "2", "--headline", "The site PR is ready.", role=ROLE_MANAGER)
+        deck_dir = get_manager_folder("Recipe Box", manager_dir=Path(folder) / "managers") / DECK_DIR_RELATIVE
+        deck_dir.mkdir(parents=True)
+        (deck_dir / DECK_FILE).write_text('{"slides": [{"title": "The new page", "text": "It lists soups."}]}')
+        presented = on_project("present", "2", "--headline", "The site PR is ready.", role=ROLE_MANAGER)
+        assert presented[0].startswith("Presented #2 to Ada with 1 slide(s): ")
+        reviews = list_reviews(reviews_dir=Path(folder) / "reviews")
+        assert [(review.card_title, review.headline) for review in reviews] == [("Site PR", "The site PR is ready.")]
 
         # A top-level agent relays to the manager and asks it; a manager may do neither
         assert on_project("tell-manager", "--text", "Ship soups.", agent_name="Overseer") == [
