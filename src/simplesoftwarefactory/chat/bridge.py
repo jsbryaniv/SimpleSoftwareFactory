@@ -9,7 +9,8 @@ What every chat engine does with the platform's side of a conversation, whatever
   channels, each under its speaker's name.
 - Messages. A reply to one of a worker's posts goes to that worker, about that post's card. Any other message in a
   project's channel goes to the project's manager, one in a top agent's channel to that agent, and the owner's in
-  #general to every active project's manager. Each is queued in the state store and its agent is started at once.
+  #general to every active project's manager, who gets it as a card of its own (see roles/manager). Each is queued
+  in the state store and its agent is started at once.
 - Wakes. An agent that was busy when its message arrived is started again until a run takes the message.
 
 An engine supplies only the transport: reading messages, sending posts, keeping channels. The bridge never runs agents

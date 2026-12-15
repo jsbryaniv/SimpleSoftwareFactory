@@ -233,7 +233,10 @@ Every member:
   the bot creates missing ones, so there are no channel IDs to configure.
 - **Pings are short:** a headline, one line on what you must do, and a link.
 - **#general is a broadcast.** A message from the server's owner in #general goes to every active
-  project's manager.
+  project's manager as a card of the manager's own, at the top of To Do. It is worked, waits and
+  is retried like any other card: a paused project leaves it in To Do, a usage limit holds it,
+  and a failed run moves it to Blocked. The note that it was sent is posted in a thread on your
+  message.
 
 ## 6. Guardrails
 

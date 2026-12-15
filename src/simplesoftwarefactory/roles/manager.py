@@ -7,7 +7,9 @@ talks to in the project's channel. The manager plans with the owner, runs the bo
 worker.
 
 A manager run starts when the owner writes in the project's channel, when a worker asks a question, when the
-overseer asks or passes something on, or, with no messages waiting, for a card assigned to the manager:
+overseer asks or passes something on, or, with no messages waiting, for a card assigned to the manager. The owner's
+broadcast to every project is not answered as a message: it becomes a card of the manager's own, at the top of To Do,
+so it waits, is retried and shows its progress like any other card:
 1. The manager works in its own checkout of the project, on the base branch, so it never disturbs the workers' card
    branches. It is cloned on first use under the state directory.
 2. It runs with the machine's own access, not contained like a worker, and acts on the forge as the platform. It
@@ -56,7 +58,7 @@ from pathlib import Path
 from simplesoftwarefactory.datatypes.cards import Status
 from simplesoftwarefactory.datatypes.errors import ToolError
 from simplesoftwarefactory.agents.core import run_agent
-from simplesoftwarefactory.board.core import edit_card, load_board
+from simplesoftwarefactory.board.core import add_card, edit_card, load_board, set_card_position
 from simplesoftwarefactory.board.rules import get_open_pull, is_owner_review, set_top_line
 from simplesoftwarefactory.forge.core import get_identity, open_pull
 from simplesoftwarefactory.state.alerts import add_alert
@@ -139,6 +141,17 @@ DIGEST_ORDER = (
     Status.BACKLOG,
     Status.DONE,
 )
+
+# The card a broadcast from the owner becomes: how long its title may be, its description and its Done when
+BROADCAST_TITLE_CHARS = 60
+BROADCAST_CARD_BODY = """\
+{owner} wrote this in #general, to every project's manager at once:
+
+{quote}
+
+Check whether it applies to this project. If it does, do what it asks, or make the cards for your team to do it. If
+it does not, say so in your reply and change nothing."""
+BROADCAST_DONE_WHEN = "The broadcast is handled for this project, or the reply says why it does not apply."
 
 # The message that starts a manager run
 MANAGER_TEMPLATE = """\
@@ -1009,6 +1022,55 @@ def finish_manager_card(work: ManagerPass, board: Board, card: Card, outcome: Ma
     return notes
 
 
+# Turn the owner's broadcasts into cards of the manager's own
+def file_broadcast_cards(work: ManagerPass, repo: str, broadcasts: List[PendingMessage]) -> List[str]:
+    """
+    Add one card per broadcast at the top of To Do, assigned to the project's manager, and take each broadcast off the
+    manager's messages once its card exists. Writes to the board and the state store.
+
+    --- Arguments ---
+    work
+        The run.
+    repo
+        The project's repo, as "owner/name".
+    broadcasts
+        The waiting broadcasts, oldest first.
+    --- Returns ---
+        Notes for the logs.
+    --- Raises ---
+    ToolError
+        If the board could not be read or changed. A broadcast whose card was not added stays queued.
+    """
+
+    # One card each, newest on top, so the oldest is worked last only if several arrive at once
+    entry = work.entry
+    board = load_board(get_board_source(work.settings, repo=repo))
+    notes = []
+    for message in broadcasts:
+        text = message.text.removeprefix(BROADCAST_START).strip()
+        first_line = " ".join((text.splitlines() or [""])[0].split())
+        title = first_line
+        if len(title) > BROADCAST_TITLE_CHARS:
+            title = title[:BROADCAST_TITLE_CHARS - 3] + "..."
+        card = add_card(
+            board,
+            title=f"Broadcast: {title}",
+            body=BROADCAST_CARD_BODY.format(
+                owner=entry.project.owner,
+                quote="\n".join(f"> {line}" for line in text.splitlines()),
+            ),
+            status=Status.TODO,
+            done_when=BROADCAST_DONE_WHEN,
+            worker=entry.manager.name,
+        )
+        set_card_position(board, card, after=None)
+        mark_messages_consumed(connection=work.connection, message_ids=[message.message_id])
+        notes.append(f"filed broadcast as card {card.title!r}")
+
+    # Return output
+    return notes
+
+
 # Answer the waiting messages, or work the manager's next card
 def manage_once(work: ManagerPass) -> str:
     """
@@ -1028,12 +1090,25 @@ def manage_once(work: ManagerPass) -> str:
     pending = list_pending_messages(connection=connection, project=project.name)
     messages = [message for message in pending if message.card_item_id is None]
     repo = get_project_repo(project)
+
+    # A broadcast from the owner becomes a card of the manager's own, worked like any other card
+    notes_filed: List[str] = []
+    broadcasts = [message for message in messages if message.text.startswith(BROADCAST_START)]
+    if len(broadcasts) > 0 and repo is not None:
+        try:
+            notes_filed = file_broadcast_cards(work, repo, broadcasts)
+        except ToolError as error:
+            return f"{project.name}: manager could not file a broadcast as a card, so it stays queued: {error}"
+        messages = [message for message in messages if message not in broadcasts]
+    filed = "".join(f"; {note}" for note in notes_filed)
+
+    # With no messages, its next card, unless card work is paused
     card = None
     if len(messages) == 0 and repo is not None and not is_paused(connection=connection, project=project.name):
         board_now = load_board(get_board_source(work.settings, repo=repo))
         card = select_manager_card(board_now, entry, now=datetime.now(UTC), timezone=dispatcher.timezone)
     if len(messages) == 0 and card is None:
-        return f"{project.name}: manager has no messages or cards"
+        return f"{project.name}: manager has no messages or cards{filed}"
 
     # Its account on a usage limit: wait for the reset, which everyone on the account shares
     account = manager.get_account()
@@ -1227,7 +1302,7 @@ def manage_once(work: ManagerPass) -> str:
     # Summarize
     line = f"{project.name}: manager run #{run_id} replied"
     line += "; escalated" if outcome.escalate is not None else ""
-    line += "".join(f"; {note}" for note in notes)
+    line += "".join(f"; {note}" for note in notes) + filed
 
     # Return output
     return line
@@ -1273,6 +1348,7 @@ def test_file() -> None:
     # Import test tools
     import os
     import tempfile
+    from simplesoftwarefactory.state.holds import clear_pause, set_pause
     import pytest
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, Member, Project
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry
@@ -1614,6 +1690,26 @@ def test_file() -> None:
             n_calls = len(script.calls)
             assert run_manager(work) == "Garden Planner: manager has no messages or cards"
             assert len(script.calls) == n_calls
+
+            # A broadcast becomes a card of the manager's own, on top of To Do; while card work is paused it waits
+            def send_broadcast(text: str) -> None:
+                add_message(connection=connection, project="Garden Planner", text=f"{BROADCAST_START} {text}")
+            set_pause(connection=connection, scope="Garden Planner", reason="test")
+            send_broadcast("Use the new style guide.\nIt is in the docs.")
+            line = run_manager(work)
+            assert "no messages or cards; filed broadcast as card 'Broadcast: Use the new style guide.'" in line
+            assert len(script.calls) == n_calls
+            assert list_pending_messages(connection=connection, project="Garden Planner") == []
+            filed_card = board_store.cards[0]
+            assert (filed_card.status, filed_card.worker) == (Status.TODO, "Editor")
+            assert "> Use the new style guide.\n> It is in the docs." in filed_card.body
+
+            # Once card work resumes, the manager works it like any card of its own, and it ends in Done
+            clear_pause(connection=connection, scope="Garden Planner")
+            script.steps.append(make_step({"reply": "Made a card for the style guide."}))
+            line = run_manager(work)
+            assert "card 'Broadcast: Use the new style guide.' -> Done" in line
+            assert "# Your card: Broadcast: Use the new style guide." in script.calls[-1].prompt
             connection.close()
     finally:
         os.environ.update(saved)
