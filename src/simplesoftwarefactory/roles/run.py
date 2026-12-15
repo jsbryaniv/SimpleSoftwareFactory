@@ -336,8 +336,8 @@ def tell_limited(
         kind=KIND_MANAGER_LIMITED,
         speaker=speaker,
         text=(
-            f"I've hit my usage limit, so I can't answer yet. Your message is saved, and I'll reply once the limit "
-            f"resets at {when}."
+            f"My account can't run right now (a usage limit, or its sign-in ran out), so I can't answer yet. Your "
+            f"message is saved, and I'll reply by myself once it works again; the next try is at {when}."
         ),
     )
 

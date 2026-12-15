@@ -91,8 +91,10 @@ PACKAGE_DOMAINS = [
 # Text Claude Code prints when a session ID cannot be resumed
 SESSION_MISSING_MARKER = "No conversation found"
 
-# How Claude Code words a usage limit (lowercase), e.g. "You've hit your 5-hour limit"
-LIMIT_PATTERN = re.compile(r"hit your .{0,40}limit|usage limit")
+# How Claude Code words an account that cannot run now (lowercase): a usage limit, e.g. "You've hit your 5-hour
+# limit", or a sign-in that ran out, e.g. "Failed to authenticate: this login reached its time limit". Nothing was
+# worked either way, so the run waits instead of failing
+LIMIT_PATTERN = re.compile(r"hit your .{0,40}limit|usage limit|failed to authenticate|not logged in")
 
 # Characters of stderr or output kept in error messages
 ERROR_SNIPPET_LENGTH = 500
@@ -670,6 +672,11 @@ def test_file() -> None:
     result_hours = parse_cli_result(returncode=1, stdout=stdout_hours, stderr="",
                                     session_requested=None)
     assert result_hours.limited
+
+    # A sign-in that ran out is a wait too, so what was asked is kept
+    stdout_signed_out = json.dumps({"subtype": "success", "is_error": True, "result": (
+        "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login`")})
+    assert parse_cli_result(returncode=1, stdout=stdout_signed_out, stderr="", session_requested=None).limited
 
     # A session that cannot be resumed is flagged
     result_lost = parse_cli_result(

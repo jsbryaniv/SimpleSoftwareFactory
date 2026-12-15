@@ -132,7 +132,7 @@ SESSION_MISSING_MARKER = "No saved session found"
 UNREACHABLE_PATTERN = re.compile(
     r"econnrefused|enotfound|eai_again|fetch failed|connection error|getaddrinfo"
     r"|socket hang up|status code 50[234]|\b50[234]\b.{0,40}(gateway|unavailable)"
-    r"|quota|rate limit|too many requests|\b429\b|usage limit",
+    r"|quota|rate limit|too many requests|\b429\b|usage limit|used up your .{0,30}credits",
 )
 
 # How a full context shows up: Qwen Code refusing to send a prompt over its hard limit even after
@@ -803,6 +803,14 @@ def test_file() -> None:
                                "is_error": True, "session_id": "s-4",
                                "result": "[API Error: 429 Free allocated quota exceeded.]"})
     assert parse_cli_result(returncode=1, stdout=stdout_quota, stderr="",
+                            session_requested=None).limited
+
+    # So is a plan out of credits
+    stdout_credits = json.dumps({"type": "result", "subtype": "error_during_execution",
+                                 "is_error": True, "session_id": "s-5",
+                                 "result": "[API Error: You've used up your weekly credits. Your credits are "
+                                           "expected to reset in 1 day and 20 hours.]"})
+    assert parse_cli_result(returncode=1, stdout=stdout_credits, stderr="",
                             session_requested=None).limited
 
     # The model server down is a wait, not a failure

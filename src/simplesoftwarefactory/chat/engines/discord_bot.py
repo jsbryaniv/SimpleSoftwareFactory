@@ -51,6 +51,9 @@ OPTION_BOARD_URL   = "board_url"     # The board's web address, for the pinned l
 # The reaction that shows a message was queued for an agent
 RECEIVED_REACTION = "👀"
 
+# The longest name Discord gives a thread, in characters
+THREAD_NAME_CHARS = 100
+
 # How many send loops pass between checks of the pinned messages
 PIN_REFRESH_LOOPS = 30
 
@@ -222,6 +225,16 @@ class DiscordBridge(discord.Client):
         """Hold the send loop until the bot is connected."""
         await self.wait_until_ready()
 
+    # Answer a message without adding to its channel
+    async def answer_in_thread(self, message: discord.Message, note: str) -> None:
+        """Post a note in a thread on the message it answers, so the channel itself stays clear. Where a thread
+        cannot be made, the note is a reply to the message instead."""
+        try:
+            thread = await message.create_thread(name=note.split(":")[0][:THREAD_NAME_CHARS])
+            await thread.send(content=note)
+        except discord.HTTPException:
+            await message.reply(content=note, mention_author=False)
+
     # Hand a person's message to the bridge
     async def on_message(self, message: discord.Message) -> None:
         """Queue a person's message for its agent, mark it received, and start the agent."""
@@ -251,7 +264,7 @@ class DiscordBridge(discord.Client):
         for role, name in receipt.wakes:
             wake(registry, self.wakers, self.last_wake, role=role, name=name)
         if receipt.note is not None:
-            await message.channel.send(content=receipt.note)
+            await self.answer_in_thread(message, receipt.note)
         print(f"Message in #{heard.channel} queued; started {len(receipt.wakes)} agent(s)", flush=True)
 
 

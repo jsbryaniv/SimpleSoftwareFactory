@@ -4,11 +4,12 @@ Usage Limits
 
 When an account hits its usage limit (Claude's 5-hour or weekly limit, Qwen Plus's quota, or,
 for a local model server, a server that can't be reached), every run on it waits until the limit
-resets, and the owner hears about it once (design.md section 6).
+resets, and the owner hears about it once (design.md section 6). An account whose sign-in ran out
+waits the same way, and is tried again every SIGNED_OUT_BACKOFF until the owner has signed in.
 
 - The reset time is read from the agent's error, such as "You've hit your 5-hour limit · resets
-  11pm (America/New_York)" (parse_reset_time). If it can't be read, the backend waits a default
-  back-off (DEFAULT_BACKOFF) instead of being retried every cycle.
+  11pm (America/New_York)" or "reset in 1 day and 20 hours" (parse_reset_time). If it can't be
+  read, the backend waits a default back-off (DEFAULT_BACKOFF) instead of being retried every cycle.
 - The limit is stored per account (accounts.py), not per project or tool: every worker, manager
   and the overseer on the Claude subscription share it, so one limit holds them all, while
   other accounts (an API account, Qwen Plus, the local model) keep running. Before any run,
@@ -75,6 +76,17 @@ RESET_PATTERN = re.compile(
 )
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
+# "reset in 1 day and 20 hours", "resets in 45 minutes"
+RESET_IN_PATTERN = re.compile(
+    r"resets?\s+in\s+(?:(?P<days>\d+)\s*days?)?(?:\s*(?:and|,)?\s*(?P<hours>\d+)\s*hours?)?"
+    r"(?:\s*(?:and|,)?\s*(?P<minutes>\d+)\s*min(?:ute)?s?)?",
+    re.IGNORECASE,
+)
+
+# How a sign-in that ran out is worded, and how often an account without one is tried again
+SIGNED_OUT_PATTERN = re.compile(r"failed to authenticate|not logged in", re.IGNORECASE)
+SIGNED_OUT_BACKOFF = timedelta(minutes=15)
+
 
 # ------------------------------------
 # --- Functions (pure)
@@ -97,6 +109,16 @@ def parse_reset_time(text: str, now: datetime, timezone: str) -> datetime | None
         is its next occurrence; one that passed within JUST_PASSED means "about now", so the
         wait is JUST_PASSED_WAIT.
     """
+
+    # A wait told as a length of time
+    match_in = RESET_IN_PATTERN.search(text)
+    if match_in is not None and any(match_in.groupdict().values()):
+        wait = timedelta(
+            days=int(match_in["days"] or 0),
+            hours=int(match_in["hours"] or 0),
+            minutes=int(match_in["minutes"] or 0),
+        )
+        return (now + wait).astimezone(UTC) if timedelta(0) < wait <= LONGEST_WAIT else None
 
     # Find the time
     match = RESET_PATTERN.search(text)
@@ -137,7 +159,10 @@ def parse_reset_time(text: str, now: datetime, timezone: str) -> datetime | None
 
 # Decide until when an account waits
 def get_limit_until(account: Account, error: str | None, now: datetime, timezone: str) -> datetime:
-    """Return the reset time read from the error, or now plus the account's default back-off."""
+    """Return the reset time read from the error, or now plus the account's default back-off. An account that is
+    signed out has no reset time: it is tried again after SIGNED_OUT_BACKOFF."""
+    if SIGNED_OUT_PATTERN.search(error or "") is not None:
+        return (now + SIGNED_OUT_BACKOFF).astimezone(UTC)
     reset = parse_reset_time(text=error or "", now=now, timezone=timezone)
     if reset is not None and reset > now:
         return reset
@@ -199,7 +224,12 @@ def record_limit(connection: sqlite3.Connection, account: Account, error: str | 
     if new:
         label = account.describe()
         when = format_reset(until=until, now=now, timezone=timezone)
-        if account.billing == BILLING_LOCAL:
+        if SIGNED_OUT_PATTERN.search(error or "") is not None:
+            text = (f"{label} is signed out on this machine, so no worker, manager or overseer runs on "
+                    f"it. Sign in again there. What was asked of them is kept: they are tried again "
+                    f"every {int(SIGNED_OUT_BACKOFF.total_seconds() // 60)} minutes and start by "
+                    f"themselves once the sign-in works. Other accounts keep running.")
+        elif account.billing == BILLING_LOCAL:
             text = (f"{label} can't be reached, so runs on it wait until {when} and are tried "
                     f"again then. If it stays down, the health check will say why.")
         else:
@@ -268,6 +298,13 @@ def test_file() -> None:
         datetime(2026, 11, 28, 8, 0, tzinfo=UTC))
     assert parse_reset_time(text="resets 3pm (America/Hermosillo)", now=now,
                             timezone=hermosillo) == datetime(2026, 11, 28, 22, 0, tzinfo=UTC)
+
+    # A wait told as a length of time; a sign-in that ran out is tried again soon, whatever its words say
+    credits = "You've used up your weekly credits. Your credits are expected to reset in 1 day and 20 hours."
+    assert parse_reset_time(text=credits, now=now, timezone="UTC") == now + timedelta(days=1, hours=20)
+    assert parse_reset_time(text="resets in 45 minutes", now=now, timezone="UTC") == now + timedelta(minutes=45)
+    signed_out = "Failed to authenticate: this login reached its time limit and cannot be renewed."
+    assert get_limit_until(account=claude, error=signed_out, now=now, timezone="UTC") == now + SIGNED_OUT_BACKOFF
 
     # A reset that just passed is "about now", not tomorrow
     just = parse_reset_time(text="resets 5:30pm (America/Hermosillo)", now=now, timezone=hermosillo)
