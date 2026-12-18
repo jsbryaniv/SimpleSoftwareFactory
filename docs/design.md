@@ -54,10 +54,14 @@ Discord only when something needs you. There is no agent deciding when to work: 
    `present` for the card. The platform keeps the deck as a review page, framed by what it knows
    itself (the card, the worker's summary, the pull requests), and pings you with the page.
    Reviews are kept in the state folder, not in the repo. The manager can present any card in
-   Review, so a card that never got a page gets one by asking its manager.
+   Review, so a card that never got a page gets one by asking its manager. A card's review keeps
+   one address: presenting the card again adds a version there, and the earlier versions stay
+   readable. Only the manager's `present` makes a version; a run that only resolved a conflict
+   leaves a review you have not decided as it stands.
 7. **Review.** On the review page, Approve moves the card to Merge and tells its manager; Revise
-   hands your note to the card's worker and moves the card to In Progress. Both are refused for a
-   card that has already left Review. The pull request works as before: merging it moves the card to Done. Your comments on it wake the
+   hands your note to whoever does the card's work and moves the card to In Progress. The review
+   decides and the card follows, whichever column it is in; a card that is already Done stays
+   there and its manager is told. The pull request works as before: merging it moves the card to Done. Your comments on it wake the
    worker on the same card and branch, and its revision updates the pull request. Approving it
    (or moving an `owner-review` card to Merge yourself) moves the card to Merge, the manager's
    queue, and requesting changes moves it back to In Progress. Closing it unmerged moves the card to Blocked and pings you. A pull request that

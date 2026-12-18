@@ -32,7 +32,8 @@ Windows or macOS. See [Other setups](docs/setup.md#other-setups-choosing-the-too
 - **You review from a slide deck, not from the code.** Work that waits for you comes with a
   review page the platform hosts: a few slides your manager makes, with screenshots of what
   changed, the decisions made and what was not tested, and an Approve and a Revise button. It is
-  made for a phone. The pull request is one link away when you want the code.
+  made for a phone. The pull request is one link away when you want the code. Each card's review
+  keeps one link, and every version presented there stays readable.
 - **One home page shows every project.** It lists what is waiting for you, and each project has
   a page with its pending items, its board and its charter.
 - **Each project's manager** is who you talk to, in the project's Discord channel, at any hour.

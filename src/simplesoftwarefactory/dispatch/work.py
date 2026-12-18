@@ -57,6 +57,7 @@ from simplesoftwarefactory.dispatch.pulls import build_cross_pull_body, build_pu
 from simplesoftwarefactory.dispatch.pulls import format_follow_ups, format_outcome_warnings, format_run_comment
 from simplesoftwarefactory.dispatch.pulls import get_done_status, get_finished_status, link_card_pulls
 from simplesoftwarefactory.dispatch.pulls import prepare_other_repos, push_run_work
+from simplesoftwarefactory.dispatch.review import CONFLICT_REF_PREFIX
 from simplesoftwarefactory.dispatch.slots import LOCK_DIR, ROUTINE_MAX_WAIT, WAITING_STALE, WORKERS_DIR
 from simplesoftwarefactory.dispatch.slots import count_free_run_slots, get_worker_folder, try_lock_worker
 from simplesoftwarefactory.dispatch.slots import try_take_run_slot
@@ -65,6 +66,7 @@ from simplesoftwarefactory.outcome import OUTCOME_BLOCKED, OUTCOME_DONE, OUTCOME
 from simplesoftwarefactory.projects import get_project_repo
 from simplesoftwarefactory.posts import KIND_BLOCKED, KIND_QUESTION, KIND_REPLY, KIND_STOPPED, KIND_SYNC
 from simplesoftwarefactory.registry import load_registry
+from simplesoftwarefactory.review_decks import REVIEWS_DIR, list_card_reviews
 from simplesoftwarefactory.settings import get_board_source, get_git_login
 from simplesoftwarefactory.usage_limits import check_limit, clear_limit, format_reset, record_limit
 
@@ -127,6 +129,8 @@ class WorkPass:
         The folder the worker locks and run slots are in.
     workers_dir
         The folder the workers' copies of the repos are in.
+    reviews_dir
+        The folder the owner's reviews are kept in.
     clone_url
         Gives the address to clone another repo from; None clones from the forge. Replaced in tests.
     """
@@ -143,6 +147,7 @@ class WorkPass:
     load_registry  : Callable[[], Registry] = load_registry
     lock_dir       : Path = LOCK_DIR
     workers_dir    : Path = WORKERS_DIR
+    reviews_dir    : Path = REVIEWS_DIR
     clone_url      : Callable[[str], str] | None = None
 
     @property
@@ -1233,8 +1238,18 @@ def finish_job(work: WorkPass, job: CardJob, report: RunReport) -> str:
     if ping is not None:
         add_alert(connection=connection, project=project_name, kind=ping[0], text=ping[1], card_item_id=card.card_id)
 
+    # A run that only resolved a conflict leaves the review the owner has not decided as it stands
+    versions = list_card_reviews(project_name, card.card_id, reviews_dir=work.reviews_dir)
+    is_waiting = len(versions) > 0 and versions[-1].decision == ""
+    is_conflict_only = len(job.messages) > 0 and all(
+        (message.source_ref or "").startswith(CONFLICT_REF_PREFIX) for message in job.messages
+    )
+    is_presented = is_waiting and is_conflict_only
+
     # Finished work that waits for the owner: its manager presents it, and the owner hears of it then
-    if is_done and status == Status.REVIEW:
+    if is_done and status == Status.REVIEW and is_presented:
+        notes.append("its review stands, as only a conflict was resolved")
+    elif is_done and status == Status.REVIEW:
         owner = work.entry.project.owner
         number = f" (#{card.number})" if card.number is not None else ""
         add_message(
@@ -1416,6 +1431,7 @@ def test_file() -> None:
     from simplesoftwarefactory.outcome import FollowUp, Outcome
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, Member, Project
     from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry
+    from simplesoftwarefactory.review_decks import Review, save_review
     from simplesoftwarefactory.settings import Settings
     from simplesoftwarefactory.git_sync import IDENTITY_VARIABLES, _git
     from simplesoftwarefactory.state.store import open_state
@@ -1445,6 +1461,8 @@ def test_file() -> None:
         merge_error   : str | None = None
         has_pull      : bool = False
         message       : str | None = None
+        message_ref   : str | None = None
+        has_review    : bool = False
         n_runs_before : int = 0
         is_paused     : bool = False
 
@@ -1527,7 +1545,18 @@ def test_file() -> None:
             if scenario.has_pull:
                 open_pull(settings.forge, repo=repo, head=branch, base="main", title="Castling", body="")
             if scenario.message is not None:
-                add_message(connection=connection, project="Chess", text=scenario.message, card_item_id="I_5")
+                add_message(
+                    connection=connection,
+                    project="Chess",
+                    text=scenario.message,
+                    card_item_id="I_5",
+                    source_ref=scenario.message_ref,
+                )
+            if scenario.has_review:
+                save_review(
+                    Review(key="", token="", project="Chess", card_id="I_5", card_title="Castling"),
+                    reviews_dir=root / "reviews",
+                )
             if scenario.is_paused:
                 set_pause(connection=connection, scope="Chess")
 
@@ -1602,6 +1631,7 @@ def test_file() -> None:
                 start_overseer=starts.append,
                 lock_dir=root / "locks",
                 workers_dir=root / "workers",
+                reviews_dir=root / "reviews",
             )
             record.line = work_project(work)
 
@@ -1678,6 +1708,21 @@ def test_file() -> None:
             assert (record.n_pulls, record.n_merged, record.n_manager, record.n_starts) == (1, 0, 1, 1)
             assert record.message_last.startswith("Platform: present 'Castling' (#5) to Ada.")
             assert "handed to the manager to present" in record.line
+
+        # A run that only resolved a conflict leaves a review the owner has not decided alone; with other notes,
+        # or with no review waiting, the card is presented again
+        fixed = Scenario(
+            outcome=done,
+            labels=(Label.OWNER_REVIEW,),
+            message="Your PR conflicts.",
+            message_ref=f"{CONFLICT_REF_PREFIX}1:abc",
+            has_review=True,
+        )
+        record = check(fixed, Status.REVIEW, [moved, moved], "its review stands, as only a conflict was resolved")
+        assert (record.n_manager, record.n_starts) == (0, 0)
+        for scenario in (replace(fixed, message_ref=None), replace(fixed, has_review=False)):
+            record = check(scenario, Status.REVIEW, [moved, moved], "handed to the manager to present")
+            assert (record.n_manager, record.n_starts) == (1, 1)
 
         # Finished with nothing to review goes straight to Done, with no pull request
         record = check(Scenario(outcome=done, is_changed=False), Status.DONE, [moved, moved], "-> done, card Done")

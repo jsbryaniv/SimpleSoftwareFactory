@@ -8,8 +8,8 @@ the board command's `present`. The platform then keeps the deck as a review, wit
 last run's summary, the pull requests), and pings the owner with the review's page, where the owner approves or asks
 for changes (see dispatch/owner_decision).
 
-Only a card in Review is presented, and only with at least one slide. Presenting a card again replaces its review that
-the owner has not decided yet; decided reviews are kept.
+Only a card in Review is presented, and only with at least one slide. Presenting a card again adds a version to its
+review, at the same address; the earlier versions are kept, and the owner decides the latest.
 """
 
 # Annotation imports
@@ -29,7 +29,7 @@ from pathlib import Path
 from simplesoftwarefactory.datatypes.cards import PullState, Status
 from simplesoftwarefactory.posts import KIND_REVIEW
 from simplesoftwarefactory.review_decks import DECK_DIR_RELATIVE, DECK_FILE, REVIEWS_DIR, Review
-from simplesoftwarefactory.review_decks import clear_deck, drop_review, list_reviews, read_deck, save_review
+from simplesoftwarefactory.review_decks import clear_deck, list_card_reviews, read_deck, save_review
 from simplesoftwarefactory.review_pages import REVIEW_PATH
 from simplesoftwarefactory.state.alerts import add_alert
 from simplesoftwarefactory.state.cards import list_card_pulls
@@ -98,8 +98,8 @@ def present_card(
         reviews_dir: Path = REVIEWS_DIR,
     ) -> str:
     """
-    Keep the manager's deck as the card's review and ping the owner with its page. Writes to the reviews folder and
-    the state store, and removes the deck from the manager's checkout.
+    Keep the manager's deck as the latest version of the card's review and ping the owner with its page. Writes to
+    the reviews folder and the state store, and removes the deck from the manager's checkout.
 
     --- Arguments ---
     settings
@@ -148,13 +148,8 @@ def present_card(
         facts.append("No worker run is on record for this card.")
     links = list_card_links(connection, project_name, card)
 
-    # A review of this card the owner has not decided yet is replaced
-    for review_old in list_reviews(reviews_dir=reviews_dir):
-        is_same = review_old.project == project_name and review_old.card_id == card.card_id
-        if is_same and review_old.decision == "":
-            drop_review(review_old, reviews_dir=reviews_dir)
-
-    # Keep the review, then clear the deck so the next one starts empty
+    # Keep the review, as the next version of the card's, then clear the deck so the next one starts empty
+    earlier = list_card_reviews(project_name, card.card_id, reviews_dir=reviews_dir)
     try:
         review = save_review(
             Review(
@@ -163,6 +158,7 @@ def present_card(
                 project=project_name,
                 card_id=card.card_id,
                 card_title=card.title,
+                version=len(earlier) + 1,
                 worker=worker,
                 headline=headline,
                 summary=(run.summary or "") if run is not None else "",
@@ -179,19 +175,22 @@ def present_card(
         raise ValueError(f"The review could not be kept: {error}") from error
     clear_deck(folder=folder)
 
-    # Ping the owner with the page, where the owner decides, and where the code is
-    url = f"{get_pages_url(settings.web)}{REVIEW_PATH}{review.key}"
+    # Ping the owner with the page, where the owner decides, and where the code is. The page's address is the same
+    # for every version: the first one's key
+    key = earlier[0].key if len(earlier) > 0 else review.key
+    version = f", version {review.version}" if review.version > 1 else ""
+    url = f"{get_pages_url(settings.web)}{REVIEW_PATH}{key}"
     code = ", ".join(f"[{label}]({address})" for label, address in links if address != card.url)
     action = "Approve or ask for changes on that page." + (f" The code: {code}." if code != "" else "")
     add_alert(
         connection=connection,
         project=project_name,
         kind=KIND_REVIEW,
-        text=f"**[{card.title} · Review]({url})** {headline}\n{action}",
+        text=f"**[{card.title} · Review{version}]({url})** {headline}\n{action}",
         card_item_id=card.card_id,
     )
     n_left = len(review.warnings)
-    line = f"Presented {number} to {owner} with {len(review.slides)} slide(s): {url}"
+    line = f"Presented {number} to {owner} with {len(review.slides)} slide(s){version}: {url}"
     line += f" ({n_left} problem(s) with the deck: {'; '.join(review.warnings)})" if n_left > 0 else ""
 
     # Return output
@@ -275,7 +274,8 @@ def test_file() -> None:
                 raise AssertionError("a card that cannot be presented should be refused")
             except ValueError as error:
                 assert reason in str(error), error
-        assert list_reviews(reviews_dir=reviews_dir) == [] and list_unsent_alerts(connection=connection) == []
+        assert list_card_reviews("Garden", tulips.card_id, reviews_dir=reviews_dir) == []
+        assert list_unsent_alerts(connection=connection) == []
 
         # The worker's last run on the card is on record
         run_id = start_run(connection, "Garden", AGENT_CLAUDE_CODE, tulips.card_id, tulips.title, worker="Sprout")
@@ -293,7 +293,7 @@ def test_file() -> None:
         # Presenting keeps the deck as a review, with the run's summary and the links, and clears the deck
         write_deck("The front bed")
         line = present(tulips)
-        reviews = list_reviews(reviews_dir=reviews_dir)
+        reviews = list_card_reviews("Garden", tulips.card_id, reviews_dir=reviews_dir)
         assert len(reviews) == 1 and line.startswith("Presented #1 to Ada with 1 slide(s): https://pages.example/review/")
         review = reviews[0]
         assert (review.worker, review.summary, review.done_when) == ("Sprout", "Planted forty bulbs.", "Planted.")
@@ -308,11 +308,14 @@ def test_file() -> None:
         assert alerts[0]["text"].startswith(f"**[Plant tulips · Review](https://pages.example/review/{review.key})**")
         assert "The code: [Pull request #4](https://x/4)." in alerts[0]["text"]
 
-        # Presenting again replaces the review that was not decided
+        # Presenting again adds a version at the same address, and keeps the first
         write_deck("The front bed, weeded")
-        present(tulips)
-        reviews = list_reviews(reviews_dir=reviews_dir)
-        assert [item.slides[0].title for item in reviews] == ["The front bed, weeded"]
+        line = present(tulips)
+        assert line.endswith(f"1 slide(s), version 2: https://pages.example/review/{review.key}")
+        versions = list_card_reviews("Garden", tulips.card_id, reviews_dir=reviews_dir)
+        assert [item.slides[0].title for item in versions] == ["The front bed", "The front bed, weeded"]
+        again = list_unsent_alerts(connection=connection)[-1]["text"]
+        assert again.startswith(f"**[Plant tulips · Review, version 2](https://pages.example/review/{review.key})**")
         connection.close()
 
     # Done

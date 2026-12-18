@@ -2,13 +2,17 @@
 """
 Review Pages
 
-The pages the owner reviews finished work on: one page per review (see review_decks), shown as slides with an Approve
-and a Revise button, and a list of every review. Made to be read on a phone.
+The pages the owner reviews finished work on: one page per card's review (see review_decks), shown as slides with an
+Approve and a Revise button, and a list of every review. Made to be read on a phone.
+
+A card's review keeps one address however often the card is presented: the key of any of its versions opens the
+latest one, and `?version=N` opens the Nth. Only the latest version is decided.
 
 The pages are a route for the platform's own web server (utils.web_pages):
 
     GET  /reviews               every review, those waiting first
-    GET  /review/KEY            one review's slides and its buttons
+    GET  /review/KEY            the latest version of a card's review: its slides and its buttons
+    GET  /review/KEY?version=N  an earlier version, to read
     GET  /review/KEY/NAME       one of its images
     POST /api/review/KEY        the owner's decision: {"decision": "approve" or "revise", "note": "...", "token": "..."}
 
@@ -33,7 +37,8 @@ import html
 
 # Local imports
 from simplesoftwarefactory.review_decks import DECISION_APPROVE, DECISION_REVISE, DECISIONS, IMAGE_TYPES, REVIEWS_DIR
-from simplesoftwarefactory.review_decks import get_image_path, list_reviews, load_review, record_decision
+from simplesoftwarefactory.review_decks import get_image_path, list_card_reviews, list_latest_reviews
+from simplesoftwarefactory.review_decks import load_review, record_decision
 from simplesoftwarefactory.utils.web_pages import HOME_PATH, METHOD_GET, METHOD_POST
 from simplesoftwarefactory.utils.web_pages import PageReply, reply_error, reply_json
 
@@ -52,6 +57,10 @@ NOTE_CHARS = 5000
 
 # How a decision is named to the owner
 DECISION_NAMES = {DECISION_APPROVE: "Approved", DECISION_REVISE: "Sent back for changes"}
+
+# What an earlier version the owner never decided is called, and what a decision on one is answered with
+REPLACED_NAME = "Replaced by a newer version"
+NEWER_ERROR   = "A newer version of this work is waiting for you. Reload this page to see it."
 
 # What both pages share: the head and the look
 STYLE = """
@@ -85,6 +94,7 @@ STYLE = """
                border-radius: 8px; }
   .slide figcaption { font-size: .85rem; color: var(--dim); text-align: center; margin-top: .4rem; }
   .slide .warn { color: var(--no); }
+  .slide .versions a, .slide .versions b { margin-right: .8rem; white-space: nowrap; }
   footer { border-top: 1px solid var(--line); padding: .7rem 1rem calc(.7rem + env(safe-area-inset-bottom)); }
   footer .row { display: flex; gap: .7rem; max-width: 46rem; margin: 0 auto; align-items: center; }
   footer .step { flex: 0 0 3.2rem; padding: .9rem 0; border: 1px solid var(--line); border-radius: 10px;
@@ -127,7 +137,7 @@ REVIEW_PAGE = """<!DOCTYPE html>
 <body>
 <header>
   <a class="home" href="__LIST__">‹ Reviews</a>
-  <span class="name">__PROJECT__ · __CARD__</span><span id="count"></span>
+  <span class="name">__PROJECT__ · __CARD____VERSION__</span><span id="count"></span>
 </header>
 <div id="deck">__SLIDES__</div>
 <footer><div class="row">
@@ -288,18 +298,28 @@ def render_slide(review: Review, slide: Slide) -> str:
 
 
 # Write the page of one review
-def render_review(review: Review) -> str:
+def render_review(review: Review, versions: List[Review] | None = None) -> str:
     """
-    Return a review's page: a cover made from the card, the manager's slides, and a last slide with the full summary
-    and what the platform found itself. The buttons stay under the slides until the owner has decided; then a link
-    back to the list stands beside the decision.
+    Return the page of one version of a card's review: a cover made from the card, the manager's slides, and a last
+    slide with the full summary and what the platform found itself. The buttons stay under the slides of the latest
+    version until the owner has decided; then a link back to the list stands beside the decision. An earlier version
+    is only read: it names what became of it and links to the latest.
 
     --- Arguments ---
     review
-        The review.
+        The version to show.
+    versions
+        Every version of the card's review, oldest first, this one among them. None is this one alone.
     --- Returns ---
         The page's HTML.
     """
+
+    # Where this version stands among the card's: the first one's key is the review's lasting address
+    versions = versions if versions is not None and len(versions) > 0 else [review]
+    keys = [version.key for version in versions]
+    number = keys.index(review.key) + 1 if review.key in keys else len(versions)
+    is_latest = number == len(versions)
+    address = f"{REVIEW_PATH}{keys[0]}"
 
     # The cover: what was asked, and the one sentence on what was done
     names = (review.project, review.worker)
@@ -312,6 +332,12 @@ def render_review(review: Review) -> str:
         cover += ["<h3>Done when</h3>", render_text(review.done_when)]
     if review.decision == DECISION_REVISE and review.note != "":
         cover += ["<h3>You asked for changes</h3>", render_text(review.note)]
+    if len(versions) > 1:
+        names_versions = [
+            f"<b>Version {index}</b>" if index == number else f'<a href="{address}?version={index}">Version {index}</a>'
+            for index in range(1, len(versions) + 1)
+        ]
+        cover += ["<h3>Versions</h3>", f'<p class="versions">{"".join(names_versions)}</p>']
 
     # The last slide: the full summary, the platform's own facts, and where to read more
     last = ["<h2>The details</h2>"]
@@ -331,14 +357,19 @@ def render_review(review: Review) -> str:
     if len(review.slides) == 0:
         last.append("<p>This review has no slides.</p>")
 
-    # The buttons, or what was decided
-    if review.decision == "":
+    # The buttons, or what became of this version
+    onward = f'<a class="plain" href="{LIST_PATH}">All reviews</a>'
+    if not is_latest:
+        onward = f'<a class="plain" href="{address}">Latest version</a>'
+    if review.decision == "" and is_latest:
         footer = ('<button class="big no" data-decision="revise">Revise</button>'
                   '<button class="big yes" data-decision="approve">Approve</button>')
+    elif review.decision == "":
+        footer = f'<div class="decided"><b>{REPLACED_NAME}</b></div>{onward}'
     else:
         name = DECISION_NAMES.get(review.decision, review.decision)
         footer = (f'<div class="decided"><b>{html.escape(name)}</b> · {html.escape(review.decided_at[:10])}</div>'
-                  f'<a class="plain" href="{LIST_PATH}">All reviews</a>')
+                  f'{onward}')
 
     # Fill the page
     def wrap(parts: List[str]) -> str:
@@ -353,6 +384,7 @@ def render_review(review: Review) -> str:
         .replace("__TITLE__", html.escape(review.card_title))
         .replace("__PROJECT__", html.escape(review.project))
         .replace("__CARD__", html.escape(review.card_title))
+        .replace("__VERSION__", f" · version {number} of {len(versions)}" if len(versions) > 1 else "")
         .replace("__KEY__", review.key)
         .replace("__TOKEN__", review.token)
     )
@@ -363,7 +395,10 @@ def render_review(review: Review) -> str:
 
 # Write the page that lists the reviews
 def render_list(reviews: List[Review]) -> str:
-    """Return the page that lists reviews, newest first as given: those waiting for the owner, then the rest."""
+    """
+    Return the page that lists reviews, newest first as given: those waiting for the owner, then the rest. It is
+    handed the latest version of each card's review, so a card stands in the list once.
+    """
 
     # One line per review
     def render_item(review: Review) -> str:
@@ -422,6 +457,9 @@ def build_review_route(
             return reply_error("A decision is approve or revise.")
         if decision == DECISION_REVISE and note == "":
             return reply_error("Say what should change.")
+        versions = list_card_reviews(review.project, review.card_id, reviews_dir=reviews_dir)
+        if len(versions) > 0 and versions[-1].key != review.key:
+            return reply_error(NEWER_ERROR, status=409)
         if review.decision != "":
             return reply_error("This review was already decided.", status=409)
         try:
@@ -434,7 +472,7 @@ def build_review_route(
     # Answer the review pages' own requests, and leave the rest to other routes
     def route(request: PageRequest) -> PageReply | None:
         if request.method == METHOD_GET and request.path == LIST_PATH:
-            return PageReply(body=render_list(list_reviews(reviews_dir=reviews_dir)).encode())
+            return PageReply(body=render_list(list_latest_reviews(reviews_dir=reviews_dir)).encode())
         prefix = REVIEW_PATH if request.method == METHOD_GET else DECIDE_PATH
         if request.method not in (METHOD_GET, METHOD_POST) or not request.path.startswith(prefix):
             return None
@@ -445,7 +483,11 @@ def build_review_route(
         if request.method == METHOD_POST:
             return answer_decision(request, review) if name == "" else None
         if name == "":
-            return PageReply(body=render_review(review).encode())
+            versions = list_card_reviews(review.project, review.card_id, reviews_dir=reviews_dir)
+            number = request.query.get("version", "")
+            is_chosen = number.isdigit() and 1 <= int(number) <= len(versions)
+            shown = versions[int(number) - 1] if is_chosen else versions[-1]
+            return PageReply(body=render_review(shown, versions).encode())
         path = get_image_path(review, name, reviews_dir=reviews_dir)
         if path is None or not path.is_file():
             return None
@@ -468,6 +510,7 @@ def test_file() -> None:
     import tempfile
     from pathlib import Path
     from typing import Dict, Tuple
+    from dataclasses import replace
     from simplesoftwarefactory.review_decks import DECK_DIR_RELATIVE, Review, Slide, save_review
     from simplesoftwarefactory.utils.web_pages import PageRequest
 
@@ -557,6 +600,37 @@ def test_file() -> None:
         assert f'<a class="plain" href="{LIST_PATH}">All reviews</a>' in text
         listing = get(LIST_PATH)
         assert listing is not None and "Decided" in listing.body.decode()
+
+        # Presented again, the card's review has a second version: every address of it opens the latest, the
+        # earlier one is still read by its number, and the list has the card once, waiting again
+        second = save_review(
+            replace(review, version=2, decision="", note="", decided_at="", headline="Now red.", slides=[]),
+            reviews_dir=reviews_dir,
+        )
+        for key in (review.key, second.key):
+            page = get(f"{REVIEW_PATH}{key}")
+            assert page is not None
+            text = page.body.decode()
+            assert "Now red." in text and "version 2 of 2" in text and 'data-decision="approve"' in text
+            assert f'<a href="{REVIEW_PATH}{review.key}?version=1">Version 1</a><b>Version 2</b>' in text
+        page = route(PageRequest(method=METHOD_GET, path=f"{REVIEW_PATH}{second.key}", query={"version": "1"}))
+        assert page is not None
+        text = page.body.decode()
+        assert "Planted two rows." in text and "Sent back for changes" in text and "data-decision=" not in text
+        assert f'<a class="plain" href="{REVIEW_PATH}{review.key}">Latest version</a>' in text
+        listing = get(LIST_PATH)
+        assert listing is not None
+        text = listing.body.decode()
+        assert text.count('class="item"') == 1 and "Decided" not in text
+
+        # A third version leaves the second one undecided for good: it says so, and a decision sent from a page
+        # that still shows it is answered with where the newer one is
+        third = save_review(replace(second, version=3, headline="Now pink."), reviews_dir=reviews_dir)
+        page = route(PageRequest(method=METHOD_GET, path=f"{REVIEW_PATH}{review.key}", query={"version": "2"}))
+        assert page is not None and REPLACED_NAME in page.body.decode()
+        status, document = post(second.key, {"decision": "approve", "token": second.token})
+        assert status == 409 and document["error"] == NEWER_ERROR and len(decided) == 1
+        assert post(third.key, {"decision": "approve", "token": third.token})[0] == 200 and len(decided) == 2
 
     # Done
     print(f"All tests passed for {__file__}")

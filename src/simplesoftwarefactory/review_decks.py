@@ -18,6 +18,9 @@ the card, the platform reads the deck, adds what it knows itself (the card, the 
 pull requests), and keeps the whole as one review: a folder under REVIEWS_DIR, named by a key nobody can guess,
 holding the review as JSON and its images. The owner's decision is written into the same file.
 
+A card that is presented again gets a new version of its review, and the earlier versions are kept. The versions of
+a card's review are all the reviews kept for that card, oldest first; the owner decides the latest one.
+
 Lenient fields: a slide without a title or text is dropped, a missing or oversized image is left out, and a deck that
 cannot be read counts as no deck. Each fix is recorded in the review's warnings, which the owner sees.
 """
@@ -135,6 +138,8 @@ class Review:
         The board's own ID of the card.
     card_title
         The card's title.
+    version
+        Which presentation of the card this is, counted from 1.
     worker
         The team member who last worked the card, or "" when no run is on record.
     headline
@@ -166,6 +171,7 @@ class Review:
     project    : str
     card_id    : str
     card_title : str
+    version    : int = 1
     worker     : str = ""
     headline   : str = ""
     summary    : str = ""
@@ -366,16 +372,34 @@ def list_reviews(*, reviews_dir: Path = REVIEWS_DIR) -> List[Review]:
     """Return every kept review, newest first."""
     keys = [path.name for path in reviews_dir.iterdir()] if reviews_dir.is_dir() else []
     found = [load_review(key, reviews_dir=reviews_dir) for key in keys]
-    reviews = sorted((review for review in found if review is not None), key=lambda review: review.created_at)
+    reviews = sorted(
+        (review for review in found if review is not None),
+        key=lambda review: (review.created_at, review.version),
+    )
     reviews.reverse()
     return reviews
 
 
-# Forget a review
-def drop_review(review: Review, *, reviews_dir: Path = REVIEWS_DIR) -> None:
-    """Delete a review's folder, with its images. Writes to the reviews folder."""
-    if is_key(review.key):
-        shutil.rmtree(reviews_dir / review.key, ignore_errors=True)
+# Read the versions of one card's review
+def list_card_reviews(project: str, card_id: str, *, reviews_dir: Path = REVIEWS_DIR) -> List[Review]:
+    """Return every version of a card's review, oldest first. The last one is the one the owner decides."""
+    reviews = [
+        review for review in reversed(list_reviews(reviews_dir=reviews_dir))
+        if review.project == project and review.card_id == card_id
+    ]
+    return reviews
+
+
+# Read each card's review as it stands
+def list_latest_reviews(*, reviews_dir: Path = REVIEWS_DIR) -> List[Review]:
+    """Return the latest version of each card's review, newest first."""
+    seen: List[Tuple[str, str]] = []
+    reviews: List[Review] = []
+    for review in list_reviews(reviews_dir=reviews_dir):
+        if (review.project, review.card_id) not in seen:
+            seen.append((review.project, review.card_id))
+            reviews.append(review)
+    return reviews
 
 
 # Find where one of a review's images is
@@ -501,9 +525,17 @@ def test_file() -> None:
         assert {item.key for item in listed} == {review.key, later.key}
         assert list_reviews(reviews_dir=root / "nothing") == []
 
-        # A dropped review is gone, and the others stay
-        drop_review(later, reviews_dir=reviews_dir)
-        assert [item.key for item in list_reviews(reviews_dir=reviews_dir)] == [review.key]
+        # A card presented again has two versions, oldest first, and the latest stands for the card
+        again = save_review(
+            replace(review, version=2, decision="", note="", decided_at="", slides=[]),
+            reviews_dir=reviews_dir,
+        )
+        again = replace(again, created_at="9999-01-01T00:00:00+00:00")
+        write_review(again, reviews_dir=reviews_dir)
+        versions = list_card_reviews("Garden", "c1", reviews_dir=reviews_dir)
+        assert [item.key for item in versions] == [review.key, again.key]
+        assert [item.key for item in list_latest_reviews(reviews_dir=reviews_dir)] == [again.key, later.key]
+        assert list_card_reviews("Garden", "c9", reviews_dir=reviews_dir) == []
 
         # Clearing the deck leaves the folder without one
         clear_deck(folder)

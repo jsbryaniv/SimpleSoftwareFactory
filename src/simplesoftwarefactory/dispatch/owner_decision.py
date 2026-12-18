@@ -2,13 +2,14 @@
 """
 Dispatch Owner Decision
 
-What the platform does when the owner decides a review on its page (see review_pages). Approve moves the card from
-Review to Merge and tells the project's manager to merge it, the same as the owner moving the card there. Revise
-queues the owner's note for the card's worker and moves the card back to In Progress, the same as a change request
-on its pull request.
+What the platform does when the owner decides a review on its page (see review_pages). Approve moves the card to
+Merge and tells the project's manager to merge it, the same as the owner moving the card there. Revise queues the
+owner's note for whoever does the card's work and moves the card back to In Progress, the same as a change request on
+its pull request.
 
-A decision is only carried out on a card that still waits in Review: one the owner already moved, or whose pull
-request was already reviewed on the forge, is refused with a line saying where the card is.
+The review decides and the card follows, wherever the card is by then: the decision is carried out from any column.
+A card that is already Done stays there, and its manager is told what the owner decided. A manager's own card has its
+note sent to the manager. Only a card that is gone from the board is refused.
 """
 
 # Annotation imports
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 from simplesoftwarefactory.datatypes.cards import PullState, Status
 from simplesoftwarefactory.datatypes.errors import ToolError
 from simplesoftwarefactory.board.core import load_board
+from simplesoftwarefactory.dispatch.decide import is_manager_card
 from simplesoftwarefactory.dispatch.notices import move_card_and_post
 from simplesoftwarefactory.projects import get_project_repo
 from simplesoftwarefactory.registry import find_entry
@@ -55,8 +57,8 @@ def apply_decision(
     decision
         DECISION_APPROVE, or DECISION_REVISE.
     note
-        What the owner wrote with it. Handed to the worker when the decision is to revise, and to the manager when
-        it is to approve.
+        What the owner wrote with it. Handed to whoever does the card's work when the decision is to revise, and to
+        the manager when it is to approve.
     settings
         Where the board is.
     connection
@@ -67,7 +69,7 @@ def apply_decision(
         One line for the logs.
     --- Raises ---
     ValueError
-        If the card no longer waits in Review, or the board cannot be changed. The message is written to the owner.
+        If the card is gone from the board, or the board cannot be changed. The message is written to the owner.
     """
 
     # Find the card as it is now
@@ -81,40 +83,44 @@ def apply_decision(
     if len(cards) == 0:
         raise ValueError("This card is no longer on the board.")
     card = cards[0]
-    if card.status != Status.REVIEW:
-        raise ValueError(f"This card no longer waits for your review: it is in {card.status}.")
+    is_finished = card.status == Status.DONE or not card.is_open
 
     # Approve: the card goes to its manager's queue, and the manager is told once
     is_approved = decision == DECISION_APPROVE
     pulls_open = [pull for pull in card.pulls if pull.state == PullState.OPEN]
     try:
         if is_approved:
-            move_card_and_post(connection, project_name, board, card, status=Status.MERGE, speaker=owner)
+            if not is_finished and card.status != Status.MERGE:
+                move_card_and_post(connection, project_name, board, card, status=Status.MERGE, speaker=owner)
             head = pulls_open[-1] if len(pulls_open) > 0 else None
+            where = "It is in Merge: merge it when it is clean and its tests pass."
+            if is_finished:
+                where = "It is already Done, so nothing waits to be merged."
             said = f" {owner} wrote: {note}" if note != "" else ""
             add_message(
                 connection=connection,
                 project=project_name,
-                text=(
-                    f"{owner} approved {card.title!r} on its review page. It is in Merge: merge it when it is clean "
-                    f"and its tests pass.{said}"
-                ),
+                text=f"{owner} approved {card.title!r} on its review page. {where}{said}",
                 source_ref=(
                     f"merge-ready-{card.card_id}-{head.number}-{head.head_ref}" if head is not None
                     else f"merge-ready-review-{review.key}"
                 ),
             )
 
-        # Revise: the note waits for the card's worker, and the card is the worker's again
+        # Revise: the note waits for whoever does the card's work, and the card is theirs again. A card that is
+        # Done stays there, and its manager decides how to follow up
         else:
+            is_managers = is_finished or is_manager_card(entry=entry, card=card)
+            follow = " The card is already Done: decide how to follow up." if is_finished else ""
             add_message(
                 connection=connection,
                 project=project_name,
-                text=f"{owner} reviewed {card.title!r} and asked for changes: {note}",
-                card_item_id=card.card_id,
+                text=f"{owner} reviewed {card.title!r} and asked for changes: {note}{follow}",
+                card_item_id=None if is_managers else card.card_id,
                 source_ref=f"review-{review.key}",
             )
-            move_card_and_post(connection, project_name, board, card, status=Status.IN_PROGRESS, speaker=owner)
+            if not is_finished and card.status != Status.IN_PROGRESS:
+                move_card_and_post(connection, project_name, board, card, status=Status.IN_PROGRESS, speaker=owner)
     except ToolError as error:
         raise ValueError(f"The card could not be moved: {error}") from error
     line = f"{project_name}: {owner} {'approved' if is_approved else 'asked for changes on'} {card.title!r}"
@@ -199,15 +205,35 @@ def test_file() -> None:
         assert len(messages) == 2 and messages[1].card_item_id == roses.card_id
         assert messages[1].text == "Ada reviewed 'Prune roses' and asked for changes: Cut lower."
 
-        # A card that no longer waits, or is gone, is refused and left alone
-        for review in (make_review(tulips.card_id, "review-key-3"), make_review("no-such-card", "review-key-4")):
-            try:
-                decide(review, DECISION_REVISE, "Again.")
-                raise AssertionError("a decision on a card outside Review should be refused")
-            except ValueError as error:
-                assert "no longer" in str(error)
-        assert get_status(tulips.card_id) == Status.MERGE
-        assert len(list_pending_messages(connection=connection, project="Garden")) == 2
+        # The card follows the review from any column: sent back from Merge, the tulips are the worker's again
+        line = decide(make_review(tulips.card_id, "review-key-3"), DECISION_REVISE, "Again.")
+        assert get_status(tulips.card_id) == Status.IN_PROGRESS
+        messages = list_pending_messages(connection=connection, project="Garden")
+        assert len(messages) == 3 and messages[2].card_item_id == tulips.card_id
+
+        # A manager's own card has its note sent to the manager
+        plan = add_card(board, title="Plan beds", status=Status.REVIEW, done_when="Planned.", worker="Gardener")
+        decide(make_review(plan.card_id, "review-key-4"), DECISION_REVISE, "Add herbs.")
+        assert get_status(plan.card_id) == Status.IN_PROGRESS
+        messages = list_pending_messages(connection=connection, project="Garden")
+        assert messages[3].card_item_id is None and messages[3].text.endswith("asked for changes: Add herbs.")
+
+        # A card that is already Done stays there, and its manager hears the decision either way
+        done = add_card(board, title="Rake leaves", body="", status=Status.DONE, done_when="Raked.")
+        decide(make_review(done.card_id, "review-key-5"), DECISION_APPROVE)
+        decide(make_review(done.card_id, "review-key-6"), DECISION_REVISE, "Rake the back too.")
+        assert get_status(done.card_id) == Status.DONE
+        messages = list_pending_messages(connection=connection, project="Garden")
+        assert "It is already Done, so nothing waits to be merged." in messages[4].text
+        assert messages[5].card_item_id is None and messages[5].text.endswith("decide how to follow up.")
+
+        # A card that is gone from the board is refused
+        try:
+            decide(make_review("no-such-card", "review-key-7"), DECISION_REVISE, "Again.")
+            raise AssertionError("a decision on a card that is gone should be refused")
+        except ValueError as error:
+            assert "no longer" in str(error)
+        assert len(list_pending_messages(connection=connection, project="Garden")) == 6
         connection.close()
 
     # Done

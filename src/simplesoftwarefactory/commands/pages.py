@@ -43,7 +43,7 @@ from simplesoftwarefactory.utils.web_pages import HOME_PATH
 from simplesoftwarefactory.settings import OPTION_TOKEN, get_board_source, load_settings
 from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.state.holds import PAUSE_ALL, list_pauses
-from simplesoftwarefactory.review_decks import REVIEWS_DIR, list_reviews
+from simplesoftwarefactory.review_decks import REVIEWS_DIR, list_latest_reviews
 from simplesoftwarefactory.home_pages import BoardShelf, ProjectView, build_home_route, refresh_boards
 from simplesoftwarefactory.board.core import get_board_url, load_board
 from simplesoftwarefactory.review_pages import LIST_PATH, build_review_route
@@ -156,7 +156,7 @@ def list_views(
 
     # What is paused, and what waits for a decision
     pauses = {row["scope"]: row["reason"] or "" for row in list_pauses(connection)}
-    waiting = [review for review in list_reviews(reviews_dir=reviews_dir) if review.decision == ""]
+    waiting = [review for review in list_latest_reviews(reviews_dir=reviews_dir) if review.decision == ""]
     zone = ZoneInfo(registry.dispatcher.timezone)
 
     # One view per project

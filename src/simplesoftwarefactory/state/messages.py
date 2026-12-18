@@ -58,6 +58,8 @@ class PendingMessage:
         None for the owner's own message, else one of the MESSAGE_* kinds.
     reply_to
         For an answer, the message ID of the question it answers.
+    source_ref
+        The source's own ID of the message, or None when it has none.
     """
 
     message_id   : int
@@ -65,6 +67,7 @@ class PendingMessage:
     card_item_id : str | None
     kind         : str | None = None
     reply_to     : int | None = None
+    source_ref   : str | None = None
 
 
 # One question from the overseer that its manager hasn't taken yet
@@ -166,7 +169,7 @@ def list_pending_messages(connection: sqlite3.Connection, project: str) -> List[
     # Return output
     messages = [
         PendingMessage(message_id=row["id"], text=row["text"], card_item_id=row["card_item_id"],
-                       kind=row["kind"], reply_to=row["reply_to"])
+                       kind=row["kind"], reply_to=row["reply_to"], source_ref=row["source_ref"])
         for row in rows
     ]
     return messages
