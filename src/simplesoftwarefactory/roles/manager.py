@@ -977,7 +977,8 @@ def push_manager_changes(
 # Finish the card a manager run worked
 def finish_manager_card(work: ManagerPass, board: Board, card: Card, outcome: ManagerOutcome) -> List[str]:
     """
-    Move the manager's own card on: to Done, or to Review if the owner reviews it or the manager escalated. An
+    Move the manager's own card on: to Done, or to Review if the owner reviews it or the manager escalated. A card
+    the manager moved to Review itself during the run, by presenting it to the owner, is left there. An
     escalation with no pull request writes its question at the top of the card. Writes to the board and the state
     store.
 
@@ -994,19 +995,26 @@ def finish_manager_card(work: ManagerPass, board: Board, card: Card, outcome: Ma
         Notes for the logs.
     """
 
-    # Move the card
+    # A card the manager put before the owner during the run already waits in Review, and stays there
     project_name = work.entry.project.name
+    board_now = load_board(get_board_source(work.settings, repo=get_project_repo(work.entry.project)))
+    is_presented = any(now.card_id == card.card_id and now.status == Status.REVIEW for now in board_now.cards)
+
+    # Move the card
     is_for_owner = is_owner_review(card=card) or outcome.escalate is not None
-    status = Status.REVIEW if is_for_owner else Status.DONE
-    move_card_and_post(
-        work.connection,
-        project_name,
-        board,
-        replace(card, status=Status.IN_PROGRESS),
-        status=status,
-        speaker=work.entry.manager.name,
-    )
-    notes = [f"card {card.title!r} -> {status}"]
+    status = Status.REVIEW if is_for_owner or is_presented else Status.DONE
+    if is_presented:
+        notes = [f"card {card.title!r} stays in {status}"]
+    else:
+        move_card_and_post(
+            work.connection,
+            project_name,
+            board,
+            replace(card, status=Status.IN_PROGRESS),
+            status=status,
+            speaker=work.entry.manager.name,
+        )
+        notes = [f"card {card.title!r} -> {status}"]
 
     # An escalation with no pull request: the card's top line says what the owner is waited on for
     recorded = list_card_pulls(connection=work.connection, project=project_name, card_item_id=card.card_id)
@@ -1651,6 +1659,13 @@ def test_file() -> None:
             assert card_now.status == Status.REVIEW
             assert card_now.body.startswith("**Waiting on Ada: Two more, or stop at five?** https://b/9")
             assert (KIND_NEEDS_OWNER, "Editor asks: Two more, or stop at five?") in list_posts()
+
+            # A card the manager put in Review during its run is not moved on to Done after it
+            stale = replace(card_now, status=Status.IN_PROGRESS)
+            board_stale = load_board(get_board_source(settings, repo=get_project_repo(work.entry.project)))
+            notes = finish_manager_card(work, board_stale, stale, ManagerOutcome(reply="Presented it.", escalate=None))
+            assert notes == ["card 'Plan the week' stays in Review"]
+            assert board_store.cards[0].status == Status.REVIEW
 
             # A charter change goes to the owner as a pull request, never to the base branch
             add_message(connection=connection, project="Garden Planner", text="Tighten the charter.")
