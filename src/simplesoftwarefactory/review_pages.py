@@ -39,7 +39,9 @@ import html
 from simplesoftwarefactory.review_decks import DECISION_APPROVE, DECISION_REVISE, DECISIONS, IMAGE_TYPES, REVIEWS_DIR
 from simplesoftwarefactory.review_decks import get_image_path, list_card_reviews, list_latest_reviews
 from simplesoftwarefactory.review_decks import load_review, record_decision
-from simplesoftwarefactory.utils.web_pages import HOME_PATH, METHOD_GET, METHOD_POST
+from simplesoftwarefactory.page_shell import PROJECT_PATH, REVIEW_PATH, REVIEWS_PATH, STYLE_BASE, TONE_INFO, TONE_WARN
+from simplesoftwarefactory.page_shell import TONE_YES, get_card_path, get_slug, render_chip, render_page
+from simplesoftwarefactory.utils.web_pages import METHOD_GET, METHOD_POST
 from simplesoftwarefactory.utils.web_pages import PageReply, reply_error, reply_json
 
 
@@ -48,8 +50,7 @@ from simplesoftwarefactory.utils.web_pages import PageReply, reply_error, reply_
 # ------------------------------------
 
 # The addresses of the pages
-LIST_PATH   = "/reviews"
-REVIEW_PATH = "/review/"
+LIST_PATH   = REVIEWS_PATH
 DECIDE_PATH = "/api/review/"
 
 # The longest note the owner may send with a decision
@@ -62,17 +63,14 @@ DECISION_NAMES = {DECISION_APPROVE: "Approved", DECISION_REVISE: "Sent back for 
 REPLACED_NAME = "Replaced by a newer version"
 NEWER_ERROR   = "A newer version of this work is waiting for you. Reload this page to see it."
 
-# What both pages share: the head and the look
+# The look of a review's page, on top of the app's colours: slides that fill the screen, with the buttons under them
 STYLE = """
-  :root { color-scheme: light dark; --line: #8884; --soft: #8882; --dim: #888; --accent: #2f6fde;
-          --yes: #1f8f4e; --no: #c23b3b; }
-  * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; font: 17px/1.5 system-ui, sans-serif; display: flex; flex-direction: column; }
-  a { color: var(--accent); }
+  body { font-size: 17px; display: flex; flex-direction: column; background: var(--surface); }
   header { display: flex; gap: .75rem; align-items: baseline; padding: .7rem 1rem; border-bottom: 1px solid var(--line);
            font-size: .85rem; color: var(--dim); }
   header .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header .name a { color: inherit; }
   header .home { font-size: 1rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
   #deck { flex: 1; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
           scrollbar-width: none; }
@@ -86,7 +84,6 @@ STYLE = """
               margin: 1.4rem 0 .3rem; }
   .slide p, .slide ul { margin: 0 0 .8rem; overflow-wrap: anywhere; }
   .slide ul { padding-left: 1.2rem; }
-  .slide code { font: .9em ui-monospace, monospace; background: var(--soft); border-radius: 4px; padding: 0 .25rem; }
   .slide .lead { font-size: 1.2rem; }
   .slide .eyebrow { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
   .slide figure { margin: 1rem 0 0; }
@@ -114,15 +111,6 @@ STYLE = """
                     background: transparent; color: inherit; font: inherit; resize: vertical; }
   dialog .row { display: flex; gap: .7rem; margin-top: 1rem; }
   #problem { color: var(--no); margin-top: .6rem; }
-  main.list { max-width: 46rem; width: 100%; margin: 0 auto; padding: 1rem 1.2rem 3rem; }
-  main.list h1 { font-size: 1.4rem; }
-  main.list .back { display: inline-block; margin-top: .4rem; font-weight: 600; text-decoration: none; }
-  main.list h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--dim);
-                 margin: 1.6rem 0 .4rem; }
-  main.list a.item { display: block; padding: .7rem .9rem; margin-bottom: .5rem; border: 1px solid var(--line);
-                     border-radius: 10px; color: inherit; text-decoration: none; }
-  main.list a.item b { display: block; overflow-wrap: anywhere; }
-  main.list a.item span { font-size: .85rem; color: var(--dim); }
 """
 
 # The page of one review. Its placeholders are filled by render_review.
@@ -132,12 +120,13 @@ REVIEW_PAGE = """<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>__TITLE__</title>
-<style>__STYLE__</style>
+<style>__BASE____STYLE__</style>
 </head>
 <body>
 <header>
   <a class="home" href="__LIST__">‹ Reviews</a>
-  <span class="name">__PROJECT__ · __CARD____VERSION__</span><span id="count"></span>
+  <span class="name"><a href="__PROJECT_PAGE__">__PROJECT__</a> · <a href="__CARD_PAGE__">__CARD__</a>__VERSION__</span>
+  <span id="count"></span>
 </header>
 <div id="deck">__SLIDES__</div>
 <footer><div class="row">
@@ -220,25 +209,6 @@ REVIEW_PAGE = """<!DOCTYPE html>
     }
   });
 </script>
-</body>
-</html>
-"""
-
-# The page that lists every review. Its placeholders are filled by render_list.
-LIST_PAGE = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Reviews</title>
-<style>__STYLE__ body { display: block; }</style>
-</head>
-<body>
-<main class="list">
-<a class="back" href="__HOME__">‹ Home</a>
-<h1>Reviews</h1>
-__ITEMS__
-</main>
 </body>
 </html>
 """
@@ -345,12 +315,13 @@ def render_review(review: Review, versions: List[Review] | None = None) -> str:
         last += [f"<h3>{html.escape(review.worker or 'The worker')}'s summary</h3>", render_text(review.summary)]
     if len(review.facts) > 0:
         last += ["<h3>Checked by the platform</h3>", render_text("\n".join(f"- {fact}" for fact in review.facts))]
-    if len(review.links) > 0:
-        links = "".join(
-            f'<li><a href="{html.escape(url, quote=True)}">{html.escape(label)}</a></li>'
-            for label, url in review.links
-        )
-        last += ["<h3>Read more</h3>", f"<ul>{links}</ul>"]
+    card_page = get_card_path(review.project, review.card_id)
+    places = [("The card's page here, with its runs and history", card_page), *review.links]
+    links = "".join(
+        f'<li><a href="{html.escape(url, quote=True)}">{html.escape(label)}</a></li>'
+        for label, url in places
+    )
+    last += ["<h3>Read more</h3>", f"<ul>{links}</ul>"]
     if len(review.warnings) > 0:
         warnings = "\n".join(f"- {warning}" for warning in review.warnings)
         last += ["<h3>Problems with the deck</h3>", f'<div class="warn">{render_text(warnings)}</div>']
@@ -377,8 +348,11 @@ def render_review(review: Review, versions: List[Review] | None = None) -> str:
     slides = [wrap(cover), *(render_slide(review, slide) for slide in review.slides), wrap(last)]
     page = (
         REVIEW_PAGE
+        .replace("__BASE__", STYLE_BASE)
         .replace("__STYLE__", STYLE)
         .replace("__LIST__", LIST_PATH)
+        .replace("__PROJECT_PAGE__", f"{PROJECT_PATH}{get_slug(review.project)}")
+        .replace("__CARD_PAGE__", card_page)
         .replace("__SLIDES__", "".join(slides))
         .replace("__FOOTER__", footer)
         .replace("__TITLE__", html.escape(review.card_title))
@@ -403,21 +377,32 @@ def render_list(reviews: List[Review]) -> str:
     # One line per review
     def render_item(review: Review) -> str:
         state = DECISION_NAMES.get(review.decision, "Waiting for you")
+        tone = {DECISION_APPROVE: TONE_YES, DECISION_REVISE: TONE_WARN}.get(review.decision, TONE_INFO)
         when = (review.decided_at or review.created_at)[:10]
+        version = f" · {review.version} versions" if review.version > 1 else ""
         line = (
             f'<a class="item" href="{REVIEW_PATH}{review.key}"><b>{html.escape(review.card_title)}</b>'
-            f"<span>{html.escape(review.project)} · {html.escape(state)} · {html.escape(when)}</span></a>"
+            f"<span>{render_chip(state, tone)}{html.escape(review.project)} · {html.escape(when)}{version}</span></a>"
         )
         return line
 
     # Waiting first
     waiting = [review for review in reviews if review.decision == ""]
     decided = [review for review in reviews if review.decision != ""]
-    parts = ["<h2>Waiting for you</h2>"]
-    parts += [render_item(review) for review in waiting] or ["<p>Nothing is waiting for you.</p>"]
+    parts = [
+        "<h1>Reviews</h1>",
+        f'<p class="sub">{len(waiting)} waiting for you · {len(decided)} decided</p>',
+        '<section class="panel"><h2><span>Waiting for you</span></h2>',
+        "".join(render_item(review) for review in waiting) or '<p class="empty">Nothing is waiting for you.</p>',
+        "</section>",
+    ]
     if len(decided) > 0:
-        parts += ["<h2>Decided</h2>", *(render_item(review) for review in decided)]
-    page = LIST_PAGE.replace("__STYLE__", STYLE).replace("__HOME__", HOME_PATH).replace("__ITEMS__", "".join(parts))
+        parts += [
+            '<section class="panel"><h2><span>Decided</span></h2>',
+            "".join(render_item(review) for review in decided),
+            "</section>",
+        ]
+    page = render_page("Reviews", parts, section=REVIEWS_PATH, is_narrow=True)
 
     # Return output
     return page

@@ -29,7 +29,7 @@ from simplesoftwarefactory.chat.bridge import Wakers
 from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.settings import load_settings
 from simplesoftwarefactory.board.core import get_board_url
-from simplesoftwarefactory.home_pages import BoardShelf
+from simplesoftwarefactory.site_views import BoardShelf
 from simplesoftwarefactory.commands.pages import ENGINE_WEB, build_routes, keep_boards_fresh
 from simplesoftwarefactory.dispatch.processes import start_manager_process, start_top_agent_process
 from simplesoftwarefactory.dispatch.processes import start_worker_processes
@@ -176,7 +176,7 @@ def test_file() -> None:
     source = build_source(settings)
     assert source.engine == "memory" and source.options["guild"] == "garden"
     assert source.options[OPTION_BOARD_URL] == (get_board_url(settings.board) or "")
-    assert len(source.options[OPTION_ROUTES]) == 2
+    assert len(source.options[OPTION_ROUTES]) == 3
 
     # Each waker starts its own kind of agent
     started: List[str] = []

@@ -236,6 +236,36 @@ def finish_run(connection: sqlite3.Connection, run_id: int, finish: RunFinish) -
     return
 
 
+# Read one run out of its row
+def build_run_record(row: sqlite3.Row) -> RunRecord:
+    """Return a row of the runs table as a run."""
+    run = RunRecord(
+        run_id=row["id"],
+        project=row["project"],
+        agent=row["agent"],
+        card_item_id=row["card_item_id"],
+        card_title=row["card_title"],
+        session_ref=row["session_ref"],
+        started_at=row["started_at"],
+        finished_at=row["finished_at"],
+        outcome=row["outcome"],
+        summary=row["summary"],
+        question=row["question"],
+        error=row["error"],
+        input_tokens=row["input_tokens"],
+        output_tokens=row["output_tokens"],
+        cost_usd=row["cost_usd"],
+        worker=row["worker"],
+        model=row["model"],
+        trigger_kind=row["trigger_kind"],
+        own_cost_usd=row["own_cost_usd"],
+        fresh_input_tokens=row["fresh_input_tokens"],
+        cache_write_tokens=row["cache_write_tokens"],
+        cache_read_tokens=row["cache_read_tokens"],
+    )
+    return run
+
+
 # List a project's most recent runs
 def list_runs(connection: sqlite3.Connection, project: str, *, limit: int = 20) -> List[RunRecord]:
     """
@@ -259,33 +289,7 @@ def list_runs(connection: sqlite3.Connection, project: str, *, limit: int = 20) 
     ).fetchall()
 
     # Convert rows
-    runs = [
-        RunRecord(
-            run_id=row["id"],
-            project=row["project"],
-            agent=row["agent"],
-            card_item_id=row["card_item_id"],
-            card_title=row["card_title"],
-            session_ref=row["session_ref"],
-            started_at=row["started_at"],
-            finished_at=row["finished_at"],
-            outcome=row["outcome"],
-            summary=row["summary"],
-            question=row["question"],
-            error=row["error"],
-            input_tokens=row["input_tokens"],
-            output_tokens=row["output_tokens"],
-            cost_usd=row["cost_usd"],
-            worker=row["worker"],
-            model=row["model"],
-            trigger_kind=row["trigger_kind"],
-            own_cost_usd=row["own_cost_usd"],
-            fresh_input_tokens=row["fresh_input_tokens"],
-            cache_write_tokens=row["cache_write_tokens"],
-            cache_read_tokens=row["cache_read_tokens"],
-        )
-        for row in rows
-    ]
+    runs = [build_run_record(row) for row in rows]
 
     # Return output
     return runs
@@ -358,6 +362,64 @@ def get_last_run_for_card(
     # Return output
     run_last = runs_card[0] if len(runs_card) > 0 else None
     return run_last
+
+
+# List every project's runs since a time
+def list_runs_since(connection: sqlite3.Connection, start: datetime) -> List[RunRecord]:
+    """
+    Return the runs of every project started at or after a time, newest first.
+
+    --- Arguments ---
+    connection
+        Open state database.
+    start
+        Time zone aware start of the window.
+    --- Returns ---
+        The runs.
+    """
+
+    # Query rows (ISO strings in UTC compare correctly as text)
+    start_text = start.astimezone(UTC).isoformat(timespec="seconds")
+    rows = connection.execute("SELECT * FROM runs WHERE started_at >= ? ORDER BY id DESC", (start_text,)).fetchall()
+    runs = [build_run_record(row) for row in rows]
+
+    # Return output
+    return runs
+
+
+# List the runs on one card
+def list_card_runs(
+        connection: sqlite3.Connection,
+        project: str,
+        card_item_id: str,
+        *,
+        limit: int = 50,
+    ) -> List[RunRecord]:
+    """
+    Return the most recent runs on one card, newest first.
+
+    --- Arguments ---
+    connection
+        Open state database.
+    project
+        Project name.
+    card_item_id
+        Board item ID of the card.
+    limit
+        Maximum number of runs.
+    --- Returns ---
+        The runs.
+    """
+
+    # Query rows
+    rows = connection.execute(
+        "SELECT * FROM runs WHERE project = ? AND card_item_id = ? ORDER BY id DESC LIMIT ?",
+        (project, card_item_id, limit),
+    ).fetchall()
+    runs = [build_run_record(row) for row in rows]
+
+    # Return output
+    return runs
 
 
 # List a project's runs started in a time window
@@ -508,6 +570,13 @@ def test_file() -> None:
             end=later,
         )
         assert len(runs_today) == 1
+
+        # And across projects since a time, or for one card
+        assert [run.run_id for run in list_runs_since(connection, midnight)] == [runs_today[0].run_id]
+        assert list_runs_since(connection, later) == []
+        card_id = runs_today[0].card_item_id
+        assert list_card_runs(connection, project, card_id) == runs_today
+        assert list_card_runs(connection, project, "no-such-card") == []
         connection.close()
 
     # A run's own cost is its session's total less the session's previous run's total
