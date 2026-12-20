@@ -78,8 +78,8 @@ STYLE_BASE = """
   .chip.info { color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
 """
 
-# What the pages under the bar add
-STYLE_APP = """
+# The bar across the top of every page
+STYLE_BAR = """
   .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 1.2rem; padding: 0 1rem;
          background: var(--surface); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
   .top::-webkit-scrollbar { display: none; }
@@ -89,6 +89,10 @@ STYLE_APP = """
                border-bottom: 2px solid transparent; }
   .top nav a:hover { color: var(--text); text-decoration: none; }
   .top nav a.on { color: var(--text); border-bottom-color: var(--accent); }
+"""
+
+# What the pages under the bar add
+STYLE_APP = """
   main { max-width: 76rem; margin: 0 auto; padding: 1.2rem 1rem 4rem; }
   main.narrow { max-width: 48rem; }
   h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 .2rem; overflow-wrap: anywhere; }
@@ -197,7 +201,7 @@ PAGE = """<!DOCTYPE html>
 <style>__STYLE__</style>
 </head>
 <body>
-<div class="top"><a class="brand" href="__HOME__">__APP__</a><nav>__NAV__</nav></div>
+__BAR__
 <main__CLASS__>
 __BODY__
 </main>
@@ -413,6 +417,25 @@ def render_cost(amount: float) -> str:
     return said
 
 
+# Write the bar across the top
+def render_bar(section: str = "") -> str:
+    """
+    Return the bar every page starts with: the app's name, which leads home, then a link to each section.
+
+    --- Arguments ---
+    section
+        The address of the section the page belongs to, one of SECTIONS, which the bar marks. Empty marks none.
+    --- Returns ---
+        The bar's HTML. Its look is STYLE_BAR.
+    """
+    links: List[str] = []
+    for path, name in SECTIONS:
+        marked = ' class="on"' if path == section else ""
+        links.append(f'<a href="{path}"{marked}>{name}</a>')
+    bar = f'<div class="top"><a class="brand" href="{HOME_PATH}">{APP_NAME}</a><nav>{"".join(links)}</nav></div>'
+    return bar
+
+
 # Fill the page
 def render_page(title: str, body: Sequence[str], *, section: str = "", is_narrow: bool = False) -> str:
     """
@@ -431,18 +454,13 @@ def render_page(title: str, body: Sequence[str], *, section: str = "", is_narrow
         The page's HTML.
     """
 
-    # The bar's links, with this page's section marked
-    links: List[str] = []
-    for path, name in SECTIONS:
-        marked = ' class="on"' if path == section else ""
-        links.append(f'<a href="{path}"{marked}>{name}</a>')
+    # The bar, with this page's section marked, then the body
     page = (
         PAGE
-        .replace("__STYLE__", STYLE_BASE + STYLE_APP)
+        .replace("__STYLE__", STYLE_BASE + STYLE_BAR + STYLE_APP)
         .replace("__TITLE__", html.escape(title))
         .replace("__APP__", APP_NAME)
-        .replace("__HOME__", HOME_PATH)
-        .replace("__NAV__", "".join(links))
+        .replace("__BAR__", render_bar(section))
         .replace("__CLASS__", ' class="narrow"' if is_narrow else "")
         .replace("__BODY__", "".join(body))
     )

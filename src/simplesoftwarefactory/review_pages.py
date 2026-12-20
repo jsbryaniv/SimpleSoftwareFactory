@@ -39,8 +39,9 @@ import html
 from simplesoftwarefactory.review_decks import DECISION_APPROVE, DECISION_REVISE, DECISIONS, IMAGE_TYPES, REVIEWS_DIR
 from simplesoftwarefactory.review_decks import get_image_path, list_card_reviews, list_latest_reviews
 from simplesoftwarefactory.review_decks import load_review, record_decision
-from simplesoftwarefactory.page_shell import PROJECT_PATH, REVIEW_PATH, REVIEWS_PATH, STYLE_BASE, TONE_INFO, TONE_WARN
-from simplesoftwarefactory.page_shell import TONE_YES, get_card_path, get_slug, render_chip, render_page
+from simplesoftwarefactory.page_shell import PROJECT_PATH, REVIEW_PATH, REVIEWS_PATH, STYLE_BAR, STYLE_BASE
+from simplesoftwarefactory.page_shell import TONE_INFO, TONE_WARN, TONE_YES
+from simplesoftwarefactory.page_shell import get_card_path, get_slug, render_bar, render_chip, render_page
 from simplesoftwarefactory.utils.web_pages import METHOD_GET, METHOD_POST
 from simplesoftwarefactory.utils.web_pages import PageReply, reply_error, reply_json
 
@@ -123,6 +124,7 @@ REVIEW_PAGE = """<!DOCTYPE html>
 <style>__BASE____STYLE__</style>
 </head>
 <body>
+__BAR__
 <header>
   <a class="home" href="__LIST__">‹ Reviews</a>
   <span class="name"><a href="__PROJECT_PAGE__">__PROJECT__</a> · <a href="__CARD_PAGE__">__CARD__</a>__VERSION__</span>
@@ -348,7 +350,8 @@ def render_review(review: Review, versions: List[Review] | None = None) -> str:
     slides = [wrap(cover), *(render_slide(review, slide) for slide in review.slides), wrap(last)]
     page = (
         REVIEW_PAGE
-        .replace("__BASE__", STYLE_BASE)
+        .replace("__BASE__", STYLE_BASE + STYLE_BAR)
+        .replace("__BAR__", render_bar(REVIEWS_PATH))
         .replace("__STYLE__", STYLE)
         .replace("__LIST__", LIST_PATH)
         .replace("__PROJECT_PAGE__", f"{PROJECT_PATH}{get_slug(review.project)}")
@@ -551,6 +554,10 @@ def test_file() -> None:
         assert "3 files changed" in text and "https://forge.example/pull/4" in text
         assert 'data-decision="approve"' in text and 'data-decision="revise"' in text
         assert text.count('<section class="slide">') == 3
+
+        # It has the app's bar, with the way home, and links to its project and its card
+        assert '<a class="brand" href="/home">' in text and '<a href="/reviews" class="on">Reviews</a>' in text
+        assert '<a href="/project/garden">Garden</a>' in text and 'href="/project/garden/card/c1"' in text
 
         # Its image is served; nothing else in its folder is, and other addresses are left to other routes
         image = get(f"{REVIEW_PATH}{review.key}/image-1.png")
