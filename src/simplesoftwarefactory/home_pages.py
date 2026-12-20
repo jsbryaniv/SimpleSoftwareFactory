@@ -75,7 +75,6 @@ def render_project_tile(view: ProjectView) -> str:
 
     # How many cards are where, as a bar and as words
     counts = [(len(list_column(view, status)), name, status) for status, name in COLUMNS_COUNTED]
-    total = sum(count for count, _, _ in counts)
     bar = "".join(f'<i class="{name}" style="flex: {count}"></i>' for count, name, _ in counts if count > 0)
     words = " · ".join(f"{count} {status.value.lower()}" for count, _, status in counts if count > 0)
 
@@ -89,12 +88,12 @@ def render_project_tile(view: ProjectView) -> str:
     elif len(queued) > 0:
         now = f"Next: {get_card_name(queued[0])}"
     else:
-        now = view.board_note if total == 0 and len(view.cards) == 0 else "No open work"
+        now = view.board_note if len(view.cards) == 0 else "Nothing to do"
     state, tone = get_project_state(view)
     markup = (
         f'<a class="proj" href="{PROJECT_PATH}{get_slug(view.name)}">'
         f'<div class="name"><span>{html.escape(view.name)}</span>{render_chip(state, tone)}</div>'
-        f'<div class="bar">{bar}</div><div class="counts">{html.escape(words or "No open work")}</div>'
+        f'<div class="bar">{bar}</div><div class="counts">{html.escape(words or "No open cards")}</div>'
         f'<div class="now">{html.escape(now)}</div></a>'
     )
 

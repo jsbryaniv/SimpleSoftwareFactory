@@ -34,8 +34,10 @@ Windows or macOS. See [Other setups](docs/setup.md#other-setups-choosing-the-too
   changed, the decisions made and what was not tested, and an Approve and a Revise button. It is
   made for a phone. The pull request is one link away when you want the code. Each card's review
   keeps one link, and every version presented there stays readable.
-- **One home page shows every project.** It lists what is waiting for you, and each project has
-  a page with its pending items, its board and its charter.
+- **One app shows everything.** The home page leads with what needs you, the week's figures and
+  costs, and every project. Each project has a page with its board, team, charter, activity and
+  reviews, each card has a page with its runs and review history, and every agent is on one
+  roster.
 - **Each project's manager** is who you talk to, in the project's Discord channel, at any hour.
   It plans with you, keeps the board right, assigns cards, and answers the workers' questions so
   you don't have to.

@@ -679,7 +679,7 @@ def render_attention(items: Sequence[Attention]) -> List[str]:
 
 
 # Write one event
-def render_event(event: Event, now: datetime, *, is_named: bool) -> str:
+def render_event(event: Event, now: datetime, *, is_named: bool, has_card: bool = True) -> str:
     """
     Return one event as a row for a panel: what kind it is, when, and the start of its text.
 
@@ -690,6 +690,8 @@ def render_event(event: Event, now: datetime, *, is_named: bool) -> str:
         The current time.
     is_named
         True to say the project's name, for a list across projects.
+    has_card
+        True to link to the card the event is about; False on that card's own page.
     --- Returns ---
         The row's HTML.
     """
@@ -700,7 +702,7 @@ def render_event(event: Event, now: datetime, *, is_named: bool) -> str:
     if is_named:
         meta.append(f"<span>{html.escape(event.project)}</span>")
     meta.append(f"<span>{render_ago(event.created_at, now)}</span>")
-    if event.card_id != "":
+    if event.card_id != "" and has_card:
         meta.append(f'<a href="{get_card_path(event.project, event.card_id)}">Card</a>')
 
     # The start of its text
@@ -714,7 +716,7 @@ def render_event(event: Event, now: datetime, *, is_named: bool) -> str:
 
 
 # Write a table of runs
-def render_runs(runs: Sequence[RunRecord], now: datetime, *, is_named: bool) -> str:
+def render_runs(runs: Sequence[RunRecord], now: datetime, *, is_named: bool, has_card: bool = True) -> str:
     """
     Return runs as a table: when, who, on what, how it ended, how long it took and what it cost.
 
@@ -725,6 +727,8 @@ def render_runs(runs: Sequence[RunRecord], now: datetime, *, is_named: bool) -> 
         The current time.
     is_named
         True for a column with each run's project, for a list across projects.
+    has_card
+        True for a column with what each run was on; False on a card's own page, where every run is on that card.
     --- Returns ---
         The table's HTML, or a line saying there are none.
     """
@@ -750,13 +754,13 @@ def render_runs(runs: Sequence[RunRecord], now: datetime, *, is_named: bool) -> 
             f'<td class="tight">{render_ago(run.started_at, now)}</td>',
             f"<td>{html.escape(run.project)}</td>" if is_named else "",
             f'<td class="tight">{html.escape(run.worker or run.agent)}</td>',
-            f"<td>{what}</td>",
+            f"<td>{what}</td>" if has_card else "",
             f'<td class="tight">{render_chip(name, tone)}</td>',
             f'<td class="num">{took}</td>',
             f'<td class="num">{render_cost(get_run_cost(run))}</td>',
         ]
         rows.append(f"<tr>{''.join(cells)}</tr>")
-    heads = ["When", "Project" if is_named else "", "Who", "On", "Ended", "Took", "Cost"]
+    heads = ["When", "Project" if is_named else "", "Who", "On" if has_card else "", "Ended", "Took", "Cost"]
     numbers = ("Took", "Cost")
     head = "".join(
         f'<th class="num">{name}</th>' if name in numbers else f"<th>{name}</th>" for name in heads if name != ""
@@ -903,6 +907,8 @@ def test_file() -> None:
     assert "<td>Message</td>" in table and '<span class="chip info">Running</span>' in table
     assert '<td class="num">running</td><td class="num">$0.00</td>' in table
     assert "<th>Project</th>" not in render_runs(site.runs, now, is_named=False)
+    assert "<th>On</th>" not in render_runs(site.runs, now, is_named=False, has_card=False)
+    assert ">Card</a>" not in render_event(events[0], now, is_named=False, has_card=False)
     assert render_runs([], now, is_named=False) == '<p class="empty">No runs.</p>'
     assert render_panel("A <b>", [], empty="None.") == (
         '<section class="panel"><h2><span>A &lt;b&gt;</span></h2><p class="empty">None.</p></section>'

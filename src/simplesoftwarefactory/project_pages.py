@@ -412,7 +412,7 @@ def render_card_page(
     parts.append(
         f'<section class="panel"><h2><span>Runs</span><span>{len(runs)} · '
         f"{render_cost(sum(get_run_cost(run) for run in runs))}</span></h2>"
-        f"{render_runs(runs, site.now, is_named=False)}</section>",
+        f"{render_runs(runs, site.now, is_named=False, has_card=False)}</section>",
     )
     parts.append("</div><div>")
 
@@ -432,7 +432,7 @@ def render_card_page(
     events = [event for event in site.events if event.project == view.name and event.card_id == card.card_id]
     parts.append(render_panel(
         "What happened",
-        [render_event(event, site.now, is_named=False) for event in events],
+        [render_event(event, site.now, is_named=False, has_card=False) for event in events],
         empty="Nothing recent.",
     ))
     parts.append("</div></div>")
