@@ -1,7 +1,7 @@
 # Config design
 
 How the platform is configured, for one repo or for every project on a machine. This is the
-design agreed in discussion on 2026-12-11. It is built, on the `refactor` branch; "What is built"
+design agreed in discussion on 2026-12-11. It is built and on `main`; "What is built"
 below says what was checked and what was left.
 
 ## The idea
@@ -130,7 +130,8 @@ Checked by hand, in a throwaway home folder on macOS: a first `simplesf init` ma
 the project, a second project joining it, `simplesf config`, the board from inside each repo, the
 one-project limit, and a second config refused until it named its own state folder.
 
-Not checked: any of this against GitHub, on Linux or on Windows, and the move of a real install.
+Since then a real install on Linux, with GitHub, was moved to this config and runs on it. Not
+checked: Windows.
 
 Left out, on purpose:
 

@@ -112,7 +112,7 @@ Mostly, though, you talk to the managers in the chat and decide the reviews that
 - `scripts/`: one-line wrappers that run the same commands as `simplesf` straight from a clone
   (`python scripts/dispatch.py status` is `simplesf dispatch status`)
 - `config.example/`: a sample `config.toml`, project file and `.env`
-- `docs/`: the design, the setup guide, and the plans
+- `docs/`: the design, the setup guide, how to contribute, and the plans
 
 ## Development
 
@@ -122,8 +122,9 @@ Mostly, though, you talk to the managers in the chat and decide the reviews that
 .venv/bin/pyright
 ```
 
-Issues and pull requests are welcome. The code follows the [SoupCoder](https://github.com/jsbryaniv/SoupCoder) style guide,
-and every module ends with a `test_file()` that runs offline.
+Issues and pull requests are welcome. [docs/contributing.md](docs/contributing.md) says how to
+change the code: the checks, the [SoupCoder](https://github.com/jsbryaniv/SoupCoder) style, and
+how a merged change goes live.
 
 ## License
 

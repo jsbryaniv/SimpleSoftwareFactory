@@ -20,7 +20,7 @@ owner's answer before the work starts; the answers given so far are under "Decis
 The code itself then moved from `internal/src/` to `src/`, the standard layout, since `internal/`
 held nothing else once `pyproject.toml` had left it.
 
-What changes for an existing install when it moves to this branch:
+What changed for an existing install when it moved to this layout:
 
 1. Reinstall once with `pip install -e ".[dev]"` (the old `internal[dev]` path is gone).
 2. Move the config: append `projects.toml` to the end of `platform.toml`, save the result as
@@ -270,7 +270,8 @@ reproduce and fix bugs, with the same review and merge rules as any other card.
 
 ## Next: one application of the platform's own
 
-The direction straight after an existing install has moved to this version. Not started.
+The direction after an existing install moved to this version. Item 1 is built, read-only: see
+"The app" in [design.md](../design.md). The rest is not started.
 
 Today the owner works in three places: a hosted board, a hosted chat, and the platform's review
 pages. The aim is one application the platform serves itself, where the owner sees each

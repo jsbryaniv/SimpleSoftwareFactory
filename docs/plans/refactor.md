@@ -1,8 +1,11 @@
 # Refactor plan: one generic core, many engines
 
-This plan turns SimpleSoftwareFactory from a working prototype tied to specific tools into a
-general platform with clean, readable code. It is the reference for anyone, person or agent,
-working on the `refactor` branch.
+**Status: done.** The work below merged into `main` in December 2026 and the `refactor` branch is
+gone. This file is kept as the record of why the code has the shape it has; it is not a list of
+work to do. [design.md](../design.md) describes the platform as it is now.
+
+This plan turned SimpleSoftwareFactory from a working prototype tied to specific tools into a
+general platform with clean, readable code.
 
 ## Why
 
@@ -167,12 +170,12 @@ tried on Windows: everything was built and tested on macOS.
 
 ### 6. Trial and merge
 
-- [ ] A second install from the branch runs beside the live one for several days.
+- [x] Trial: a live install moved to the branch and ran on it (in place of a second install beside it).
 - [x] `docs/setup.md`, the README and `config.example/` cover the new engines and commands.
 - [x] `docs/design.md` describes the engines, the package's parts and where engines differ. Its sections on
       the cycle, the board and the agents still describe the default tools, which is what they do.
 
-**Done when** the trial is clean; then `refactor` merges into `main`.
+**Done when** the trial is clean; then `refactor` merges into `main`. Done.
 
 ## Working rules
 
@@ -187,7 +190,8 @@ tried on Windows: everything was built and tested on macOS.
 
 ## Progress notes
 
-Where the branch stands, for whoever picks it up next.
+Where the branch stood before the trial. Since then the GitHub engines, the Discord bridge and the systemd
+installer have all run for real; Windows and Kiro have not.
 
 - **Everything runs on the routers.** `board`, `forge`, `chat`, `agents` and `checks` each have a `core.py` that
   routes to `engines/`. Nothing outside an engine imports one by name; the engine comes from the config

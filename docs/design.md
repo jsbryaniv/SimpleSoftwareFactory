@@ -67,7 +67,7 @@ Discord only when something needs you. There is no agent deciding when to work: 
    queue, and requesting changes moves it back to In Progress. Closing it unmerged moves the card to Blocked and pings you. A pull request that
    conflicts with its base is queued for its worker to merge the base in and resolve, one at a
    time, top of the board first. The board is live: a sync runs every 2 minutes (the
-   `simplesf-sync` timer, `dispatch.py sync`), so an approval, merge, close or change request moves its
+   `simplesf-sync` timer, `simplesf dispatch sync`), so an approval, merge, close or change request moves its
    card within about 2 minutes. The sync starts no worker. It and the cycle's review pass share a
    lock, so they never run at once.
 
@@ -253,7 +253,7 @@ Every member:
   and no run starts on that account until the reset time it reports. You hear about it once.
 - **A broken model server is reported** once it has been down half an hour, and again when it is
   back.
-- **Pausing is a switch, not a stopped timer.** `board_cli.py pause [--project NAME]` stops new
+- **Pausing is a switch, not a stopped timer.** `simplesf board pause [--project NAME]` stops new
   card work and survives reboots; the Overseer, Discord replies, code updates and the health
   check keep running.
 - **One run per project at a time, and a limit across projects** (`max_concurrent_runs`). A card
@@ -294,6 +294,24 @@ Where engines differ in what you see:
 - **The web pages** (board and chat) are served by one small server on this machine, with an
   optional password.
 
+### The app
+
+Whatever the board and chat engines are, the same server has the platform's own app, which only
+reads. Its pages are built on the server as plain HTML from one shared design (`page_shell.py`),
+with no JavaScript framework, from one view of every project gathered per request
+(`site_views.py`).
+
+| Page | What it shows |
+|---|---|
+| `/home` | What needs you across every project, the week's figures (runs, cost, cards done) and each project at a glance (`home_pages.py`). |
+| `/projects`, `/project/NAME` | Every project; then one project's overview, board, team, charter, activity and reviews (`project_pages.py`). |
+| `/project/NAME/card/N` | One card: its text, runs, pull requests and review versions. |
+| `/reviews`, `/review/KEY` | Every review; then one card's review, the only page that changes anything, with Approve and Revise (`review_pages.py`). |
+| `/activity`, `/team` | What happened lately, and every agent with its tool and model. |
+
+The boards shown are a copy the server refreshes every 5 minutes, so the pages stay fast and
+are empty for about a minute after a restart. Costs are what each agent reported for its run.
+
 The rest of the package:
 
 | Part | What it does |
@@ -320,7 +338,7 @@ SimpleSoftwareFactory/
 ├── docs/
 │   ├── design.md           # this file
 │   ├── setup.md            # setting it up from scratch
-│   └── plans/              # plans for work in progress
+│   └── plans/              # plans, and the record of finished ones
 ├── pyproject.toml          # the package's metadata and its tools' settings
 ├── scripts/                # one-line wrappers around the package's commands
 └── src/simplesoftwarefactory/   # the Python package
