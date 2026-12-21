@@ -6,10 +6,10 @@ Keeps the config folder (settings.CONFIG_DIR) in step with its git repo, when it
 Git is optional: a plain folder is read and written as it is, and nothing here does anything.
 
 - save_config commits the config files the platform changed itself (a new project's entry,
-  from scripts/new_project.py) as the bot and pushes them, so the owner's copy and its history
+  from commands/new_project.py) as the bot and pushes them, so the owner's copy and its history
   see every change. Only the config folder's files are committed, never anything else in the
   repo, and never a .env: if one would be committed, nothing is.
-- pull_config brings the folder up to date each cycle (on the timer, scripts/dispatch.py) when
+- pull_config brings the folder up to date each cycle (on the timer, commands/dispatch.py) when
   it is a git repo of its own, such as a private config repo cloned into config/. When the
   config folder is inside the platform's own checkout, the code's update (self_update.py)
   already brings it along.

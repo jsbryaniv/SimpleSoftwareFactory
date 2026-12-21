@@ -16,11 +16,12 @@ At the start of each timer cycle, update_platform:
    failure once per commit. If the tests could not run at all (no test runner, a timeout, a
    failed install), that is a deploy problem and not a failing commit: the running commit stays,
    the new one is retried each cycle, and the problem is reported once.
-5. Restarts the Discord bridge (or reruns the service installer if it changed), so every
+5. Restarts the always-running services that run the platform's code, the chat bridge and the
+   pages (or reruns the service installer if it changed, which restarts them too), so every
    process runs the new code. The caller then restarts the cycle itself in the new code.
 
 Only the timer's service updates itself, and only when config.toml's [dispatcher] turns on
-`self_update`: then scripts/install_services.py sets SELF_UPDATE_VARIABLE in its unit. A cycle
+`self_update`: then commands/install_services.py sets SELF_UPDATE_VARIABLE in its unit. A cycle
 run by hand never touches the checkout. Turn it on only for a copy whose origin you control,
 since every push to that main branch then runs here.
 """
@@ -56,11 +57,13 @@ UPDATED_VARIABLE = "SIMPLESF_UPDATED"
 BRANCH = "main"
 
 # Files whose change needs more than a restart
-PYPROJECT  = "pyproject.toml"
-INSTALLER  = "scripts/install_services.py"
+PYPROJECT        = "pyproject.toml"
+INSTALLER        = "src/simplesoftwarefactory/commands/install_services.py"
+INSTALLER_MODULE = "simplesoftwarefactory.commands.install_services"
 
-# The Discord bridge's service
-BRIDGE_UNIT = "simplesf-discord.service"
+# The always-running services that run the platform's code (commands/install_services.py names
+# them). Each keeps the code it started with until restarted; one that is not installed is skipped.
+RESTART_UNITS = ("simplesf-discord.service", "simplesf-pages.service")
 
 # Seconds allowed for the install, the check for pytest, and the tests
 INSTALL_TIMEOUT_SECONDS    = 600
@@ -177,7 +180,7 @@ def _test() -> tuple[bool, str | None]:
 def update_platform() -> UpdateResult:
     """
     Deploy the latest main if it passes the tests; otherwise keep the running commit.
-    Writes to the platform's checkout, its virtual environment and the bridge's service.
+    Writes to the platform's checkout and its virtual environment, and restarts its services.
 
     --- Returns ---
         What was running, what runs now, and any error.
@@ -232,11 +235,12 @@ def update_platform() -> UpdateResult:
         PROBLEM_PATH.write_text(new + "\n")
         return UpdateResult(old=old, new=old, error=None if reported else error)
 
-    # Restart the long-running bridge in the new code
+    # Restart the always-running services in the new code (try-restart leaves a stopped one stopped)
     if INSTALLER in changed:
-        _run([sys.executable, str(CLONE_ROOT / INSTALLER)])
+        _run([sys.executable, "-m", INSTALLER_MODULE])
     else:
-        _run(["systemctl", "--user", "restart", BRIDGE_UNIT])
+        for unit in RESTART_UNITS:
+            _run(["systemctl", "--user", "try-restart", unit])
 
     # Return output
     FAILED_PATH.unlink(missing_ok=True)
@@ -300,6 +304,9 @@ def test_file() -> None:
     def installed_dev() -> bool:
         return any(".[dev]" in call for call in world["calls"])
 
+    def restarted() -> List[str]:
+        return [call[3] for call in world["calls"] if call[:3] == ["systemctl", "--user", "try-restart"]]
+
     saved = {name: globals()[name] for name in ("_run", "FAILED_PATH", "PROBLEM_PATH")}
     with tempfile.TemporaryDirectory() as folder_update:
         globals()["_run"] = fake_run
@@ -316,12 +323,19 @@ def test_file() -> None:
                            if call[1:3] == ["-m", "pytest"])
             assert install_at < test_at and not failed.exists() and not problem.exists()
 
+            # A deployed commit restarts every always-running service; a changed installer is
+            # rerun in their place, as it restarts them itself
+            assert restarted() == list(RESTART_UNITS)
+            result = update(present=True, install_ok=True, tests="pass", changed=INSTALLER + "\n")
+            assert result.new == "new" and restarted() == []
+            assert [sys.executable, "-m", INSTALLER_MODULE] in world["calls"]
+
             # Tests that really fail: the commit is marked failed and rolled back, once
             failed.unlink(missing_ok=True)
             result = update(present=True, install_ok=True, tests="fail", changed="")
             assert result.new == "old" and result.error and result.error.startswith("tests failed")
             assert failed.read_text() == "new\n" and not problem.exists()
-            assert ["git", "reset", "-q", "--hard", "old"] in world["calls"]
+            assert ["git", "reset", "-q", "--hard", "old"] in world["calls"] and restarted() == []
             result = update(present=True, install_ok=True, tests="fail", changed="")
             assert result.error is None and not ran_tests()  # skipped while main is the same
 

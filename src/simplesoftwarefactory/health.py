@@ -50,7 +50,7 @@ DOWN_ALERT_AFTER = timedelta(minutes=30)
 # Seconds to wait for a server's answer
 CHECK_TIMEOUT_SECONDS = 10
 
-# This machine's model server's systemd unit (scripts/install_services.py), whose log says why
+# This machine's model server's systemd unit (commands/install_services.py), whose log says why
 LOCAL_MODEL_UNIT = "simplesf-local-model"
 
 # A log line that explains a failure

@@ -24,10 +24,10 @@ Installs the platform on a Linux machine as systemd user units:
 It writes the unit files to ~/.config/systemd/user/, reloads systemd, and (re)starts them. Every
 service gets the config folder (settings.CONFIG_DIR) in SIMPLESF_CONFIG. Both the timer's service and
 the bridge start agents in their own processes, so they use KillMode=process to let agents
-outlive them. The timer's cycle deploys new platform code itself (self_update.py), and reruns
-this installer when it changes. Running it by hand is safe too and restarts the bridge. The
-timer always runs: to stop card work, pause it (the board command's `pause`), which survives reboots,
-rather than stopping the timer.
+outlive them. The timer's cycle deploys new platform code itself (self_update.py): it restarts the
+bridge and the pages in the new code, and reruns this installer when it changes. Running it by
+hand is safe too and restarts them. The timer always runs: to stop card work, pause it (the board
+command's `pause`), which survives reboots, rather than stopping the timer.
 
 Run once after cloning, creating .venv and the config folder (`commands.setup`):
     python -m simplesoftwarefactory.commands.install_services           # install and start
@@ -56,7 +56,7 @@ from pathlib import Path
 from simplesoftwarefactory.folders import CLONE_ROOT, CONFIG_PATH, STATE_DIR
 from simplesoftwarefactory.registry import load_registry
 from simplesoftwarefactory.settings import load_settings
-from simplesoftwarefactory.self_update import SELF_UPDATE_VARIABLE
+from simplesoftwarefactory.self_update import RESTART_UNITS, SELF_UPDATE_VARIABLE
 from simplesoftwarefactory.agents.engines.qwen_code.core import NETWORK, SEARCH_CONTAINER
 from simplesoftwarefactory.local_model import MODEL_CONTAINER, ModelServer
 from simplesoftwarefactory.checks.engines.docker import CHECKS_NETWORK, PROXY_CONTAINER, PROXY_DIR
@@ -504,6 +504,9 @@ def test_file() -> None:
     serving = PAGES_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py")
     assert "ExecStart=py -m simplesoftwarefactory.commands.pages" in serving
     assert "Environment=SIMPLESF_CONFIG=/c" in serving
+
+    # An update restarts exactly the services that keep running the platform's code
+    assert RESTART_UNITS == (f"{BRIDGE_UNIT_NAME}.service", f"{PAGES_UNIT_NAME}.service")
 
     # Done
     print(f"All tests passed for {__file__}")

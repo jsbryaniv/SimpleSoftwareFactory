@@ -4,7 +4,7 @@ Local Model
 
 A local model server this machine runs for the platform, set up in config.toml's optional
 [model_server] section: llama.cpp (or any server image that takes llama.cpp's arguments) in
-Docker, on the GPU, serving one model to agents over the OpenAI API. scripts/install_services.py
+Docker, on the GPU, serving one model to agents over the OpenAI API. commands/install_services.py
 starts it as a service, and the registry turns it into a local account (accounts.py) named after
 it, the default for `billing = "local"`, so the server and Qwen Code always agree on its context
 window.

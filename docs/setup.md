@@ -258,7 +258,9 @@ leave some headroom).
 
 With `self_update = true` under `[dispatcher]`, each cycle brings the code up to date with its
 origin's main branch, deploying only if the tests pass. Turn it on only for a copy whose origin
-you control (your own fork), since every push to that branch then runs on your machine.
+you control (your own fork), since every push to that branch then runs on your machine. After a
+deploy it restarts the chat bridge and the pages, so they run the new code too; both drop for a
+few seconds.
 
 The tests need the `dev` extras (pytest and ruff), which the install step above includes
 (`pip install -e ".[dev]"`). If an environment was built without them, self-update installs

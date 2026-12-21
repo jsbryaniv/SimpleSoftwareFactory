@@ -31,7 +31,7 @@ approves every tool, "yolo"):
   anywhere. The dispatcher commits and pushes from outside, as for every agent.
 - It has the internet, for research and package installs, plus the local model server
   (simplesf-local-model) and the platform's search server (simplesf-search, used through the `search`
-  command) on the simplesf-local Docker network. Both run as services (scripts/install_services.py).
+  command) on the simplesf-local Docker network. Both run as services (commands/install_services.py).
 - It runs as the owner's user, so files it writes stay theirs.
 
 A manager's run (unrestricted, with the bot's GitHub token) runs Qwen Code on the machine itself,

@@ -30,7 +30,7 @@ from simplesoftwarefactory.checks.specs import CheckResult, CheckSpec
 from simplesoftwarefactory.checks.specs import build_result, get_log_path, take_check_slot
 
 
-# The checks' network and its proxy (scripts/install_services.py installs both)
+# The checks' network and its proxy (commands/install_services.py installs both)
 CHECKS_NETWORK  = "simplesf-checks"
 
 
@@ -146,7 +146,7 @@ def build_proxy_filter(domains: List[str]) -> str:
     return "".join(f"(^|\\.){re.escape(domain)}$\n" for domain in unique)
 
 
-# Write the proxy's config and its starting allowlist (scripts/install_services.py)
+# Write the proxy's config and its starting allowlist (commands/install_services.py)
 def write_proxy_config(proxy_dir: Path = PROXY_DIR) -> None:
     """Write tinyproxy.conf, and the filter with only the package registries if there is none
     yet (a running check's domains are added while it runs)."""
