@@ -44,6 +44,8 @@ class MemoryBoard:
         The board's own description.
     comments
         What was said when each card was closed, by card ID.
+    n_reads
+        How many times the board was read, for tests that count the reads of a pass.
     """
 
     title    : str = "Board"
@@ -51,6 +53,7 @@ class MemoryBoard:
     workers  : Dict[str, str] = field(default_factory=dict)
     readme   : str = ""
     comments : Dict[str, str] = field(default_factory=dict)
+    n_reads  : int = 0
 
 
 # Find the memory board a source points at
@@ -90,10 +93,18 @@ def load_board_memory(source: BoardSource) -> Board:
 
     # Copy the open cards, so later changes don't reach this snapshot
     store = _get_store(source=source)
+    store.n_reads += 1
     board = Board(source=source, title=store.title, cards=[card for card in store.cards if card.is_open])
 
     # Return output
     return board
+
+
+# Keep one project's cards of the whole board
+def narrow_board_memory(board: Board, *, repo: str) -> Board:  # noqa: ARG001 (a memory board has one project)
+    """Return the snapshot again as one project's: a memory board holds a single project, so every card is its."""
+    board_project = Board(source=board.source, title=board.title, cards=list(board.cards))
+    return board_project
 
 
 # Add a card at the bottom of the board

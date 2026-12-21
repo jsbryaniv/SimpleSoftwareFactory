@@ -53,7 +53,7 @@ from simplesoftwarefactory.home_pages import build_home_route
 from simplesoftwarefactory.project_pages import build_project_route
 from simplesoftwarefactory.site_views import EVENTS_HIDDEN, WINDOW, BoardShelf, Event, MemberView, ProjectView, SiteView
 from simplesoftwarefactory.site_views import refresh_boards
-from simplesoftwarefactory.board.core import get_board_url, load_board
+from simplesoftwarefactory.board.core import get_board_url, load_boards
 from simplesoftwarefactory.review_pages import LIST_PATH, build_review_route
 from simplesoftwarefactory.dispatch.owner_decision import apply_decision
 from simplesoftwarefactory.board.engines.web import PAGE_PATH, build_board_route, get_board_path
@@ -273,13 +273,22 @@ def load_site(
     return site
 
 
-# Read one project's cards from its board
-def load_cards(settings: Settings, registry: Registry, name: str) -> List[Card]:
-    """Return a project's cards as its board has them now; none for a project without a repo."""
-    repos = [get_project_repo(entry.project) for entry in registry.entries if entry.project.name == name]
-    cards: List[Card] = []
-    if len(repos) > 0 and repos[0] is not None:
-        cards = load_board(get_board_source(settings, repo=repos[0])).cards
+# Read every project's cards from the board they share
+def load_cards(settings: Settings, registry: Registry) -> Dict[str, List[Card]]:
+    """
+    Return each project's cards by project name, as the board has them now, from one read of the board. A project
+    without a repo has none.
+    """
+
+    # Read the board once for every project that has a repo
+    repos = {entry.project.name: get_project_repo(entry.project) for entry in registry.entries}
+    boards = load_boards(
+        get_board_source(settings, repo=None),
+        repos=[repo for repo in repos.values() if repo is not None],
+    )
+    cards = {name: boards[repo].cards if repo is not None else [] for name, repo in repos.items()}
+
+    # Return output
     return cards
 
 
@@ -291,8 +300,8 @@ def keep_boards_fresh(
         load: Callable[[], Registry] = load_registry,
     ) -> threading.Thread:
     """
-    Start reading every project's board again and again, every REFRESH_SECONDS, so the home pages have something
-    recent to show. The thread ends with the process.
+    Start reading the projects' boards again and again, every REFRESH_SECONDS and all in one read, so the home
+    pages have something recent to show. The thread ends with the process.
 
     --- Arguments ---
     settings
@@ -311,8 +320,8 @@ def keep_boards_fresh(
             try:
                 registry = load()
                 names = [entry.project.name for entry in registry.entries]
-                def read(name: str, registry: Registry = registry) -> List[Card]:
-                    return load_cards(settings, registry, name)
+                def read(registry: Registry = registry) -> Dict[str, List[Card]]:
+                    return load_cards(settings, registry)
                 for line in refresh_boards(shelf, names, read, now=lambda: datetime.now(timezone.utc)):
                     print(line, flush=True)
             except Exception as error:  # noqa: BLE001 (a round that fails must not end the rounds)
@@ -461,7 +470,7 @@ def test_file() -> None:
     import json
     import tempfile
     from pathlib import Path
-    from simplesoftwarefactory.board.core import add_card
+    from simplesoftwarefactory.board.core import add_card, load_board
     from simplesoftwarefactory.board.engines.memory import OPTION_STORE, MemoryBoard
     from simplesoftwarefactory.datatypes.cards import Status
     from simplesoftwarefactory.state.holds import set_pause
@@ -539,10 +548,12 @@ def test_file() -> None:
         source = BoardSource(engine="memory", options={OPTION_STORE: store})
         card = add_card(load_board(source), title="Dig the pond", done_when="It holds water", status=Status.TODO)
         settings_board = make_settings(source)
-        assert [card.title for card in load_cards(settings_board, registry, "Garden")] == ["Dig the pond"]
-        assert load_cards(settings_board, registry, "Shed") == [] and load_cards(settings_board, registry, "Pond") == []
+        n_reads = store.n_reads
+        cards_read = load_cards(settings_board, registry)
+        assert [card.title for card in cards_read["Garden"]] == ["Dig the pond"] and store.n_reads == n_reads + 1
+        assert cards_read["Shed"] == [] and "Pond" not in cards_read
         moment = datetime(2026, 1, 5, 19, 30, tzinfo=timezone.utc)
-        refresh_boards(shelf, ["Garden"], lambda name: load_cards(settings_board, registry, name), now=lambda: moment)
+        refresh_boards(shelf, ["Garden"], lambda: load_cards(settings_board, registry), now=lambda: moment)
         connection = open_store()
         set_pause(connection, "Shed", "Roof first")
         run_id = start_run(connection, "Garden", AGENT_CLAUDE_CODE, card.card_id, card.title, worker="Gardener")

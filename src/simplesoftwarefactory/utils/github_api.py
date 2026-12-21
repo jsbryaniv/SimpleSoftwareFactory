@@ -6,7 +6,9 @@ The single low-level door to GitHub. Sends one GraphQL or REST request and retur
 
 GitHub's GraphQL API can answer HTTP 200 and still report errors inside the response body,
 so every response is checked for an "errors" field as well as for HTTP failures. Either
-case raises GitHubApiError with GitHub's own message. Nothing is retried or swallowed.
+case raises GitHubApiError with GitHub's own message. Nothing is retried or swallowed. A
+request refused for the account's rate limit raises GitHubRateLimitError, so callers can
+tell "ask again later" from a request that is wrong.
 
 Higher-level modules (board.py, pull_requests.py) build the requests; this module only
 carries them. REST is used only where GraphQL has no equivalent that fits, such as opening
@@ -24,7 +26,7 @@ import requests
 from dataclasses import dataclass, field
 
 # Local imports
-from simplesoftwarefactory.datatypes.errors import ToolError
+from simplesoftwarefactory.datatypes.errors import RateLimitError, ToolError
 
 
 # ------------------------------------
@@ -40,6 +42,12 @@ HOST_GITHUB = "github.com"
 
 # Seconds to wait for GitHub before failing
 REQUEST_TIMEOUT_SECONDS = 30
+
+# How GitHub says an account has asked too much: a GraphQL error of this type, or one of these HTTP statuses with
+# this phrase in the answer (its hourly limit and its limit on bursts both say it)
+GRAPHQL_RATE_LIMIT = "RATE_LIMIT"
+HTTP_RATE_LIMIT    = (403, 429)
+RATE_LIMIT_PHRASE  = "rate limit"
 
 
 # ------------------------------------
@@ -75,6 +83,11 @@ class GitHubApiError(ToolError):
     """Raised when a GitHub request fails at the HTTP or GraphQL level."""
 
 
+# Signal that GitHub refused a request for the account's rate limit
+class GitHubRateLimitError(GitHubApiError, RateLimitError):
+    """Raised when GitHub refuses a request because the account has used up its requests for now."""
+
+
 # ------------------------------------
 # --- Functions
 # ------------------------------------
@@ -90,14 +103,18 @@ def extract_graphql_data(payload: Dict[str, Any]) -> Dict[str, Any]:
     --- Returns ---
         The response's "data" object.
     --- Raises ---
+    GitHubRateLimitError
+        If GitHub refused the request for the account's rate limit.
     GitHubApiError
         If the response contains an "errors" field or has no data.
     """
 
-    # Raise on reported errors
+    # Raise on reported errors, a rate limit as its own kind
     if "errors" in payload:
         messages = [error["message"] for error in payload["errors"]]
-        raise GitHubApiError("GitHub GraphQL error: " + "; ".join(messages))
+        is_limited = any(error.get("type") == GRAPHQL_RATE_LIMIT for error in payload["errors"])
+        error_type = GitHubRateLimitError if is_limited else GitHubApiError
+        raise error_type("GitHub GraphQL error: " + "; ".join(messages))
 
     # Raise on missing data
     if "data" not in payload or payload["data"] is None:
@@ -106,6 +123,32 @@ def extract_graphql_data(payload: Dict[str, Any]) -> Dict[str, Any]:
     # Return data
     data = payload["data"]
     return data
+
+
+# Build the error for a request GitHub answered with an HTTP failure
+def build_http_error(status_code: int, text: str, *, request: str = "") -> GitHubApiError:
+    """
+    Return the error to raise for an HTTP failure: a rate limit error when GitHub says the account asked too much.
+
+    --- Arguments ---
+    status_code
+        The HTTP status GitHub answered with.
+    text
+        The answer's text.
+    request
+        The request, such as "GET /user", for the message. Empty leaves it out.
+    --- Returns ---
+        The error, not yet raised.
+    """
+
+    # Tell a rate limit from any other failure
+    is_limited = status_code in HTTP_RATE_LIMIT and RATE_LIMIT_PHRASE in text.lower()
+    error_type = GitHubRateLimitError if is_limited else GitHubApiError
+    where = f" for {request}" if request != "" else ""
+    error = error_type(f"GitHub returned HTTP {status_code}{where}: {text}")
+
+    # Return output
+    return error
 
 
 # Find where a GitHub host answers API requests
@@ -147,7 +190,7 @@ def run_graphql(query: str, variables: Dict[str, Any], token: str, *, host: str 
 
     # Raise on HTTP failure
     if response.status_code != 200:
-        raise GitHubApiError(f"GitHub returned HTTP {response.status_code}: {response.text}")
+        raise build_http_error(response.status_code, response.text)
 
     # Extract data
     data = extract_graphql_data(payload=response.json())
@@ -195,9 +238,7 @@ def run_rest(
 
     # Raise on HTTP failure
     if response.status_code >= 400:
-        raise GitHubApiError(
-            f"GitHub returned HTTP {response.status_code} for {method} {path}: {response.text}",
-        )
+        raise build_http_error(response.status_code, response.text, request=f"{method} {path}")
 
     # Return output
     data = response.json() if response.text.strip() != "" else None
@@ -227,6 +268,19 @@ def test_file() -> None:
         raise AssertionError("Expected an error response to raise")
     except GitHubApiError as error:
         assert "number 99" in str(error)
+
+    # A refusal for the rate limit is its own error, from GraphQL and from HTTP, and still a GitHub error
+    payload_limited = {"errors": [{"type": "RATE_LIMIT", "message": "API rate limit exceeded for user ID 1."}]}
+    try:
+        extract_graphql_data(payload=payload_limited)
+        raise AssertionError("Expected a rate limit to raise")
+    except GitHubRateLimitError as error:
+        assert "rate limit exceeded" in str(error) and isinstance(error, RateLimitError)
+    limited = build_http_error(403, "You have exceeded a secondary rate limit.", request="GET /user")
+    assert isinstance(limited, GitHubRateLimitError) and "HTTP 403 for GET /user: You have" in str(limited)
+    assert isinstance(build_http_error(429, "API rate limit exceeded"), GitHubRateLimitError)
+    forbidden = build_http_error(403, "Resource not accessible by personal access token")
+    assert not isinstance(forbidden, RateLimitError) and str(forbidden).startswith("GitHub returned HTTP 403: ")
 
     # GitHub Enterprise answers under /api on its own host
     assert get_api_urls() == (REST_URL, GRAPHQL_URL)

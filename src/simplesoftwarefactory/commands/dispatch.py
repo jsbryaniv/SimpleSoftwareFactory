@@ -31,11 +31,11 @@ if TYPE_CHECKING:
 import argparse
 import os
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 # Local imports
-from simplesoftwarefactory.board.core import load_board
-from simplesoftwarefactory.state.alerts import add_alert, list_alerts
+from simplesoftwarefactory.board.core import load_boards
+from simplesoftwarefactory.state.alerts import add_alert, has_alert_mentioning_since, list_alerts
 from simplesoftwarefactory.state.runs import count_runs_since
 from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.dispatch.cycle import run_cycle
@@ -52,7 +52,8 @@ from simplesoftwarefactory.roles.worker import run_card
 from simplesoftwarefactory.accounts import list_local_accounts
 from simplesoftwarefactory.config_sync import pull_config
 from simplesoftwarefactory.health import check_local_servers
-from simplesoftwarefactory.posts import KIND_FAILED, PLATFORM_NAME
+from simplesoftwarefactory.datatypes.errors import RateLimitError
+from simplesoftwarefactory.posts import KIND_FAILED, KIND_USAGE_LIMIT, PLATFORM_NAME
 from simplesoftwarefactory.projects import get_project_repo
 from simplesoftwarefactory.registry import find_entry, find_member, get_default_project, load_registry
 from simplesoftwarefactory.self_update import SELF_UPDATE_VARIABLE, UPDATED_VARIABLE, update_platform
@@ -73,6 +74,11 @@ STATUS_ALERTS = 10
 
 # How much of an update's error the owner is told
 UPDATE_ERROR_CHARS = 600
+
+# A rate limit is told to the owner once in this long, however many passes it stops; the phrase finds the last time
+RATE_LIMIT_NOTICE = timedelta(hours=24)
+RATE_LIMIT_PHRASE = "is refusing the platform's requests"
+RATE_LIMIT_ERROR_CHARS = 300
 
 
 # ------------------------------------
@@ -161,6 +167,38 @@ def check_model_servers(connection: sqlite3.Connection, registry: Registry, *, n
     return lines
 
 
+# Note a pass that a rate limit stopped
+def report_rate_limit(connection: sqlite3.Connection, error: RateLimitError, *, now: datetime) -> str:
+    """
+    Return the log line for a pass that a tool's rate limit stopped, and tell the owner, once per RATE_LIMIT_NOTICE.
+    The pass is not a failure: the next one carries on. Writes to the state store.
+
+    --- Arguments ---
+    connection
+        Open state database.
+    error
+        The tool's refusal.
+    now
+        Time zone aware current time.
+    --- Returns ---
+        The line for the log.
+    """
+
+    # Tell the owner once, not at every pass
+    since = now - RATE_LIMIT_NOTICE
+    if not has_alert_mentioning_since(connection, PLATFORM_NAME, KIND_USAGE_LIMIT, RATE_LIMIT_PHRASE, since):
+        text = (
+            f"A tool {RATE_LIMIT_PHRASE}: its account has asked for more than it may for now. Passes stop early "
+            f"and carry on by themselves once it answers again, so nothing is lost. If this keeps happening, the "
+            f"platform asks for more than the account allows.\n> {str(error)[:RATE_LIMIT_ERROR_CHARS]}"
+        )
+        add_alert(connection=connection, project=PLATFORM_NAME, kind=KIND_USAGE_LIMIT, text=text)
+    line = f"stopped by a rate limit, the next pass carries on: {error}"
+
+    # Return output
+    return line
+
+
 # Run one cycle
 def run_cycle_command(
         settings: Settings,
@@ -175,8 +213,9 @@ def run_cycle_command(
         check_servers: Callable[..., List[str]] = check_model_servers,
     ) -> List[str]:
     """
-    Run one cycle: the projects, then the local model servers, then the top-level agents. Starts processes and
-    writes to the boards, the forge and the state store.
+    Run one cycle: the projects, then the local model servers, then the top-level agents. A rate limit on the
+    board or the forge ends the projects' part only. Starts processes and writes to the boards, the forge and the
+    state store.
 
     --- Arguments ---
     settings
@@ -201,16 +240,21 @@ def run_cycle_command(
         One line per thing that happened.
     """
 
-    # The projects, the model servers (paused or not), then the top-level agents
-    lines = run_cycle(
-        settings,
-        connection,
-        registry,
-        now,
-        start_worker=start_worker,
-        start_manager=start_manager,
-        is_any_time=is_any_time,
-    )
+    # The projects, for as far as the board and the forge answer
+    try:
+        lines = run_cycle(
+            settings,
+            connection,
+            registry,
+            now,
+            start_worker=start_worker,
+            start_manager=start_manager,
+            is_any_time=is_any_time,
+        )
+    except RateLimitError as error:
+        lines = [report_rate_limit(connection, error, now=now)]
+
+    # The model servers (paused or not), then the top-level agents
     lines += check_servers(connection, registry, now=now)
     lines += keep_top_agents_current(
         connection,
@@ -388,19 +432,26 @@ def build_status(settings: Settings, connection: sqlite3.Connection, registry: R
         The status, as lines of text.
     """
 
+    # Read the shared board once for the active projects
+    repos = {entry.project.name: get_project_repo(entry.project) for entry in registry.entries if entry.active}
+    boards = load_boards(
+        get_board_source(settings, repo=None),
+        repos=[repo for repo in repos.values() if repo is not None],
+    )
+
     # Each project's workers
     start_of_day = get_start_of_day(now=now, dispatcher=registry.dispatcher)
     lines = ["Projects:"]
     for entry in registry.entries:
         project = entry.project
-        repo = get_project_repo(project)
         if not entry.active:
             lines.append(f"  {project.name}: inactive")
             continue
+        repo = repos[project.name]
         if repo is None:
             lines.append(f"  {project.name}: it has no repo on the forge")
             continue
-        board = load_board(get_board_source(settings, repo=repo))
+        board = boards[repo]
         for member in [*entry.workers, *entry.shared]:
             n_runs = count_runs_since(
                 connection=connection,
@@ -485,7 +536,11 @@ def main(arguments_line: Sequence[str] | None = None) -> None:
         for text in run_cycle_command(settings, connection, registry, now=now, is_any_time=arguments.any_time):
             print(f"{now.isoformat(timespec='seconds')} {text}")
     if arguments.command == COMMAND_SYNC:
-        for text in sync_reviews(settings, connection, registry, start_manager=start_manager_process):
+        try:
+            lines = sync_reviews(settings, connection, registry, start_manager=start_manager_process)
+        except RateLimitError as error:
+            lines = [report_rate_limit(connection, error, now=now)]
+        for text in lines:
             print(f"{now.isoformat(timespec='seconds')} {text}")
     project_name = ""
     if arguments.command in (COMMAND_WORK, COMMAND_MANAGE):
@@ -600,6 +655,22 @@ def test_file() -> None:
         assert ("manage", "Garden Planner") in started and ("work", "Garden Planner") in started
         assert ("oversee", "Overseer") in started and "servers checked" in lines
         assert "Overseer: daily update requested" in lines and "Overseer: monthly review requested" in lines
+
+        # A rate limit stops the projects' part only, and the owner is told once however many passes it stops.
+        # Notices are stamped with the real time, so these cycles run at it
+        def refuse(name: str) -> None:
+            raise RateLimitError("API rate limit exceeded")
+        def cycle_limited() -> List[str]:
+            add_message(connection, "Garden Planner", "Ada: and beans.")
+            lines = run_cycle_command(settings, connection, registry, now=datetime.now(UTC), start_worker=refuse,
+                                      start_manager=refuse, start_top_agent=lambda name: None,
+                                      check_servers=check_servers)
+            return lines
+        expected = "stopped by a rate limit, the next pass carries on: API rate limit exceeded"
+        assert cycle_limited()[:2] == [expected, "servers checked"] and cycle_limited()[0] == expected
+        notices = [row["text"] for row in list_alerts(connection=connection, limit=50)
+                   if row["kind"] == KIND_USAGE_LIMIT]
+        assert len(notices) == 1 and RATE_LIMIT_PHRASE in notices[0] and "API rate limit exceeded" in notices[0]
 
         # A worker or agent the platform doesn't have is refused by name
         with pytest.raises(SystemExit, match="has no worker 'Nobody'"):

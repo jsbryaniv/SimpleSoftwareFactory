@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 import json
 import sqlite3
 from pathlib import Path
+from dataclasses import replace
 
 # Local imports
 from simplesoftwarefactory.folders import STATE_DIR
@@ -566,6 +567,29 @@ def load_board_web(source: BoardSource) -> Board:
     return board
 
 
+# Keep one project's cards of the whole board
+def narrow_board_web(board: Board, *, repo: str) -> Board:
+    """
+    Return one project's cards out of a snapshot of every project's.
+
+    --- Arguments ---
+    board
+        A snapshot read from a source without a `repo` option.
+    repo
+        The project's repo, as owner/name.
+    --- Returns ---
+        The project's cards, on a board whose source is narrowed to the project.
+    """
+
+    # Keep the project's cards, and aim later changes at the project
+    source = replace(board.source, options={**board.source.options, OPTION_REPO: repo})
+    cards = [card for card in board.cards if str(card.ref).lower() == repo.lower()]
+    board_project = Board(source=source, title=board.title, cards=cards)
+
+    # Return output
+    return board_project
+
+
 # Add a card at the bottom of the board
 def add_card_web(
         board: Board,
@@ -1033,7 +1057,6 @@ def test_file() -> None:
 
     # Import test tools
     import tempfile
-    from dataclasses import replace
 
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "board" / "board.db"
@@ -1055,6 +1078,11 @@ def test_file() -> None:
                              worker=None, labels=())
         assert [(card.number, card.title) for card in load(garden)] == [(1, "Plant tulips"), (2, "Dig beds")]
         assert [card.number for card in load(pond)] == [3] and [card.number for card in load(shared)] == [1, 2, 3]
+
+        # One read of the whole board gives each project the board its own read would
+        whole = load_board_web(shared)
+        assert narrow_board_web(whole, repo="ada/garden") == load_board_web(garden)
+        assert narrow_board_web(whole, repo="Ada/Pond").cards == load(pond)
         assert (second.worker, second.labels, first.done_when) == ("Sprout", ("auto-merge",), "They bloom.")
         assert first.url == "http://pages.example/board#card-1"
         assert get_board_url_web(shared) == "http://pages.example/board"

@@ -69,7 +69,12 @@ Discord only when something needs you. There is no agent deciding when to work: 
    time, top of the board first. The board is live: a sync runs every 2 minutes (the
    `simplesf-sync` timer, `simplesf dispatch sync`), so an approval, merge, close or change request moves its
    card within about 2 minutes. The sync starts no worker. It and the cycle's review pass share a
-   lock, so they never run at once.
+   lock, so they never run at once. Every project shares one board, so the sync and the app read
+   it once per pass for all projects (`load_boards`), never once per project: a board tool that
+   counts requests runs out of them otherwise. The cycle reads each project's cards afresh as it
+   reaches the project, because it runs for minutes and a sync may have moved cards meanwhile. A
+   pass that the board's or the forge's rate limit stops is not a failure: it ends early, the next
+   one carries on, and you are told once a day at most.
 
 Workers never touch the board. All board changes go through the dispatcher or the manager, so the
 board stays accurate even if a run crashes.

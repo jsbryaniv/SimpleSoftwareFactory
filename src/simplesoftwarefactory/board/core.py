@@ -8,6 +8,9 @@ source names. Nothing above this file knows which board tool is behind a card.
 
 A board's engine is chosen once, in the config, and travels with the board: `load_board` takes the source, and every
 later call routes by the source the board came from.
+
+Every project shares one board, so a pass over many projects reads it once with `load_boards` and never once per
+project: a board tool that counts its requests runs out of them otherwise.
 """
 
 # Annotation imports
@@ -17,7 +20,7 @@ if TYPE_CHECKING:
     from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
 
 # Regular imports
-from typing import List
+from typing import Dict, List
 
 # Local imports
 from simplesoftwarefactory.utils.function_router import FunctionRouterBase
@@ -43,6 +46,26 @@ class LoadBoardRouter(FunctionRouterBase[Board]):
     def web(self) -> Callable[..., Board]:
         from simplesoftwarefactory.board.engines.web import load_board_web
         return load_board_web
+
+
+# Route "keep one project's cards of a whole board" to its engine
+class NarrowBoardRouter(FunctionRouterBase[Board]):
+    """The board engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., Board]:
+        from simplesoftwarefactory.board.engines.memory import narrow_board_memory
+        return narrow_board_memory
+
+    # Load the github projects engine
+    def github_projects(self) -> Callable[..., Board]:
+        from simplesoftwarefactory.board.engines.github_projects.core import narrow_board_github_projects
+        return narrow_board_github_projects
+
+    # Load the web engine
+    def web(self) -> Callable[..., Board]:
+        from simplesoftwarefactory.board.engines.web import narrow_board_web
+        return narrow_board_web
 
 
 # Route "add a card at the bottom of a board" to its engine
@@ -267,6 +290,7 @@ class GetClosingTextRouter(FunctionRouterBase[str | None]):
 
 # The routers every board call goes through
 _ROUTER_LOAD_BOARD         = LoadBoardRouter()
+_ROUTER_NARROW_BOARD       = NarrowBoardRouter()
 _ROUTER_ADD_CARD           = AddCardRouter()
 _ROUTER_EDIT_CARD          = EditCardRouter()
 _ROUTER_MOVE_CARD          = MoveCardRouter()
@@ -297,6 +321,54 @@ def load_board(source: BoardSource) -> Board:
 
     # Return output
     return board
+
+
+# Keep one project's cards of a whole board
+def narrow_board(board: Board, *, repo: str) -> Board:
+    """
+    Return one project's cards out of a snapshot of the whole board, without reading the board again. The result is
+    what `load_board` returns for that project's source, as the board stood when the snapshot was taken.
+
+    --- Arguments ---
+    board
+        A snapshot of every project's cards, read from a source that names no project.
+    repo
+        The project's repo, as owner/name.
+    --- Returns ---
+        The project's open cards, top first, on a board whose changes go to that project.
+    """
+
+    # Run the board's engine
+    board_project = _ROUTER_NARROW_BOARD(board=board, repo=repo, engine=board.source.engine)
+
+    # Return output
+    return board_project
+
+
+# Read several projects' cards with one read of the board
+def load_boards(source: BoardSource, *, repos: Sequence[str]) -> Dict[str, Board]:
+    """
+    Read the cards of several projects from the board they share, reading the board once however many projects
+    there are. For a pass that goes through the projects one after another.
+
+    --- Arguments ---
+    source
+        The whole board: a source that names no project.
+    repos
+        The projects' repos, as owner/name.
+    --- Returns ---
+        Each project's board by its repo, all as the board stood at the one read. Empty, and nothing read, without
+        repos.
+    """
+
+    # Read the whole board once, then give each project its own cards
+    boards: Dict[str, Board] = {}
+    if len(repos) > 0:
+        board_whole = load_board(source=source)
+        boards = {repo: narrow_board(board_whole, repo=repo) for repo in repos}
+
+    # Return output
+    return boards
 
 
 # Add a card at the bottom of a board
@@ -637,6 +709,12 @@ def test_file() -> None:
     cards = load_board(source=source).cards
     assert [card.number for card in cards] == [2] and cards[0].blockers == ()
 
+    # Several projects' boards come from one read; a memory board has one project, so each gets every card
+    boards = load_boards(source, repos=["ada/chess", "ada/pond"])
+    assert list(boards) == ["ada/chess", "ada/pond"]
+    assert all([card.number for card in board.cards] == [2] for board in boards.values())
+    assert load_boards(BoardSource(engine="corkboard"), repos=[]) == {}
+
     # Preparing a board reports what changed, once
     assert len(prepare_board(source=source, workers={"Wk": "worker"}, readme="How it works.")) == 2
     assert prepare_board(source=source, workers={"Wk": "worker"}, readme="How it works.") == []
@@ -647,6 +725,7 @@ def test_file() -> None:
 
     # Every engine accepts each public function's arguments
     _ROUTER_LOAD_BOARD.check_engines(reference=load_board)
+    _ROUTER_NARROW_BOARD.check_engines(reference=narrow_board)
     _ROUTER_ADD_CARD.check_engines(reference=add_card)
     _ROUTER_EDIT_CARD.check_engines(reference=edit_card)
     _ROUTER_MOVE_CARD.check_engines(reference=move_card)

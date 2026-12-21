@@ -17,7 +17,7 @@ whoever serves the pages keeps fresh with `refresh_boards`.
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from typing import Callable, Dict, List, Sequence, Tuple
+    from typing import Callable, Dict, List, Mapping, Sequence, Tuple
     from simplesoftwarefactory.datatypes.cards import Card
     from simplesoftwarefactory.review_decks import Review
     from simplesoftwarefactory.state.runs import RunRecord
@@ -391,35 +391,38 @@ class Figures:
 def refresh_boards(
         shelf: BoardShelf,
         names: Sequence[str],
-        load_cards: Callable[[str], Sequence[Card]],
+        load_cards: Callable[[], Mapping[str, Sequence[Card]]],
         *,
         now: Callable[[], datetime],
     ) -> List[str]:
     """
-    Read each project's board and keep the copy on the shelf. A board that cannot be read keeps its last copy, with
-    the reason beside it.
+    Read every project's board in one reading and keep the copies on the shelf. When the reading fails, each board
+    keeps its last copy, with the reason beside it.
 
     --- Arguments ---
     shelf
         Where the copies are kept.
     names
-        The projects to read, by name.
+        The projects to keep a copy for, by name.
     load_cards
-        Reads one project's cards from its board, by project name.
+        Reads every project's cards at once, by project name. A project it leaves out has no cards.
     now
-        Tells the time, asked once per board as each is read.
+        Tells the time, asked once the cards are read.
     --- Returns ---
-        One line per board that could not be read.
+        One line if the boards could not be read.
     """
 
-    # Read each board, and carry on past one that fails
+    # Read the boards once; a reading that fails leaves every copy as it was
     lines: List[str] = []
-    for name in names:
-        try:
-            shelf.keep(name, load_cards(name), now=now())
-        except Exception as error:  # noqa: BLE001 (one board that fails must not stop the others)
+    try:
+        cards = load_cards()
+        moment = now()
+        for name in names:
+            shelf.keep(name, cards.get(name, []), now=moment)
+    except Exception as error:  # noqa: BLE001 (a reading that fails must not stop the pages)
+        for name in names:
             shelf.keep_problem(name, str(error))
-            lines.append(f"{name}: the board could not be read: {error}")
+        lines.append(f"The boards could not be read: {error}")
 
     # Return output
     return lines
@@ -795,17 +798,16 @@ def test_file() -> None:
         Card(card_id="c4", title="Fix the gate", status=Status.BLOCKED, worker="Rake"),
         Card(card_id="c5", title="Old idea", status=Status.TODO, number=5, is_open=False),
     ]
-    def load_cards(name: str) -> List[Card]:
-        if name == "Shed":
-            raise RuntimeError("no such board")
-        return cards
+    def fail() -> Dict[str, List[Card]]:
+        raise RuntimeError("offline")
     assert shelf.get("Garden") == BoardCopy()
-    lines = refresh_boards(shelf, ["Garden", "Shed"], load_cards, now=lambda: moment)
-    assert lines == ["Shed: the board could not be read: no such board"]
+    assert refresh_boards(shelf, ["Garden", "Shed"], lambda: {"Garden": cards}, now=lambda: moment) == []
     assert shelf.get("Garden") == BoardCopy(cards=cards, taken_at=moment)
-    assert shelf.get("Shed") == BoardCopy(problem="no such board")
-    shelf.keep_problem("Garden", "offline")
+    assert shelf.get("Shed") == BoardCopy(cards=[], taken_at=moment)
+    lines = refresh_boards(shelf, ["Garden", "Pond"], fail, now=lambda: moment)
+    assert lines == ["The boards could not be read: offline"]
     assert shelf.get("Garden") == BoardCopy(cards=cards, taken_at=moment, problem="offline")
+    assert shelf.get("Pond") == BoardCopy(problem="offline")
 
     # A site with one project that needs the owner and one that is off
     now = datetime(2026, 1, 5, 18, 0, tzinfo=timezone.utc)

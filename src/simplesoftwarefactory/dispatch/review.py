@@ -31,7 +31,7 @@ from dataclasses import dataclass, replace
 from simplesoftwarefactory.datatypes.cards import Mergeable, PullState, Status
 from simplesoftwarefactory.datatypes.pulls import ReviewDecision
 from simplesoftwarefactory.datatypes.errors import ToolError
-from simplesoftwarefactory.board.core import close_card, load_board
+from simplesoftwarefactory.board.core import close_card, load_board, load_boards
 from simplesoftwarefactory.board.rules import get_open_pull, is_owner_review
 from simplesoftwarefactory.forge.core import get_identity, get_pull_review
 from simplesoftwarefactory.state.alerts import add_alert
@@ -526,8 +526,8 @@ def sync_reviews(
         lock_dir: Path = LOCK_DIR,
     ) -> List[str]:
     """
-    Run the review pass for each active project, under the reviews lock. Starts no worker. Writes to the boards, the
-    forge and the state store.
+    Run the review pass for each active project, under the reviews lock, on one read of the board the projects
+    share. Starts no worker. Writes to the boards, the forge and the state store.
 
     --- Arguments ---
     settings
@@ -553,15 +553,20 @@ def sync_reviews(
     lines: List[str] = []
     try:
         author_ignored = get_identity(settings.forge).name
+        repos = {entry.project.name: get_project_repo(entry.project) for entry in registry.entries if entry.active}
+        boards = load_boards(
+            get_board_source(settings, repo=None),
+            repos=[repo for repo in repos.values() if repo is not None],
+        )
         for entry in registry.entries:
-            repo = get_project_repo(entry.project) if entry.active else None
+            repo = repos.get(entry.project.name)
             if repo is None:
                 continue
             review = ReviewPass(
                 connection=connection,
                 forge=settings.forge,
                 entry=entry,
-                board=load_board(get_board_source(settings, repo=repo)),
+                board=boards[repo],
                 repo=repo,
                 author_ignored=author_ignored,
                 start_manager=start_manager,
@@ -586,7 +591,8 @@ def test_file() -> None:
     import tempfile
     from pathlib import Path
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, Member, Project
-    from simplesoftwarefactory.registry import ProjectEntry
+    from simplesoftwarefactory.registry import DispatcherSettings, ProjectEntry, Registry
+    from simplesoftwarefactory.settings import Settings
     from simplesoftwarefactory.state.store import open_state
     from simplesoftwarefactory.state.alerts import list_unsent_alerts
     from simplesoftwarefactory.state.cards import add_card_pull
@@ -596,6 +602,7 @@ def test_file() -> None:
     from simplesoftwarefactory.forge.engines.memory import MemoryForge, find_stored_pull
     from simplesoftwarefactory.forge.engines.memory import OPTION_STORE as OPTION_FORGE_STORE
     from simplesoftwarefactory.datatypes.cards import BoardSource, Card, Label, PullRef
+    from simplesoftwarefactory.datatypes.messages import ChatSource
     from simplesoftwarefactory.datatypes.pulls import Feedback, ForgeSource, PullReview
 
     # Build a project and its team
@@ -754,6 +761,35 @@ def test_file() -> None:
         stored.pull = replace(stored.pull, state=PullState.MERGED)
         assert run(Status.MERGE, waiting) == Status.DONE
         assert run(Status.DONE, waiting) is None
+        connection.close()
+
+    # A sync reads the shared board once for all its active projects, and not at all without one
+    with tempfile.TemporaryDirectory() as folder:
+        connection = open_state(db_path=Path(folder) / "state.db")
+        def make_entry(index: int, *, is_active: bool = True) -> ProjectEntry:
+            name = f"Project {index}"
+            project = Project(name=name, folder=Path("/tmp") / name, board_number=9, owner="Ada", repo=f"ada/p{index}")
+            return replace(entry, project=project, active=is_active)
+        dispatcher = DispatcherSettings(
+            timezone="UTC",
+            start_hour=7,
+            end_hour=21,
+            run_time_limit_minutes=180,
+            stall_hours=6,
+            max_concurrent_runs=1,
+        )
+        board_store = MemoryBoard(cards=[Card(card_id="I_1", title="Otter fact", status=Status.TODO, number=1)])
+        settings = Settings(
+            board=BoardSource(engine="memory", options={OPTION_STORE: board_store}),
+            forge=ForgeSource(engine="memory", options={OPTION_FORGE_STORE: MemoryForge()}),
+            chat=ChatSource(engine="memory"),
+            checks="local",
+        )
+        def sync(entries: List[ProjectEntry]) -> List[str]:
+            registry = Registry(dispatcher=dispatcher, entries=entries)
+            return sync_reviews(settings, connection, registry, start_manager=woken.append, lock_dir=Path(folder))
+        assert sync([make_entry(index) for index in range(10)]) == [] and board_store.n_reads == 1
+        assert sync([make_entry(1, is_active=False)]) == [] and board_store.n_reads == 1
         connection.close()
 
     # Done

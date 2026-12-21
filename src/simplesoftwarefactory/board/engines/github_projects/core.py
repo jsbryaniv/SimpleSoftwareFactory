@@ -15,6 +15,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
 
+# Regular imports
+from dataclasses import replace
+
 # Local imports
 from simplesoftwarefactory.utils.github_api import HOST_GITHUB
 from simplesoftwarefactory.utils.github_api import GithubSettings as Settings
@@ -28,6 +31,7 @@ from simplesoftwarefactory.board.engines.github_projects.api import wait_for_car
 from simplesoftwarefactory.board.engines.github_projects.api import Card as CardGithub
 from simplesoftwarefactory.board.engines.github_projects.api import close_card as close_card_api
 from simplesoftwarefactory.board.engines.github_projects.api import edit_card as edit_card_api
+from simplesoftwarefactory.board.engines.github_projects.api import filter_board as filter_board_api
 from simplesoftwarefactory.board.engines.github_projects.api import load_board as load_board_api
 from simplesoftwarefactory.board.engines.github_projects.api import move_card as move_card_api
 from simplesoftwarefactory.board.engines.github_projects.api import set_card_position as set_card_position_api
@@ -157,6 +161,35 @@ def load_board_github_projects(source: BoardSource) -> Board:
 
     # Return output
     return board
+
+
+# Keep one project's cards of the whole board
+def narrow_board_github_projects(board: Board, *, repo: str) -> Board:
+    """
+    Return one project's cards out of a snapshot of the whole board: the issue cards from the project's repo.
+
+    --- Arguments ---
+    board
+        A snapshot read from a source without a `repo` option.
+    repo
+        The project's repo, as owner/name.
+    --- Returns ---
+        The project's cards, on a board whose source is narrowed to the project.
+    """
+
+    # Keep the project's cards, in the shared types and in GitHub's own
+    source        = replace(board.source, options={**board.source.options, OPTION_REPO: repo})
+    board_github  = filter_board_api(board=board.ref, repo=repo)
+    item_ids      = {card_github.item_id for card_github in board_github.cards}
+    board_project = Board(
+        source=source,
+        title=board.title,
+        cards=[card for card in board.cards if card.card_id in item_ids],
+        ref=board_github,
+    )
+
+    # Return output
+    return board_project
 
 
 # Add a card at the bottom of the board
@@ -471,7 +504,8 @@ def test_file() -> None:
     """Module-level smoke test."""
 
     # Import test tools
-    from simplesoftwarefactory.board.engines.github_projects.api import IssueRef
+    from simplesoftwarefactory.board.engines.github_projects.api import Board as BoardGithub
+    from simplesoftwarefactory.board.engines.github_projects.api import BoardSchema, IssueRef
     from simplesoftwarefactory.board.engines.github_projects.api import PullRef as PullRefGithub
 
     # An issue card carries its number, link, labels, blockers and pull requests across
@@ -489,6 +523,20 @@ def test_file() -> None:
                                   mergeable=Mergeable.CONFLICTING, head_ref="h9"),)
     assert (card.done_when, card.worker, card.due, card.is_open) == ("It castles.", "Wk", "2026-12-24", True)
     assert card.ref is card_github
+
+    # One project's cards are kept out of a whole board, and later changes aim at that project
+    schema       = BoardSchema(project_id="P_1", title="Work", status_field_id="F_1", status_option_ids={})
+    issue_other  = IssueRef(node_id="N_7", number=7, repo="grace/garden", state="OPEN")
+    card_other   = CardGithub(item_id="I_7", title="Plant tulips", body="", status="To Do", done_when=None,
+                              issue=issue_other)
+    board_github = BoardGithub(schema=schema, cards=[card_other, card_github])
+    source       = BoardSource(engine="github_projects", options={OPTION_NUMBER: 7})
+    whole        = Board(source=source, title="Work", ref=board_github,
+                         cards=[convert_card(card_github=one) for one in board_github.cards])
+    chess        = narrow_board_github_projects(whole, repo="Grace/Chess")
+    assert [one.number for one in chess.cards] == [5] and chess.ref.cards == [card_github]
+    assert chess.source.options == {OPTION_NUMBER: 7, OPTION_REPO: "Grace/Chess"} and chess.ref.schema is schema
+    assert OPTION_REPO not in whole.source.options and len(whole.cards) == 2
 
     # A draft card has no number, and an unknown status is no status
     draft = convert_card(card_github=CardGithub(item_id="I_6", title="Idea", body="", status="Someday", done_when=None))

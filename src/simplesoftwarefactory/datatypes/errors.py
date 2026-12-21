@@ -19,6 +19,15 @@ class ToolError(RuntimeError):
     """Raised by an engine when its board, forge, chat or agent tool fails a request."""
 
 
+# Signal that a tool refuses requests until its allowance is back
+class RateLimitError(ToolError):
+    """
+    Raised by an engine when its tool refuses a request because the account has used up what it may ask for now.
+    Nothing is wrong with the request: the same one goes through later, so a pass that meets it stops and the next
+    one tries again.
+    """
+
+
 # ------------------------------------
 # --- Test
 # ------------------------------------
@@ -32,6 +41,9 @@ def test_file() -> None:
         raise ToolError("The board is unreachable.")
     except RuntimeError as error:
         assert str(error) == "The board is unreachable."
+
+    # A rate limit is a tool error, so code that reports tool errors reports it too
+    assert issubclass(RateLimitError, ToolError)
 
     # Done
     print(f"All tests passed for {__file__}")

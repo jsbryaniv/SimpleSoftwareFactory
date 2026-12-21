@@ -349,7 +349,8 @@ def run_cycle(
             start_manager(name)
             lines.append(f"{name}: manager started for waiting messages")
 
-        # Only an active project with a repo is worked
+        # Only an active project with a repo is worked. Its cards are read as its turn comes, not once for the
+        # whole cycle: a cycle runs for minutes, and a sync may have moved cards since it began
         repo = get_project_repo(entry.project) if entry.active else None
         if repo is None:
             continue
