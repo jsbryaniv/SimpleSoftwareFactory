@@ -403,12 +403,20 @@ def get_done_status(*, has_own_pull: bool, is_own_merged: bool, n_cross_pulls: i
 
 
 # Decide whether a finished card waits for its manager or for the owner
-def get_finished_status(status: Status, outcome_name: str, *, is_owner_review: bool, merge_error: str | None) -> Status:
+def get_finished_status(
+        status: Status,
+        outcome_name: str,
+        *,
+        is_owner_review: bool,
+        merge_error: str | None,
+        is_approved: bool = False,
+    ) -> Status:
     """
     Return Merge, the manager's queue, for a done card that would wait in Review, unless the owner reviews it or its
-    merge failed; otherwise the status given.
+    merge failed; otherwise the status given. A card the owner already approved, which was in Merge when its worker
+    ran, goes back to Merge even when it is owner-reviewed: its approval stands.
     """
-    is_managers = outcome_name == OUTCOME_DONE and status == Status.REVIEW and not is_owner_review
+    is_managers = outcome_name == OUTCOME_DONE and status == Status.REVIEW and (is_approved or not is_owner_review)
     status_finished = Status.MERGE if is_managers and merge_error is None else status
     return status_finished
 
@@ -588,6 +596,9 @@ def test_file() -> None:
     assert get_finished_status(review, done, is_owner_review=False, merge_error=None) == Status.MERGE
     assert get_finished_status(review, done, is_owner_review=True, merge_error=None) == Status.REVIEW
     assert get_finished_status(review, done, is_owner_review=False, merge_error="conflicts") == Status.REVIEW
+    assert get_finished_status(review, done, is_owner_review=True, merge_error=None, is_approved=True) == Status.MERGE
+    assert get_finished_status(review, done, is_owner_review=True, merge_error="conflicts", is_approved=True) == (
+        Status.REVIEW)
     assert get_finished_status(Status.DONE, done, is_owner_review=False, merge_error=None) == Status.DONE
     assert get_finished_status(Status.BLOCKED, OUTCOME_BLOCKED, is_owner_review=False, merge_error=None) == (
         Status.BLOCKED)

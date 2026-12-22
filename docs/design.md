@@ -42,7 +42,10 @@ Discord only when something needs you. There is no agent deciding when to work: 
    does this after every run, whatever the outcome. On done it opens a pull request that closes the
    card's issue, and moves the card to Merge for its manager (to Review instead for an
    `owner-review` card); needs_owner also goes to Review, blocked or a failed run to Blocked, and
-   progress stays In Progress. Whenever it opens a pull request, the card's
+   progress stays In Progress. A card already approved (in Merge) stays there through its fixes:
+   a done run puts it back in Merge, a progress run leaves it in Merge and tells the manager, and
+   a blocked or failed run moves it to Blocked. A question moves it to In Progress as before, to
+   wait for the answer. Whenever it opens a pull request, the card's
    description gets a first line linking its pull requests (`**Pull request: <url>**`, or
    `**Pull requests: <url> · <url>**` for several), so the card shows where to review. Every
    review pass keeps that line right for each Review, Merge and In Progress card, whoever opened
@@ -93,7 +96,10 @@ board stays accurate even if a run crashes.
 - **Statuses:** Backlog, To Do, In Progress, Review, Merge, Blocked, Done. Review means it is your
   turn: a major change labeled `owner-review`, a question to answer, or a merge that failed. Merge
   is the manager's queue: every finished card waits there, and the manager merges it (its pull
-  requests in other repos too) once it is clean and its tests pass. Blocked means the card can't
+  requests in other repos too) once it is clean and its tests pass. An approved card stays in Merge
+  while its worker fixes a conflict or a failing test. It leaves when it merges (Done), when its
+  pull request is closed or its worker is blocked (Blocked), or when the owner asks for changes
+  (In Progress). Blocked means the card can't
   move until something else happens: a failed run, a closed pull request, or a reason the agent
   gave.
 - **The manager merges by default; you review only major changes.** A major change (a change of

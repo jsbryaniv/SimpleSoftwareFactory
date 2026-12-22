@@ -116,12 +116,12 @@ def decide_work(
         The card to work, or the reason to skip.
     """
 
-    # Feedback on a card resumes that card
+    # Feedback on a card resumes that card. An approved card stays in Merge while its fixes are made; others start
     messages = messages or []
     for card in board.cards:
         messages_card = [message for message in messages if message.card_item_id == card.card_id]
         if len(messages_card) > 0:
-            should_start = card.status != Status.IN_PROGRESS
+            should_start = card.status not in (Status.IN_PROGRESS, Status.MERGE)
             return Decision(card=card, should_start=should_start, messages=messages_card)
 
     # Wait while a question is with the manager
@@ -320,6 +320,13 @@ def test_file() -> None:
     decision = decide_work(board, 10, 10, messages=[chat, feedback])
     assert decision.card is not None and decision.card.title == "Dec 2" and decision.should_start
     assert decision.messages == [feedback]
+
+    # An approved card woken for a conflict or a failing test is worked where it is, in Merge
+    approved = make_board([("Dec 2", Status.MERGE)])
+    fix = PendingMessage(message_id=3, text="Your PR conflicts.", card_item_id="I_0")
+    decision = decide_work(approved, 0, 10, messages=[fix])
+    assert decision.card is not None and decision.card.title == "Dec 2" and not decision.should_start
+    assert decision.messages == [fix]
 
     # A question waiting for the manager makes the worker wait; an answer resumes the card
     board = make_board([("Dec 3", Status.IN_PROGRESS), ("Dec 4", Status.TODO)])

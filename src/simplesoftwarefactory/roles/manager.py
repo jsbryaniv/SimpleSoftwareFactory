@@ -255,8 +255,9 @@ repos. Merge each one when it is clean and its tests pass, with
 (the standing process in project/roadmap.md). Review holds only what waits
 on {owner}: a card labeled owner-review, and a question. When {owner} approves a card's pull
 request, it moves to Merge too. If a card in Merge needs anything else (a conflict, a failing
-test), move it back to In Progress and tell its worker with `tell-worker`. The platform moves a
-merged card to Done. Don't ping {owner} about Merge cards; they are yours.
+test), tell its worker with `tell-worker`; the card stays in Merge while its worker fixes it, and
+you merge it once it is clean. The platform moves a merged card to Done. Don't ping {owner} about
+Merge cards; they are yours.
 
 Label a card `owner-review` (`owner-review N on`, or `--owner-review` when you add it) only when its
 change is major: a change of direction, money, accounts, publishing, security or sandbox rules,
@@ -1464,6 +1465,7 @@ def test_file() -> None:
     assert "goes to Writer" in prompt and "#garden-planner" in prompt and str(DIGEST_RELATIVE) in prompt
     assert "[--due 2026-12-03T17:00:00-07:00]" in prompt and "within\n  48 hours" in prompt
     assert f'-m {BOARD_COMMAND} --project "Garden Planner" tell-worker' in prompt
+    assert "the card stays in Merge while its worker fixes it" in prompt and "move it back to In Progress" not in prompt
     assert f'-m {CHECK_COMMAND} --project "Garden Planner" --check NAME' in prompt
     assert "reset it with `reset-session --worker NAME`" in prompt and "project/checks.toml" in prompt
     assert "# Blocked cards and failed runs" in prompt and "at most 3 times a day" in prompt
