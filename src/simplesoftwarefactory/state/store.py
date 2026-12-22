@@ -88,6 +88,14 @@ CREATE TABLE IF NOT EXISTS repeats (
     next_item_id TEXT,
     created_at   TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS manager_runs (
+    card_item_id TEXT PRIMARY KEY,
+    project      TEXT NOT NULL,
+    run_id       INTEGER NOT NULL,
+    status       TEXT NOT NULL,
+    moved        INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS reminders (
     id           INTEGER PRIMARY KEY,
     text         TEXT NOT NULL,

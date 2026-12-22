@@ -62,7 +62,8 @@ from simplesoftwarefactory.board.core import add_card, edit_card, load_board, se
 from simplesoftwarefactory.board.rules import get_open_pull, is_owner_review, set_top_line
 from simplesoftwarefactory.forge.core import get_identity, open_pull
 from simplesoftwarefactory.state.alerts import add_alert
-from simplesoftwarefactory.state.cards import list_card_pulls
+from simplesoftwarefactory.state.cards import get_unmoved_manager_run, list_card_pulls
+from simplesoftwarefactory.state.cards import mark_manager_run_moved, record_manager_run
 from simplesoftwarefactory.state.follow_ups import list_pending_follow_ups, mark_follow_up_filed
 from simplesoftwarefactory.state.holds import is_paused
 from simplesoftwarefactory.state.messages import BROADCAST_START, MESSAGE_ANSWER, MESSAGE_QUESTION
@@ -975,6 +976,72 @@ def push_manager_changes(
     return notes
 
 
+# The status a manager's own card goes to when its run ends: Review when the owner must look, else Done; Blocked when
+# the run failed and so there is no outcome
+def get_manager_card_status(card: Card, outcome: ManagerOutcome | None) -> Status:
+    """
+    Return where a manager's run leaves its own card: Blocked with no outcome, Review when the owner reviews the card or
+    the manager escalated, else Done.
+    """
+    if outcome is None:
+        return Status.BLOCKED
+    is_for_owner = is_owner_review(card=card) or outcome.escalate is not None
+    status = Status.REVIEW if is_for_owner else Status.DONE
+    return status
+
+
+# Move a manager's own card to where its run left it, once, and record that it landed
+def settle_manager_card(work: ManagerPass, board: Board, card: Card, status: Status) -> tuple[List[str], bool]:
+    """
+    Move a manager's own card to the status its run ended in. A card the manager put in Review during its run is left
+    there, and a card already in that status is only recorded as moved. A board read or move that fails leaves the
+    card where it is and not recorded as moved, so the next pass retries the move. Writes to the board and the state
+    store.
+
+    --- Arguments ---
+    work
+        The run.
+    board
+        The project's board, for the move.
+    card
+        The card the run worked.
+    status
+        The status the run ends in.
+    --- Returns ---
+        Notes for the logs, and whether the card is where its run left it.
+    """
+
+    # Read the board now: the manager may have presented the card during its run, or moved it already
+    project_name = work.entry.project.name
+    if status != Status.BLOCKED:
+        try:
+            board_now = load_board(get_board_source(work.settings, repo=get_project_repo(work.entry.project)))
+        except ToolError as error:
+            return [f"card {card.title!r} is not moved yet, as the board could not be read: {error}"], False
+        status_now = next((now.status for now in board_now.cards if now.card_id == card.card_id), None)
+        if status_now == Status.REVIEW:
+            mark_manager_run_moved(connection=work.connection, card_item_id=card.card_id)
+            return [f"card {card.title!r} stays in {Status.REVIEW}"], True
+        if status_now == status:
+            mark_manager_run_moved(connection=work.connection, card_item_id=card.card_id)
+            return [f"card {card.title!r} is already {status}"], True
+
+    # Move it, and record that it landed
+    try:
+        move_card_and_post(
+            work.connection,
+            project_name,
+            board,
+            replace(card, status=Status.IN_PROGRESS),
+            status=status,
+            speaker=work.entry.manager.name,
+        )
+    except ToolError as error:
+        return [f"card {card.title!r} is not moved to {status} yet: {error}"], False
+    mark_manager_run_moved(connection=work.connection, card_item_id=card.card_id)
+    return [f"card {card.title!r} -> {status}"], True
+
+
 # Finish the card a manager run worked
 def finish_manager_card(work: ManagerPass, board: Board, card: Card, outcome: ManagerOutcome) -> List[str]:
     """
@@ -996,26 +1063,10 @@ def finish_manager_card(work: ManagerPass, board: Board, card: Card, outcome: Ma
         Notes for the logs.
     """
 
-    # A card the manager put before the owner during the run already waits in Review, and stays there
+    # Move the card where its run left it, leaving it in Review when the manager presented it during the run
     project_name = work.entry.project.name
-    board_now = load_board(get_board_source(work.settings, repo=get_project_repo(work.entry.project)))
-    is_presented = any(now.card_id == card.card_id and now.status == Status.REVIEW for now in board_now.cards)
-
-    # Move the card
-    is_for_owner = is_owner_review(card=card) or outcome.escalate is not None
-    status = Status.REVIEW if is_for_owner or is_presented else Status.DONE
-    if is_presented:
-        notes = [f"card {card.title!r} stays in {status}"]
-    else:
-        move_card_and_post(
-            work.connection,
-            project_name,
-            board,
-            replace(card, status=Status.IN_PROGRESS),
-            status=status,
-            speaker=work.entry.manager.name,
-        )
-        notes = [f"card {card.title!r} -> {status}"]
+    status = get_manager_card_status(card=card, outcome=outcome)
+    notes, _ = settle_manager_card(work, board, card, status)
 
     # An escalation with no pull request: the card's top line says what the owner is waited on for
     recorded = list_card_pulls(connection=work.connection, project=project_name, card_item_id=card.card_id)
@@ -1114,8 +1165,23 @@ def manage_once(work: ManagerPass) -> str:
     # With no messages, its next card, unless card work is paused
     card = None
     if len(messages) == 0 and repo is not None and not is_paused(connection=connection, project=project.name):
-        board_now = load_board(get_board_source(work.settings, repo=repo))
+        try:
+            board_now = load_board(get_board_source(work.settings, repo=repo))
+        except ToolError as error:
+            return f"{project.name}: manager could not read the board, so its card waits: {error}{filed}"
         card = select_manager_card(board_now, entry, now=datetime.now(UTC), timezone=dispatcher.timezone)
+
+        # A card whose run already ended is not run again: only its move is left, and that is retried
+        ended = None
+        if card is not None:
+            ended = get_unmoved_manager_run(connection=connection, card_item_id=card.card_id)
+        if card is not None and ended is not None:
+            notes_moved, _ = settle_manager_card(work, board_now, card, Status(ended.status))
+            notes_text = "; ".join(notes_moved)
+            return (
+                f"{project.name}: manager's card {card.title!r} already ran in run #{ended.run_id}, so it is not run "
+                f"again; {notes_text}{filed}"
+            )
     if len(messages) == 0 and card is None:
         return f"{project.name}: manager has no messages or cards{filed}"
 
@@ -1151,7 +1217,10 @@ def manage_once(work: ManagerPass) -> str:
         return f"{project.name}: manager could not start: {problem}"
 
     # Write the digest and build the task message
-    board = load_board(get_board_source(work.settings, repo=repo))
+    try:
+        board = load_board(get_board_source(work.settings, repo=repo))
+    except ToolError as error:
+        return f"{project.name}: manager could not read the board, so it did not run: {error}"
     runs = list_runs(connection=connection, project=project.name, limit=DIGEST_RUNS * 2)
     suggestions = list_pending_follow_ups(connection=connection, project=project.name)
     digest = build_board_digest(
@@ -1181,14 +1250,17 @@ def manage_once(work: ManagerPass) -> str:
 
     # Start the card, if this run works one
     if card is not None and card.status != Status.IN_PROGRESS:
-        move_card_and_post(
-            connection,
-            project.name,
-            board,
-            card,
-            status=Status.IN_PROGRESS,
-            speaker=manager.name,
-        )
+        try:
+            move_card_and_post(
+                connection,
+                project.name,
+                board,
+                card,
+                status=Status.IN_PROGRESS,
+                speaker=manager.name,
+            )
+        except ToolError as error:
+            return f"{project.name}: manager could not start its card {card.title!r}, so it did not run: {error}"
 
     # Run the agent in the manager's own session: with the machine's access and the platform's token, or contained,
     # holding no secret and reaching the platform's commands through the exchange
@@ -1242,6 +1314,10 @@ def manage_once(work: ManagerPass) -> str:
             outcome = parse_manager_outcome(json.loads(outcome_path.read_text()))
         except (OSError, ValueError) as caught:
             error = f"Run finished without a valid outcome: {caught}"
+    # The run has ended: remember where its card goes before anything else can fail, so the card is not run again
+    if card is not None:
+        ends_at = get_manager_card_status(card=card, outcome=outcome)
+        record_manager_run(connection, project.name, card.card_id, run_id, status=ends_at)
     finish_member_run(
         connection,
         member_run,
@@ -1264,14 +1340,7 @@ def manage_once(work: ManagerPass) -> str:
         )
         send_answers(connection, entry, work.overseer_name, answers, start_top_agent=work.start_top_agent)
         if card is not None:
-            move_card_and_post(
-                connection,
-                project.name,
-                board,
-                replace(card, status=Status.IN_PROGRESS),
-                status=Status.BLOCKED,
-                speaker=manager.name,
-            )
+            settle_manager_card(work, board, card, Status.BLOCKED)
         rescued = f"; leftovers pushed to {rescue}" if rescue is not None else ""
         return f"{project.name}: manager run #{run_id} failed: {error}{rescued}"
 
@@ -1727,6 +1796,70 @@ def test_file() -> None:
             line = run_manager(work)
             assert "card 'Broadcast: Use the new style guide.' -> Done" in line
             assert "# Your card: Broadcast: Use the new style guide." in script.calls[-1].prompt
+
+            # A repeating card of the manager's ran twice on 2026-12-21: its move failed after its reply, so it stayed
+            # In Progress and the next pass ran it again. Now a refused move is retried, and the agent is not run again
+            repeat_card = Card(
+                card_id="I_50",
+                title="Propose 5 Python tips",
+                body="Five ideas.",
+                status=Status.IN_PROGRESS,
+                number=50,
+                done_when="Five ideas posted.",
+                worker="Editor",
+            )
+            board_store.cards = [repeat_card]
+            refusals = {"moves": 1}
+            def refuse_one_move(operation: str) -> bool:
+                if operation != "move" or refusals["moves"] <= 0:
+                    return False
+                refusals["moves"] -= 1
+                return True
+            board_store.refuse = refuse_one_move
+            script.steps.append(make_step({"reply": "Five ideas."}))
+            calls = len(script.calls)
+            line = run_manager(work)
+            assert "replied" in line and "is not moved to Done yet" in line
+            assert len(script.calls) == calls + 1 and board_store.cards[0].status == Status.IN_PROGRESS
+            line = run_manager(work)
+            assert "already ran in run #" in line and "not run again" in line and "-> Done" in line
+            assert len(script.calls) == calls + 1 and board_store.cards[0].status == Status.DONE
+            assert run_manager(work) == "Garden Planner: manager has no messages or cards"
+            assert len(script.calls) == calls + 1
+
+            # The same when the board cannot be read after the run: the move waits for the next pass, and the run
+            # does not repeat
+            board_store.cards = [replace(repeat_card, card_id="I_51", number=51)]
+            reads = {"n": 0}
+            def refuse_read_after_run(operation: str) -> bool:
+                if operation != "read":
+                    return False
+                reads["n"] += 1
+                return reads["n"] == 3
+            board_store.refuse = refuse_read_after_run
+            script.steps.append(make_step({"reply": "Five more."}))
+            calls = len(script.calls)
+            line = run_manager(work)
+            assert "replied" in line and "could not be read" in line
+            assert len(script.calls) == calls + 1 and board_store.cards[0].status == Status.IN_PROGRESS
+            board_store.refuse = None
+            line = run_manager(work)
+            assert "already ran in run #" in line and board_store.cards[0].status == Status.DONE
+            assert len(script.calls) == calls + 1
+
+            # A run that ends without an outcome blocks its card; a refused block is retried the same way
+            board_store.cards = [replace(repeat_card, card_id="I_52", number=52)]
+            refusals["moves"] = 1
+            board_store.refuse = refuse_one_move
+            script.steps.append(make_step(None))
+            calls = len(script.calls)
+            line = run_manager(work)
+            assert "failed: Run finished without a valid outcome" in line
+            assert len(script.calls) == calls + 1 and board_store.cards[0].status == Status.IN_PROGRESS
+            line = run_manager(work)
+            assert "already ran in run #" in line and board_store.cards[0].status == Status.BLOCKED
+            assert len(script.calls) == calls + 1
+            board_store.refuse = None
             connection.close()
     finally:
         os.environ.update(saved)
