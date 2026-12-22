@@ -30,7 +30,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Dict, List
-    from simplesoftwarefactory.datatypes.cards import Board
+    from simplesoftwarefactory.datatypes.cards import Board, Card
     from simplesoftwarefactory.state.runs import RunRecord
 
 # Regular imports
@@ -194,6 +194,52 @@ def route_post(project_name: str, kind: str, text: str) -> tuple[str, str]:
     return channel, fit_message(text=text)
 
 
+# How long a title may be in a report's bullet, in words
+REPORT_WORDS = 8
+
+
+# Say how every agent reports to the owner: a short bullet list, grouped, with links. Every prompt that asks for a
+# report uses this, so they all say the same thing.
+def get_report_style(owner: str) -> str:
+    """
+    Return the rule for reporting to the owner: short bullets under Done, Blocked, Needs you and Next, with a link where
+    there is one, and the detail left to the card or pull request.
+
+    --- Arguments ---
+    owner
+        The owner's name, as agents use it.
+    --- Returns ---
+        The rule, ready to put in a prompt.
+    """
+
+    # Say what goes where
+    style = (
+        f"Report to {owner} as a short bullet list, grouped under **Done**, **Blocked**, **Needs you** and "
+        f"**Next** (leave out a group with nothing in it). Each bullet is a few words, eight at most, with a link to "
+        f"its card or pull request where there is one. Put the detail on the card or in the pull request, not in the "
+        f"message."
+    )
+    return style
+
+
+# Shorten a title to a bullet's length, in words
+def shorten_words(text: str, limit: int = REPORT_WORDS) -> str:
+    """Return the text in at most limit words, with an ellipsis when it is cut."""
+    words = text.split()
+    if len(words) <= limit:
+        return " ".join(words)
+    return " ".join(words[:limit]) + "…"
+
+
+# Link a card in a report bullet, by its number and address
+def get_card_link(card: Card | None) -> str:
+    """Return " · [#N](address)" for a card with a number, or an empty string."""
+    if card is None or card.number is None:
+        return ""
+    label = f"[#{card.number}]({card.url})" if card.url else f"#{card.number}"
+    return f" · {label}"
+
+
 # Build one project's morning summary
 def build_morning_summary(
         project_name: str,
@@ -202,8 +248,9 @@ def build_morning_summary(
         day_label: str,
     ) -> str:
     """
-    Build the 7 am summary from the board and yesterday's runs. Costs no tokens.
-    "Done yesterday" lists cards the agent finished (sent for review or merged).
+    Build the 7 am summary from the board and yesterday's runs, as a short bullet list grouped under Done yesterday,
+    Blocked, Needs you and Next, each line a card with its link. A group with nothing in it is left out. Costs no
+    tokens. "Done yesterday" lists cards the agent finished (sent for review or merged).
 
     --- Arguments ---
     project_name
@@ -219,12 +266,17 @@ def build_morning_summary(
     """
 
     # Done yesterday: cards whose run ended done, in order, without repeats
-    done_titles = []
+    by_id = {card.card_id: card for card in board.cards}
+    done_items: List[str] = []
+    seen: List[str] = []
     for run in runs_yesterday:
-        if run.outcome == "done" and run.card_title not in done_titles:
-            done_titles.append(run.card_title)
-    done_line = "; ".join(done_titles) if len(done_titles) > 0 else "nothing"
+        key = run.card_item_id or run.card_title
+        if run.outcome == "done" and key not in seen:
+            seen.append(key)
+            card = by_id.get(run.card_item_id)
+            done_items.append(f"- {shorten_words(run.card_title)}{get_card_link(card)}")
     run_count = len(runs_yesterday)
+    done_head = "**Done yesterday**"
     if run_count > 0:
         by_worker: Dict[str, int] = {}
         for run in runs_yesterday:
@@ -233,37 +285,40 @@ def build_morning_summary(
         who = ""
         if len(by_worker) > 0:
             who = ": " + ", ".join(f"{name} {count}" for name, count in by_worker.items())
-        done_line += f" ({run_count} run{'s' if run_count != 1 else ''}{who})"
+        done_head += f" ({run_count} run{'s' if run_count != 1 else ''}{who})"
+
+    # Blocked, and what waits for the owner (cards in Review)
+    blocked_items = [f"- {shorten_words(card.title)}{get_card_link(card)}"
+                     for card in board.cards if card.status == Status.BLOCKED]
+    needs_items = [f"- Review: {shorten_words(card.title)}{get_card_link(card)}"
+                   for card in board.cards if card.status == Status.REVIEW]
 
     # Next: the In Progress card, else the top To Do card
-    next_line = "nothing in To Do"
+    next_items: List[str] = []
     for status in (Status.IN_PROGRESS, Status.TODO):
         cards = [card for card in board.cards if card.status == status]
         if len(cards) > 0:
-            next_line = f"{cards[0].title} ({status})"
+            next_items = [f"- {shorten_words(cards[0].title)} ({status}){get_card_link(cards[0])}"]
             break
-
-    # The owner's turn, and what can't move
-    review = [card.title for card in board.cards if card.status == Status.REVIEW]
-    review_line = "; ".join(review) if len(review) > 0 else "nothing"
-    blocked = [card.title for card in board.cards if card.status == Status.BLOCKED]
-    blocked_line = "; ".join(blocked) if len(blocked) > 0 else "nothing"
 
     # Backlog size, so deferred work stays visible
     backlog_count = len([card for card in board.cards if card.status == Status.BACKLOG])
 
-    # Assemble
-    summary = "\n".join([
-        f"**{project_name}** · {day_label}",
-        f"Done yesterday: {done_line}",
-        f"Next: {next_line}",
-        f"Your review: {review_line}",
-        f"Blocked: {blocked_line}",
-        f"Backlog: {backlog_count} card{'s' if backlog_count != 1 else ''}",
-    ])
+    # Assemble: each group as a heading and bullets, empty groups left out
+    lines = [f"**{project_name}** · {day_label}"]
+    groups = [(done_head, done_items), ("**Blocked**", blocked_items), ("**Needs you**", needs_items),
+              ("**Next**", next_items)]
+    for heading, items in groups:
+        if len(items) > 0:
+            lines.append(heading)
+            lines += items
+    if len(lines) == 1:
+        lines.append("Nothing done, blocked or waiting.")
+    if backlog_count > 0:
+        lines.append(f"**Backlog** · {backlog_count} card{'s' if backlog_count != 1 else ''}")
 
     # Return output
-    summary = fit_message(text=summary)
+    summary = fit_message(text="\n".join(lines))
     return summary
 
 
@@ -355,10 +410,43 @@ def test_file() -> None:
         runs_yesterday=[run],
         day_label="Thursday, November 19",
     )
-    assert "Done yesterday: Dec 4 (1 run)" in summary
-    assert "Next: Dec 6 (To Do)" in summary
-    assert "Your review: nothing" in summary and "Blocked: nothing" in summary
-    assert "Backlog: 1 card" in summary
+    assert "**Done yesterday** (1 run)\n- Dec 4" in summary
+    assert "**Next**\n- Dec 6 (To Do)" in summary
+    assert "**Blocked**" not in summary and "**Needs you**" not in summary
+    assert "**Backlog** · 1 card" in summary
+
+    # Every bullet is a few words and a link: the title is shortened past eight words, and a card with no link has none
+    long_card = Card(
+        card_id="I_7",
+        title="One two three four five six seven eight nine ten",
+        body="",
+        status=Status.BLOCKED,
+        number=7,
+        url="https://g/7",
+        done_when="x",
+    )
+    review_card = Card(card_id="I_8", title="Ship it", body="", status=Status.REVIEW, number=8, url=None, done_when="x")
+    report = build_morning_summary(
+        project_name="Animal Facts",
+        board=Board(source=BoardSource(engine="memory"), title="T", cards=[long_card, review_card]),
+        runs_yesterday=[],
+        day_label="Thursday, November 19",
+    )
+    assert "**Blocked**\n- One two three four five six seven eight… · [#7](https://g/7)" in report
+    assert "**Needs you**\n- Review: Ship it · #8" in report
+    assert "**Done yesterday**" not in report and report.splitlines()[0].startswith("**Animal Facts**")
+    for line in report.splitlines():
+        if line.startswith("- "):
+            assert len(line.split(" · ")[0].split()) <= REPORT_WORDS + 1, line
+    assert build_morning_summary(
+        project_name="Empty", board=Board(source=BoardSource(engine="memory"), title="T", cards=[]),
+        runs_yesterday=[], day_label="Monday",
+    ).endswith("Nothing done, blocked or waiting.")
+
+    # The rule the prompts share names every group and asks for a few words per line
+    rule = get_report_style("Ada")
+    assert "Report to Ada as a short bullet list" in rule
+    assert "**Done**, **Blocked**, **Needs you** and **Next**" in rule
 
     # Runs are counted per worker when the run log knows who ran them
     from dataclasses import replace
@@ -368,7 +456,7 @@ def test_file() -> None:
         day_label="Thursday, November 19",
         runs_yesterday=[replace(run, worker="CodeMonkey"), replace(run, worker="CodeMonkey")],
     )
-    assert "Done yesterday: Dec 4 (2 runs: CodeMonkey 2)" in summary_team
+    assert "**Done yesterday** (2 runs: CodeMonkey 2)" in summary_team
 
     # Done
     print(f"All tests passed for {__file__}")

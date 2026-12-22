@@ -71,6 +71,7 @@ from simplesoftwarefactory.roles.reminders import format_reminder
 from simplesoftwarefactory.roles.run import finish_member_run, get_identity_environment, hold_limited_run
 from simplesoftwarefactory.roles.run import run_member, tell_limited
 from simplesoftwarefactory.posts import KIND_MANAGER_REPLY, KIND_NEEDS_OWNER, KIND_OVERSEER_REPLY, get_channel_name
+from simplesoftwarefactory.posts import get_report_style
 from simplesoftwarefactory.projects import get_project_repo
 from simplesoftwarefactory.settings import get_board_source, get_git_login
 from simplesoftwarefactory.usage_limits import check_limit, clear_limit, format_reset, get_limit_since
@@ -114,9 +115,10 @@ DIGEST_ORDER = (Status.IN_PROGRESS, Status.REVIEW, Status.MERGE, Status.BLOCKED,
 
 # The message that asks for the daily update (one per day, keyed by the date)
 DAILY_UPDATE_TEXT = (
-    "Daily update: post today's overview of every project: what moved since yesterday, what is next, what is "
-    "waiting on the owner (reviews and questions), and anything stuck. Keep it short: a line or two per project, "
-    "active projects first."
+    "Daily update: post today's overview as a bullet list, one group per project, active projects first. Under each "
+    "project: **Done** (what moved since yesterday), **Blocked** (anything stuck), **Needs you** (reviews and "
+    "questions waiting on the owner) and **Next**. A few words per bullet, with a link to its card or pull request. "
+    "Leave out a group with nothing in it."
 )
 DAILY_UPDATE_REF = "overseer-daily-{date}"
 
@@ -239,6 +241,10 @@ You run with this machine's own access: the network, and the forge as the platfo
   When the platform says its account needs write access to one of {owner}'s repos, grant it with
   that command ({owner} has allowed this) and tell {owner} in your reply.
 
+# How to report
+
+{report_style}
+
 # Finish
 
 Write `{outcome}` (create the folder if needed) as JSON in exactly this shape:
@@ -249,7 +255,7 @@ Write `{outcome}` (create the folder if needed) as JSON in exactly this shape:
 }}
 
 "escalate" is null, or one short question for {owner}, which pings {owner}: one line with no
-background, since {owner} reads it in a ping. Keep "reply" short too, a few lines.
+background, since {owner} reads it in a ping. Keep "reply" to the report style above.
 
 # Boundaries
 
@@ -545,6 +551,7 @@ def build_overseer_prompt(
     prompt = OVERSEER_TEMPLATE.format(
         name=name,
         owner=owner,
+        report_style=get_report_style(owner=owner),
         channel=get_channel_name(project_name=name),
         task="\n\n".join(tasks),
         digest=DIGEST_RELATIVE,
@@ -1071,6 +1078,8 @@ def test_file() -> None:
     prompt_secretary = build_overseer_prompt("Secretary", "Ada", messages=["Hi"], handoff_to="Overseer")
     assert "# Handing over" in prompt_secretary and "Overseer, the overseer" in prompt_secretary
     assert "# Handing over" not in prompt
+    assert "# How to report" in prompt and "Report to Ada as a short bullet list" in prompt
+    assert "Daily update: post today's overview as a bullet list" in DAILY_UPDATE_TEXT
 
     # A run is classed by what it works on: the daily update, a reminder, else a message
     def make_pending(text_pending: str, kind: str | None) -> PendingMessage:
