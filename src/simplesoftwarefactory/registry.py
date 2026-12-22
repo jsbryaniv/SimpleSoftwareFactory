@@ -282,7 +282,7 @@ class Registry:
         its own channel, session and model. Hands anything beyond routine admin to the overseer.
     advisor
         The optional advisor: a third top-level agent, a copy of the overseer on Fable at high effort,
-        for the hardest thinking. It answers what Shep sends it, and hands nothing over.
+        for the hardest thinking. It answers what the owner sends it, and hands nothing over.
     accounts
         Every account by name: the built-in ones, the model server's and the config's
         (accounts.py).

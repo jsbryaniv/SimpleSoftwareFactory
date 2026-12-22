@@ -134,7 +134,7 @@ MONTHLY_REVIEW_TEXT = (
 )
 MONTHLY_REVIEW_REF = "overseer-monthly-{month}"
 
-# Added for the advisor: the same agent, asked for its best thinking on what Shep brings to it
+# Added for the advisor: the same agent, asked for its best thinking on what the owner brings to it
 ADVISOR_SECTION = """
 # Your role: the advisor
 
