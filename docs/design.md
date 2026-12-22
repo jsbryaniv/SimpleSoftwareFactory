@@ -234,7 +234,9 @@ Every member:
 | Review ready, question, blocked, stalled or failed run | `#needs-you` | Yes |
 
 - **The morning summary is built by the dispatcher** from the board and the run log, not written
-  by an agent, so it costs nothing.
+  by an agent, so it costs nothing. It is a short bullet list grouped under Done yesterday, Blocked,
+  Needs you and Next, each bullet a few words with a link to its card, and an empty group is left out.
+  Every agent's report to you follows the same rule (`get_report_style` in `posts.py`).
 - **Your messages in a project channel go to its manager** right away, at any hour. Its reply is
   posted back in the same channel.
 - **Every post shows its speaker:** the manager, a worker, or "Platform", through webhooks on the

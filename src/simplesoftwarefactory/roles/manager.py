@@ -85,7 +85,7 @@ from simplesoftwarefactory.git_sync import ensure_clone, get_default_branch, lis
 from simplesoftwarefactory.git_sync import start_branch, sync_branch
 from simplesoftwarefactory.outcome import OutcomeError
 from simplesoftwarefactory.posts import KIND_FAILED, KIND_MANAGER_ANSWER, KIND_MANAGER_REPLY, KIND_NEEDS_OWNER
-from simplesoftwarefactory.posts import KIND_REVIEW, KIND_SYNC, get_channel_name
+from simplesoftwarefactory.posts import KIND_REVIEW, KIND_SYNC, get_channel_name, get_report_style
 from simplesoftwarefactory.projects import CHARTER_RELATIVE, get_project_repo
 from simplesoftwarefactory.review_decks import DECK_DIR_RELATIVE, DECK_EXAMPLE, DECK_FILE, clear_deck
 from simplesoftwarefactory.settings import get_board_source, get_git_login
@@ -193,7 +193,7 @@ You run with this machine's own access, not contained like a worker: the network
 the forge as the platform's account (git push works). Use them to get things done rather than
 asking {owner}.
 
-- **Talk.** Your reply goes to #{channel}: keep it short and plain.
+- **Talk.** Your reply goes to #{channel}: plain, and in the report style below.
 - **Change files on `{base}`:** plans, `{roadmap}`, docs, small fixes, downloaded assets. Commit
   and `git push` yourself; anything you leave is pushed for you after the run. Keep `{roadmap}`
   current with the milestones and decisions you and {owner} make. To change `{charter}`, push a
@@ -324,6 +324,10 @@ accounts, the charter, or a direction or taste call you can't infer from the cha
 roadmap. To escalate, move the card to Review and put one short question for {owner} in "escalate";
 the platform writes it at the top of the card.
 
+# How to report
+
+{report_style}
+
 # Finish
 
 Write `{outcome}` (create the folder if needed) as JSON in exactly this shape:
@@ -335,7 +339,7 @@ Write `{outcome}` (create the folder if needed) as JSON in exactly this shape:
 }}
 
 "escalate" is null, or one short question for {owner}, which pings {owner}: one line with no
-background, since {owner} reads it in a ping. Keep "reply" short too, a few lines. "answers" holds
+background, since {owner} reads it in a ping. Keep "reply" to the report style above. "answers" holds
 your answer to each question from the overseer in this run, under its number, such as {{"12": "Yes: PR
 #21 is ready."}}; leave it empty when there are none.
 
@@ -672,6 +676,7 @@ def build_manager_prompt(
     return MANAGER_TEMPLATE.format(
         manager_name=entry.manager.name,
         owner=owner,
+        report_style=get_report_style(owner=owner),
         team=format_team(entry=entry),
         default_worker=entry.workers[0].name,
         purpose=purpose,
@@ -1534,6 +1539,7 @@ def test_file() -> None:
     assert "goes to Writer" in prompt and "#garden-planner" in prompt and str(DIGEST_RELATIVE) in prompt
     assert "[--due 2026-12-03T17:00:00-07:00]" in prompt and "within\n  48 hours" in prompt
     assert f'-m {BOARD_COMMAND} --project "Garden Planner" tell-worker' in prompt
+    assert "# How to report" in prompt and "Report to Ada as a short bullet list" in prompt
     assert "the card stays in Merge while its worker fixes it" in prompt and "move it back to In Progress" not in prompt
     assert f'-m {CHECK_COMMAND} --project "Garden Planner" --check NAME' in prompt
     assert "reset it with `reset-session --worker NAME`" in prompt and "project/checks.toml" in prompt
