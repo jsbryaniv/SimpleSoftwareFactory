@@ -244,6 +244,10 @@ Every member:
   accounts, the charter, direction or taste it can't infer): it moves the card to Review and
   pings you.
 - **To talk to a worker,** reply to one of its messages.
+- **A voice note is heard, not read.** It is transcribed on this machine (`speech.py`, with Whisper) and
+  passed on as `(voice) <words>`, and a reply that answers it in the same channel is also sent
+  with a spoken clip made here (Piper). Both need a `[voice]` table in `config.toml`; nothing leaves the
+  machine.
 - **One bot** posts for every project, in one private server. Channels are matched by name and
   the bot creates missing ones, so there are no channel IDs to configure.
 - **Pings are short:** a headline, one line on what you must do, and a link.
@@ -332,7 +336,8 @@ The rest of the package:
 | `dispatch/` | The cycle in section 2, in small steps: deciding, working a card, the review pass, notices, repeats. |
 | `roles/` | The worker, manager, overseer and secretary, all on one run path (`run.py`): session, run log, outcome, usage limits. |
 | `state/` | Local SQLite: sessions, the run log, the message queue, each card's pull requests, usage. |
-| `commands/` | What you run, each as `python -m simplesoftwarefactory.commands.<name>`: `dispatch`, `board`, `serve`, `chat`, `pages`, `doctor`, `setup`, `new_project`, `prepare_repo`, `grant_access`, `run_check`, `usage_report`, `install_services`. |
+| `commands/` | What you run, each as `python -m simplesoftwarefactory.commands.<name>`: `dispatch`, `board`, `serve`, `chat`, `pages`, `doctor`, `setup`, `new_project`, `prepare_repo`, `grant_access`, `run_check`, `usage_report`, `install_services`, `speech`. |
+| `speech.py`, `commands/speech.py` | Local voice: Whisper transcribes a voice note and Piper speaks a reply, in one small server on 127.0.0.1 (`simplesf-speech`). Off without a `[voice]` table. |
 | `utils/` | The function router, file locks, process control, the web pages' server. |
 
 A sandboxed agent cannot read the config folder or hold a token. Workers never need to: the
