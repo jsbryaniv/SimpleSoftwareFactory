@@ -41,11 +41,12 @@ Discord only when something needs you. There is no agent deciding when to work: 
    branch, including commits the agent made itself (agents cannot push from their sandbox). It
    does this after every run, whatever the outcome. On done it opens a pull request that closes the
    card's issue, and moves the card to Merge for its manager (to Review instead for an
-   `owner-review` card); needs_owner also goes to Review, blocked or a failed run to Blocked, and
-   progress stays In Progress. A card already approved (in Merge) stays there through its fixes:
-   a done run puts it back in Merge, a progress run leaves it in Merge and tells the manager, and
-   a blocked or failed run moves it to Blocked. A question moves it to In Progress as before, to
-   wait for the answer. Whenever it opens a pull request, the card's
+   `owner-review` card); needs_owner keeps it In Progress while its question waits for an answer,
+   a blocked or failed run moves it to Blocked, and progress stays In Progress. A card already
+   approved (in Merge) stays there through its fixes: a done run puts it back in Merge, a progress
+   run leaves it in Merge and tells the manager, and a blocked or failed run moves it to Blocked.
+   A question on an approved card moves it out of Merge to In Progress, to wait for the answer.
+   Whenever it opens a pull request, the card's
    description gets a first line linking its pull requests (`**Pull request: <url>**`, or
    `**Pull requests: <url> · <url>**` for several), so the card shows where to review. Every
    review pass keeps that line right for each Review, Merge and In Progress card, whoever opened

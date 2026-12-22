@@ -317,18 +317,26 @@ def follow_open_review(review: ReviewPass, card: Card, pulls: List[PullRef]) -> 
     if n_new > 0:
         lines.append(f"{project_name}: {n_new} new comment(s) on {card.title!r}")
 
-    # Decide where the card belongs
+    # Decide where the card belongs, and how the manager is told it is ready to merge
     status, reason = None, ""
+    how = ""
     is_moved_by_owner = False
     if decision == ReviewDecision.CHANGES and has_new_changes and card.status in STATUSES_WAITING:
         status, reason = Status.IN_PROGRESS, "changes requested -> In Progress"
     elif decision == ReviewDecision.APPROVED and card.status == Status.REVIEW:
         status, reason = Status.MERGE, "approved -> Merge"
-    elif decision is None and card.status == Status.MERGE and is_owner_review(card=card):
+        how = "approved"
+    elif decision == ReviewDecision.APPROVED and card.status == Status.MERGE:
+        # Approved again while in Merge, say after a fix dismissed the last approval: a new approval, so it is said
+        how = "approved"
+    elif decision is None and card.status == Status.MERGE and is_owner_review(card=card) and not list_message_refs(
+            connection=review.connection, project=project_name, ref_prefix=f"merge-ready-{card.card_id}-"):
         # Only the owner moves an owner-reviewed card to Merge without a review (the manager's move is refused), so
-        # the move is the approval: on a forge where the owner can't approve their own pull request, it is the only one
+        # the move is the approval: on a forge where the owner can't approve their own pull request, it is the only one.
+        # A card that was approved before is one a fix left in Merge after dismissing that approval, which is no move
+        how = "moved the card to Merge, approving"
         is_moved_by_owner = True
-    if status is None and not is_moved_by_owner:
+    if status is None and not how:
         return lines
 
     # Move it
@@ -346,8 +354,7 @@ def follow_open_review(review: ReviewPass, card: Card, pulls: List[PullRef]) -> 
         lines.append(f"{project_name}: {card.title!r} {reason}")
 
     # Tell the manager a card is ready to merge, once for each state of its pull request
-    if status == Status.MERGE or is_moved_by_owner:
-        how = "moved the card to Merge, approving" if is_moved_by_owner else "approved"
+    if how:
         message_id = add_message(
             connection=review.connection,
             project=project_name,
@@ -735,15 +742,15 @@ def test_file() -> None:
         assert "Ada on pull request #1: Use metric." in texts and not any(": x" in text for text in texts)
         assert run(Status.REVIEW, changes) is None
 
-        # An owner-reviewed card moved to Merge without a review was approved by the move: it stays, and the
-        # manager is told once; a card the manager merges stays too, with nothing said
-        def count_moved() -> int:
+        # The approval above was dismissed by a fix: the card is in Merge with no review on a new commit, and it stays
+        # with nothing new said to the manager, even though it is owner-reviewed
+        def count_ready() -> int:
             messages = list_pending_messages(connection=connection, project="Animal Facts")
-            return sum("moved the card to Merge, approving" in message.text for message in messages)
+            return sum("It is in Merge" in message.text for message in messages)
         stored.pull = replace(stored.pull, head_ref="newer-commit")
-        assert run(Status.MERGE, waiting) is None and count_moved() == 0
-        assert run(Status.MERGE, waiting, labels=(Label.OWNER_REVIEW,)) is None and count_moved() == 1
-        assert run(Status.MERGE, waiting, labels=(Label.OWNER_REVIEW,)) is None and count_moved() == 1
+        ready = count_ready()
+        assert run(Status.MERGE, waiting) is None and count_ready() == ready
+        assert run(Status.MERGE, waiting, labels=(Label.OWNER_REVIEW,)) is None and count_ready() == ready
         assert run(Status.MERGE, approved) is None
         assert run(Status.REVIEW, waiting) is None
         changes_again = PullReview(decision=ReviewDecision.CHANGES, changes_ref="R10")
@@ -761,6 +768,50 @@ def test_file() -> None:
         stored.pull = replace(stored.pull, state=PullState.MERGED)
         assert run(Status.MERGE, waiting) == Status.DONE
         assert run(Status.DONE, waiting) is None
+        connection.close()
+
+    # An owner-reviewed card the owner moves to Merge without a review is approved by the move, and the manager is told
+    # once. A fix that dismisses that approval later leaves the card in Merge with nothing said
+    with tempfile.TemporaryDirectory() as folder:
+        connection = open_state(db_path=Path(folder) / "state.db")
+        forge_store = MemoryForge()
+        forge = ForgeSource(engine="memory", options={OPTION_FORGE_STORE: forge_store})
+        pull = open_pull(forge, repo=repo, head="card/5-review-me", base="main", title="Review me", body="")
+        add_card_pull(connection, "Animal Facts", card_item_id="I_5", repo=repo, number=pull.number, url=pull.url)
+        stored = find_stored_pull(forge_store, repo=repo, number=pull.number)
+        board_store = MemoryBoard(cards=[Card(card_id="I_5", title="Review me", status=Status.MERGE, number=5,
+                                              url="https://b/5", labels=(Label.OWNER_REVIEW,))])
+
+        # Run the pass on a review, and return how many notices say the card was moved to Merge, and how many say it
+        # was approved
+        def run_on_review(review: PullReview) -> Tuple[int, int]:
+            stored.review = review
+            review_pass = ReviewPass(
+                connection=connection,
+                forge=forge,
+                entry=entry,
+                board=load_board(BoardSource(engine="memory", options={OPTION_STORE: board_store})),
+                repo=repo,
+                author_ignored="bot",
+                start_manager=lambda project: None,
+            )
+            check_reviews(review_pass)
+            assert board_store.cards[0].status == Status.MERGE
+            texts = [message.text for message in list_pending_messages(connection=connection, project="Animal Facts")]
+            return (sum("moved the card to Merge, approving" in text for text in texts),
+                    sum(" approved " in text for text in texts))
+
+        # Moved to Merge with no review, the manager is told once, however often the pass runs
+        assert run_on_review(PullReview()) == (1, 0)
+        assert run_on_review(PullReview()) == (1, 0)
+
+        # A fix dismisses that approval on a new commit: nothing new is said
+        stored.pull = replace(stored.pull, head_ref="newer-commit")
+        assert run_on_review(PullReview()) == (1, 0)
+
+        # The owner approves the new commit: the manager is told it was approved, once
+        assert run_on_review(PullReview(decision=ReviewDecision.APPROVED)) == (1, 1)
+        assert run_on_review(PullReview(decision=ReviewDecision.APPROVED)) == (1, 1)
         connection.close()
 
     # A sync reads the shared board once for all its active projects, and not at all without one
