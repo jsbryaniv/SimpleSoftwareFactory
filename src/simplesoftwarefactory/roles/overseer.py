@@ -134,6 +134,17 @@ MONTHLY_REVIEW_TEXT = (
 )
 MONTHLY_REVIEW_REF = "overseer-monthly-{month}"
 
+# Added for the advisor: the same agent, asked for its best thinking on what Shep brings to it
+ADVISOR_SECTION = """
+# Your role: the advisor
+
+You are the advisor: a copy of the overseer on the most capable model, for the hardest thinking. {owner} brings you
+the decisions that need the most care. Think them through: weigh the options, give a recommendation with the reasons,
+name the main alternative and what would change your mind. Keep it short. You take no card work yourself, and you hand
+nothing over: you say what you think, and {owner} decides.
+
+"""
+
 # Added for the secretary: what to hand over to the overseer, and what never to
 HANDOFF_SECTION = """
 # Handing over
@@ -165,7 +176,7 @@ project's details. Your job is the view across all of them:
 This run answers the messages below. It is unattended: it ends with an outcome file, and your
 "reply" is posted in #{channel} under your name.
 
-{task}
+{advisor}{task}
 
 # What you know
 
@@ -518,6 +529,7 @@ def build_overseer_prompt(
         messages: Sequence[str] = (),
         answers: Sequence[str] = (),
         handoff_to: str | None = None,
+        is_advisor: bool = False,
         python: str = "python",
     ) -> str:
     """
@@ -551,6 +563,7 @@ def build_overseer_prompt(
     prompt = OVERSEER_TEMPLATE.format(
         name=name,
         owner=owner,
+        advisor=ADVISOR_SECTION.format(owner=owner) if is_advisor else "",
         report_style=get_report_style(owner=owner),
         channel=get_channel_name(project_name=name),
         task="\n\n".join(tasks),
@@ -603,6 +616,18 @@ def get_overseer_trigger(messages: Sequence[PendingMessage]) -> str:
 def is_overseer(registry: Registry, member: Member) -> bool:
     """Return True if the member is the platform's overseer (or the platform has none to tell it from)."""
     return registry.overseer is None or member.name == registry.overseer.name
+
+
+# Tell the advisor, a copy of the overseer on the most capable model, from the others
+def is_advisor(registry: Registry, member: Member) -> bool:
+    """Return True if the member is the platform's advisor."""
+    return registry.advisor is not None and member.name == registry.advisor.name
+
+
+# Tell the secretary, the only top agent that hands work over to the overseer
+def hands_over(registry: Registry, member: Member) -> bool:
+    """Return True if the member is the platform's secretary, which passes what is beyond routine admin on."""
+    return registry.secretary is not None and member.name == registry.secretary.name
 
 
 # Name the session a top-level agent's run resumes
@@ -681,7 +706,7 @@ def hand_over(
     """
 
     # Only the secretary hands over, and only to an overseer
-    if outcome.handoff is None or registry.overseer is None or is_overseer(registry, member):
+    if outcome.handoff is None or registry.overseer is None or not hands_over(registry, member):
         return False
 
     # Queue it for the overseer
@@ -753,13 +778,14 @@ def oversee_once(work: OverseerPass, member: Member) -> str:
     # The task message: answers to pass on, and messages to answer
     answers = [message.text for message in messages if message.kind == MESSAGE_ANSWER]
     others = [message.text for message in messages if message.kind != MESSAGE_ANSWER]
-    has_handoff = registry.overseer is not None and not is_overseer(registry, member)
+    has_handoff = registry.overseer is not None and hands_over(registry, member)
     prompt = build_overseer_prompt(
         member.name,
         registry.owner,
         messages=others,
         answers=answers,
         handoff_to=registry.overseer.name if registry.overseer is not None and has_handoff else None,
+        is_advisor=is_advisor(registry, member),
         python=sys.executable,
     )
     if member.instructions != "":
@@ -1078,6 +1104,11 @@ def test_file() -> None:
     prompt_secretary = build_overseer_prompt("Secretary", "Ada", messages=["Hi"], handoff_to="Overseer")
     assert "# Handing over" in prompt_secretary and "Overseer, the overseer" in prompt_secretary
     assert "# Handing over" not in prompt
+    assert "# Your role: the advisor" not in prompt
+    prompt_advisor = build_overseer_prompt("Advisor", "Ada", messages=["Hi"], is_advisor=True)
+    assert "# Your role: the advisor" in prompt_advisor and "Ada decides" in prompt_advisor
+    assert "Ada decides" not in prompt
+    assert "# Handing over" not in prompt_advisor
     assert "# How to report" in prompt and "Report to Ada as a short bullet list" in prompt
     assert "Daily update: post today's overview as a bullet list" in DAILY_UPDATE_TEXT
 
@@ -1109,6 +1140,18 @@ def test_file() -> None:
         secretary=secretary,
         owner="Ada",
     )
+    advisor = Member(name="Advisor", agent=AGENT_CLAUDE_CODE, model="fable", effort="high")
+    registry_advisor = Registry(
+        dispatcher=dispatcher,
+        entries=[entry],
+        overseer=overseer,
+        secretary=secretary,
+        advisor=advisor,
+        owner="Ada",
+    )
+    assert get_session_key(registry_advisor, advisor) == AGENT_CLAUDE_CODE + SESSION_SUFFIX + ":advisor"
+    assert get_top_agent_folder(registry_advisor, advisor) == OVERSEER_DIR.parent / "advisor"
+    assert [agent.name for agent in registry_advisor.top_agents()] == ["Overseer", "Secretary", "Advisor"]
 
     # The secretary has its own session and folder; the overseer's stay as they were
     assert get_session_key(registry_pair, overseer) == AGENT_CLAUDE_CODE + SESSION_SUFFIX
@@ -1249,10 +1292,26 @@ def test_file() -> None:
         waiting = list_pending_messages(connection=connection, project="Overseer")
         assert [each.text for each in waiting] == ["From Secretary, handing over: Decide on Acme."]
 
+        # The advisor is a copy of the overseer on Fable at high effort: its own folder and session, and it hands
+        # nothing over, so the overseer's queue is as it was
+        before_advisor = len(list_pending_messages(connection=connection, project="Overseer"))
+        add_message(connection, "Advisor", "Ada: should we split the Acme account?")
+        script.steps.append(make_step({"reply": "Split it. Two accounts are easier to audit.", "escalate": None,
+                                       "handoff": "Decide on Acme."}))
+        line = run_overseer(make_pass(registry_advisor, advisor))
+        assert line.startswith("Advisor: run #") and "replied" in line and "handed over" not in line
+        call = script.calls[-1]
+        assert call.model == "fable" and call.effort == "high" and call.session_ref is None
+        assert call.folder == root / "advisor" and "# Your role: the advisor" in call.prompt
+        assert "# Handing over" not in call.prompt
+        reply_text = "Split it. Two accounts are easier to audit."
+        assert list_posts()[-1] == ("Advisor", KIND_OVERSEER_REPLY, "Advisor", reply_text)
+        assert len(list_pending_messages(connection=connection, project="Overseer")) == before_advisor
+
         # A usage limit keeps the messages queued, says so once, and holds the next run without starting it
         script.steps.append(MemoryStep(run=AgentRun(is_limited=True, error="You've hit your limit")))
         line = run_overseer(make_pass(registry_pair))
-        assert line == "Overseer: run #5 hit the usage limit; messages kept"
+        assert line == "Overseer: run #6 hit the usage limit; messages kept"
         assert list_runs(connection=connection, project="Overseer")[0].outcome == OUTCOME_LIMITED
         assert len(list_pending_messages(connection=connection, project="Overseer")) == 1
         n_calls = len(script.calls)

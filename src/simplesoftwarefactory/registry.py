@@ -20,6 +20,7 @@ config.toml:
     owner = "Ada"                        # How agents name you in their messages and prompts
     overseer = { name = "Overseer" }     # Optional: above every project's manager; Opus unless set
     secretary = { name = "Secretary" }   # Optional: a copy of the overseer for day-to-day admin
+    advisor = { name = "Advisor" }       # Optional: a copy of the overseer on Fable, thinking hard (high effort)
     shared_workers = [{ name = "Reviewer", scope = "Style reviews." }]   # Optional: on every team
 
     [github]
@@ -112,7 +113,7 @@ are taken from the `.simplesf` folder.
 
 A process may be limited to one project by naming it in the SIMPLESF_PROJECT variable (`simplesf serve`
 does this when run inside a project's repo): the registry then holds that project alone, and no
-overseer or secretary.
+overseer, secretary or advisor.
 """
 
 # Annotation imports
@@ -138,7 +139,8 @@ from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, A
 from simplesoftwarefactory.projects import Project
 from simplesoftwarefactory.projects import SESSION_LONG, SESSION_PER_CARD
 from simplesoftwarefactory.projects import MODEL_HAIKU, MODEL_OPUS, MODEL_SONNET
-from simplesoftwarefactory.projects import ROLE_MANAGER, ROLE_OVERSEER, ROLE_SECRETARY, ROLE_WORKER
+from simplesoftwarefactory.projects import ROLE_ADVISOR, ROLE_MANAGER, ROLE_OVERSEER, ROLE_SECRETARY, ROLE_WORKER
+from simplesoftwarefactory.projects import get_default_effort
 from simplesoftwarefactory.projects import get_default_model
 from simplesoftwarefactory.projects import DEFAULT_ROLE_COMPACT_AT
 from simplesoftwarefactory.accounts import Account, parse_accounts, resolve_account
@@ -154,8 +156,8 @@ VERSION     = 1
 
 # What the config may hold: the platform's own keys, the tables of the engines (settings.py reads those), and the
 # projects
-CONFIG_KEYS = (VERSION_KEY, STATE_KEY, "owner", "overseer", "secretary", "shared_workers", "dispatcher", "defaults",
-               "model_server", "voice", "accounts", ENGINES_TABLE, *ENGINE_TABLES, "projects")
+CONFIG_KEYS = (VERSION_KEY, STATE_KEY, "owner", "overseer", "secretary", "advisor", "shared_workers", "dispatcher",
+               "defaults", "model_server", "voice", "accounts", ENGINES_TABLE, *ENGINE_TABLES, "projects")
 
 # What a project's block in the config may hold, and which of those its own file may (the rest belong to the machine)
 PROJECT_KEYS      = ("name", "folder", "repo", "branch", "active", "daily_cap", "manager", "workers", "account")
@@ -179,10 +181,12 @@ DEFAULT_WORKER   = {"name": "Worker", "agent": AGENT_CLAUDE_CODE, "role": ROLE_W
 DEFAULT_OVERSEER = {"name": "Overseer", "agent": AGENT_CLAUDE_CODE, "role": ROLE_OVERSEER}
 # The secretary: a copy of the overseer for day-to-day admin, on a cheaper model by default
 DEFAULT_SECRETARY = {"name": "Secretary", "agent": AGENT_CLAUDE_CODE, "role": ROLE_SECRETARY}
+# The advisor: a copy of the overseer on the most capable model, thinking hard, for the hardest decisions
+DEFAULT_ADVISOR = {"name": "Advisor", "agent": AGENT_CLAUDE_CODE, "role": ROLE_ADVISOR}
 
 # Keys a team member may set
 MEMBER_KEYS = ("name", "agent", "scope", "instructions", "file", "session", "compact_at",
-               "model", "billing", "account", "sandbox")
+               "model", "effort", "billing", "account", "sandbox")
 
 
 # ------------------------------------
@@ -276,6 +280,9 @@ class Registry:
     secretary
         The optional secretary: a second top-level agent that runs exactly like the overseer, on
         its own channel, session and model. Hands anything beyond routine admin to the overseer.
+    advisor
+        The optional advisor: a third top-level agent, a copy of the overseer on Fable at high effort,
+        for the hardest thinking. It answers what Shep sends it, and hands nothing over.
     accounts
         Every account by name: the built-in ones, the model server's and the config's
         (accounts.py).
@@ -295,6 +302,7 @@ class Registry:
     entries      : List[ProjectEntry]
     overseer     : Member | None = None
     secretary    : Member | None = None
+    advisor      : Member | None = None
     accounts     : Dict[str, Account] = field(default_factory=dict)
     owner        : str = "the owner"
     model_server : ModelServer | None = None
@@ -304,7 +312,7 @@ class Registry:
 
     def list_members(self) -> List[Member]:
         """Return every team member: each project's manager and workers, the shared workers
-        once, and the top agents (the overseer, and the secretary if there is one)."""
+        once, and the top agents (the overseer, and the secretary and advisor if there are any)."""
         members: List[Member] = []
         for entry in self.entries:
             members += [entry.manager, *entry.workers]
@@ -314,8 +322,8 @@ class Registry:
         return members
 
     def top_agents(self) -> List[Member]:
-        """Return the platform's top-level agents: the overseer, then the secretary, those set."""
-        return [agent for agent in (self.overseer, self.secretary) if agent is not None]
+        """Return the platform's top-level agents: the overseer, then the secretary and the advisor, those set."""
+        return [agent for agent in (self.overseer, self.secretary, self.advisor) if agent is not None]
 
     def top_agent_named(self, name: str | None) -> Member | None:
         """Return the top-level agent with this name (case-insensitive), or None."""
@@ -540,6 +548,11 @@ def parse_member(
     if model is None:
         model = get_default_model(agent=agent, role=defaults["role"])
 
+    # The effort: the member's own, else its role's default (the advisor's is high); only Claude Code takes one
+    effort = str(options["effort"]).strip() if options.get("effort") is not None else None
+    if effort is None:
+        effort = get_default_effort(agent=agent, role=defaults["role"])
+
     # The account: the member's own, its billing's default, its project's, or its tool's
     if agent not in AGENTS:
         raise ValueError(f"{name}: unknown agent {agent!r}. Known agents are {list(AGENTS)}.")
@@ -567,6 +580,7 @@ def parse_member(
         session=str(options.get("session", SESSION_LONG)),
         compact_at=float(compact_at) if compact_at is not None else None,
         model=model,
+        effort=effort,
         account=account,
         is_sandboxed=is_sandboxed,
     )
@@ -676,6 +690,11 @@ def parse_registry(
                              "anything beyond routine admin to the overseer.")
         secretary = parse_member(item=document["secretary"], defaults=DEFAULT_SECRETARY,
                                  base=base, accounts=accounts)
+    advisor = None
+    if "advisor" in document:
+        if overseer is None:
+            raise ValueError("The config sets an advisor but no overseer: the advisor is a copy of the overseer.")
+        advisor = parse_member(item=document["advisor"], defaults=DEFAULT_ADVISOR, base=base, accounts=accounts)
     shared = [parse_member(item=worker, defaults=default_worker, base=base, accounts=accounts)
               for worker in document.get("shared_workers", [])]
 
@@ -729,10 +748,9 @@ def parse_registry(
 
     # Check names are unique (a top agent's name keys its messages, so no project may share it)
     names = [entry.project.name for entry in entries]
-    names += [agent.name for agent in (overseer, secretary) if agent is not None]
+    names += [agent.name for agent in (overseer, secretary, advisor) if agent is not None]
     if len(set(names)) != len(names):
-        raise ValueError(f"Project names (and the overseer's and secretary's) must be unique, "
-                         f"got {names}")
+        raise ValueError(f"Project names (and the top agents' names) must be unique, got {names}")
 
     # Keep one project alone, when asked: its team, and nobody above it
     if only:
@@ -742,10 +760,11 @@ def parse_registry(
                              f"Known projects: {names}")
         overseer = None
         secretary = None
+        advisor = None
 
     # Assemble registry
     registry = Registry(dispatcher=dispatcher, entries=entries, overseer=overseer,
-                        secretary=secretary, accounts=accounts, owner=owner,
+                        secretary=secretary, advisor=advisor, accounts=accounts, owner=owner,
                         model_server=model_server, voice=voice,
                         worker_agent=worker_agent, board_number=board_number)
 
@@ -1240,6 +1259,41 @@ def test_file() -> None:
             raise AssertionError("Expected a bad secretary to be refused")
         except ValueError:
             pass
+
+    # A config file's own TOML: the advisor as the config example writes it, with its effort
+    from_toml = tomllib.loads('advisor = { name = "Advisor", effort = "max" }\n')
+    assert "advisor" in CONFIG_KEYS and from_toml["advisor"]["effort"] == "max"
+    parsed_toml = parse_registry(document={**document_platform, **from_toml})
+    assert parsed_toml.advisor is not None and parsed_toml.advisor.effort == "max"
+
+    # The advisor is a third top agent: Fable at high effort by default, its own name, and the daily update stays with
+    # the overseer. A member sets its own model and effort; a bad effort, a name taken, or no overseer is refused
+    registry_advisor = parse_registry(document={**document_platform, "advisor": {}})
+    advisor_member = registry_advisor.advisor
+    assert advisor_member is not None and advisor_member.name == "Advisor"
+    assert (advisor_member.model, advisor_member.effort) == ("fable", "high")
+    assert [agent.name for agent in registry_advisor.top_agents()] == ["Overseer", "Advisor"]
+    assert registry_advisor.top_agent_named("ADVISOR") is advisor_member
+    assert getattr(registry_advisor.daily_agent(), "name", None) == "Overseer"
+    assert parse_registry(document=document_platform).advisor is None
+    tuned_config = {"name": "Deep", "model": "opus", "effort": "max"}
+    tuned = parse_registry(document={**document_platform, "advisor": tuned_config})
+    assert tuned.advisor is not None and (tuned.advisor.name, tuned.advisor.model, tuned.advisor.effort) == (
+        "Deep", "opus", "max")
+    for bad in ({**document_platform, "advisor": {"effort": "extreme"}},
+                {**document_platform, "advisor": {"name": "Overseer"}},
+                {**document_platform, "advisor": {"name": "Secretary"}, "secretary": {}}):
+        try:
+            parse_registry(document=bad)
+            raise AssertionError("Expected a bad advisor to be refused")
+        except ValueError:
+            pass
+    without_overseer = {key: value for key, value in document_platform.items() if key != "overseer"}
+    try:
+        parse_registry(document={**without_overseer, "advisor": {}})
+        raise AssertionError("Expected an advisor without an overseer to be refused")
+    except ValueError:
+        pass
 
     # Accounts: a member's billing or account, a project's account, and the tools' defaults
     document_accounts = {**document_local, "accounts": {

@@ -62,6 +62,7 @@ DEFAULT_COMPACT_AT = {AGENT_QWEN_CODE: 0.5, AGENT_CLAUDE_CODE: 0.7, AGENT_KIRO: 
 MODEL_HAIKU  = "claude-haiku-5-5"
 MODEL_SONNET = "claude-sonnet-5-5"
 MODEL_OPUS   = "claude-opus-5-5"
+MODEL_FABLE  = "fable"  # The CLI alias, which is always the latest Fable
 
 # What a Claude Code member's model may be: a CLI alias (always the latest of its family) or a
 # full claude- ID
@@ -75,14 +76,20 @@ ROLE_WORKER   = "worker"
 ROLE_MANAGER  = "manager"
 ROLE_OVERSEER = "overseer"
 ROLE_SECRETARY = "secretary"
+ROLE_ADVISOR   = "advisor"
 DEFAULT_CLAUDE_MODELS = {
     ROLE_WORKER: MODEL_HAIKU, ROLE_MANAGER: MODEL_OPUS, ROLE_OVERSEER: MODEL_OPUS,
-    ROLE_SECRETARY: MODEL_HAIKU}
+    ROLE_SECRETARY: MODEL_HAIKU, ROLE_ADVISOR: MODEL_FABLE}
+
+# How hard a Claude Code member thinks, as --effort levels. A member sets its own with `effort`; the advisor, for the
+# hardest thinking, defaults to high.
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+DEFAULT_ROLE_EFFORT = {ROLE_ADVISOR: "high"}
 
 # Managers and the overseer compact their sessions at this fraction of the window, unless their
 # team member sets compact_at. They run often and re-read their whole session each time, so a
 # shorter history costs less per run. Workers keep their agent's DEFAULT_COMPACT_AT.
-DEFAULT_ROLE_COMPACT_AT = {ROLE_MANAGER: 0.25, ROLE_OVERSEER: 0.25, ROLE_SECRETARY: 0.25}
+DEFAULT_ROLE_COMPACT_AT = {ROLE_MANAGER: 0.25, ROLE_OVERSEER: 0.25, ROLE_SECRETARY: 0.25, ROLE_ADVISOR: 0.25}
 
 # Standard file locations, relative to a project's folder (or a worker's copy of it)
 CHARTER_RELATIVE      = Path("project/charter.md")
@@ -161,6 +168,10 @@ class Member:
         Code, one of MODEL_ALIASES or a full claude- ID; the registry fills in the role's
         default (DEFAULT_CLAUDE_MODELS). For Qwen Code, the model on its account: left out, the
         local server's own model, or Qwen Plus's default. None means the agent's own default.
+    effort
+        How hard a Claude Code member thinks, one of EFFORT_LEVELS, passed as --effort on every
+        run, resumed ones included. The registry fills in the role's default (DEFAULT_ROLE_EFFORT).
+        None means Claude Code's own default. Only Claude Code takes it.
     is_sandboxed
         Whether its runs are contained. None means its role's usual way: workers are always contained,
         and a manager has the machine's access unless this is True, in which case it reaches the
@@ -181,6 +192,7 @@ class Member:
     session      : str = SESSION_LONG
     compact_at   : float | None = None
     model        : str | None = None
+    effort       : str | None = None
     account      : Account | None = None
     is_sandboxed : bool | None = None
 
@@ -209,6 +221,11 @@ class Member:
         if self.compact_at is not None and not 0 < self.compact_at <= 1:
             raise ValueError(f"{self.name}: compact_at must be a fraction of the context window, "
                              f"above 0 and at most 1, got {self.compact_at}.")
+        if self.effort is not None:
+            if self.agent != AGENT_CLAUDE_CODE:
+                raise ValueError(f"{self.name}: effort is only for Claude Code, not {self.agent}.")
+            if self.effort not in EFFORT_LEVELS:
+                raise ValueError(f"{self.name}: unknown effort {self.effort!r}. Use one of {list(EFFORT_LEVELS)}.")
 
     def get_account(self) -> Account:
         """Return the member's account (always set once the member is built)."""
@@ -244,6 +261,13 @@ def get_default_model(agent: str, role: str) -> str | None:
     """Return the model a member of this role runs on when none is set: the role's default for
     Claude Code (DEFAULT_CLAUDE_MODELS), and None for the others (the account's or the tool's own)."""
     return DEFAULT_CLAUDE_MODELS[role] if agent == AGENT_CLAUDE_CODE else None
+
+
+# Choose a member's effort: its role's default for Claude Code (DEFAULT_ROLE_EFFORT), else none
+def get_default_effort(agent: str, role: str) -> str | None:
+    """Return the effort a member of this role thinks at when none is set: the role's default for Claude Code, and None
+    for the others."""
+    return DEFAULT_ROLE_EFFORT.get(role) if agent == AGENT_CLAUDE_CODE else None
 
 
 # Locate a project's charter
@@ -308,6 +332,23 @@ def test_file() -> None:
     assert get_default_model(agent=AGENT_CLAUDE_CODE, role=ROLE_OVERSEER) == MODEL_OPUS
     assert get_default_model(agent=AGENT_CLAUDE_CODE, role=ROLE_SECRETARY) == MODEL_HAIKU
     assert get_default_model(agent=AGENT_QWEN_CODE, role=ROLE_WORKER) is None
+
+    # The advisor runs on Fable at high effort by default; other members have no effort unless they set one
+    assert get_default_model(agent=AGENT_CLAUDE_CODE, role=ROLE_ADVISOR) == "fable"
+    assert get_default_effort(agent=AGENT_CLAUDE_CODE, role=ROLE_ADVISOR) == "high"
+    assert get_default_effort(agent=AGENT_CLAUDE_CODE, role=ROLE_WORKER) is None
+    assert Member(name="E", agent=AGENT_CLAUDE_CODE, effort="max").effort == "max"
+    for bad_effort in ("extreme", "HIGH"):
+        try:
+            Member(name="E", agent=AGENT_CLAUDE_CODE, effort=bad_effort)
+            raise AssertionError(f"Expected effort {bad_effort!r} to raise")
+        except ValueError as error:
+            assert "unknown effort" in str(error)
+    try:
+        Member(name="Q", agent=AGENT_QWEN_CODE, effort="high")
+        raise AssertionError("Expected effort on Qwen Code to raise")
+    except ValueError as error:
+        assert "only for Claude Code" in str(error)
 
     # A member's account defaults to its tool's, and must fit the tool
     assert Member(name="R", agent=AGENT_CLAUDE_CODE).get_account().name == "claude-subscription"

@@ -43,7 +43,8 @@ Windows or macOS. See [Other setups](docs/setup.md#other-setups-choosing-the-too
   you don't have to.
 - **An optional overseer** above the managers tracks every project, posts a daily update,
   relays your instructions, and sets up new projects. An optional **secretary** is a cheaper copy
-  of it for day-to-day admin (on Haiku by default), in its own channel.
+  of it for day-to-day admin (on Haiku by default), in its own channel. An optional **advisor** is a
+  copy of the overseer on Fable at high effort, for the hardest decisions, in `#advisor`.
 - **You hear only what needs you:** reviews, questions, blocked cards and failures ping you in
   `#needs-you`; everything else is quiet.
 
