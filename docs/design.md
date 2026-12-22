@@ -242,6 +242,10 @@ Every member:
   by an agent, so it costs nothing. It is a short bullet list grouped under Done yesterday, Blocked,
   Needs you and Next, each bullet a few words with a link to its card, and an empty group is left out.
   Every agent's report to you follows the same rule (`get_report_style` in `posts.py`).
+  **Next** is the card the dispatcher would start next, by the dispatcher's own rule. When none can
+  start, it says what the top To Do card waits on (a review, a blocker, or its start time). A project
+  with nothing finished for three days or more, and something waiting, also gets a **Stalled** line
+  with the reason.
 - **Your messages in a project channel go to its manager** right away, at any hour. Its reply is
   posted back in the same channel.
 - **Every post shows its speaker:** the manager, a worker, or "Platform", through webhooks on the

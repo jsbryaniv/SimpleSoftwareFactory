@@ -456,6 +456,26 @@ def list_runs_between(
     return runs_window
 
 
+# Read when a project last finished a card's work: its latest done run, the manager's own runs excluded
+def get_last_done_at(connection: sqlite3.Connection, project: str) -> datetime | None:
+    """
+    Return when the project last finished a card (its latest run that ended done), as a time zone aware datetime, or
+    None if no card has finished.
+    """
+
+    # Find the latest finished card run
+    row = connection.execute(
+        "SELECT finished_at FROM runs WHERE project = ? AND outcome = 'done' AND card_item_id != ? "
+        "AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1",
+        (project, MANAGER_RUN_CARD),
+    ).fetchone()
+
+    # Return output
+    if row is None:
+        return None
+    return datetime.fromisoformat(row["finished_at"]).astimezone(UTC)
+
+
 # Count a card's latest runs that all ended the same way
 def count_trailing_outcomes(
     connection: sqlite3.Connection,
@@ -547,6 +567,27 @@ def test_file() -> None:
             error="limit", input_tokens=None, output_tokens=None, cost_usd=None))
         assert count_runs_since(connection=connection, project=project, since=midnight) == 1
         connection.execute("DELETE FROM runs WHERE id = ?", (run_limited,))
+
+        # When a project last finished a card: its latest done run, never the manager's own runs (its own database)
+        with tempfile.TemporaryDirectory() as folder_done:
+            done_db = open_state(db_path=Path(folder_done) / "state.db")
+            assert get_last_done_at(connection=done_db, project=project) is None
+            done_run = start_run(connection=done_db, project=project, agent="claude_code",
+                                 card_item_id="I_2", card_title="Pick a fish")
+            finish_run(connection=done_db, run_id=done_run, finish=RunFinish(
+                session_ref=None, outcome="done", summary=None, question=None, error=None,
+                input_tokens=None, output_tokens=None, cost_usd=None))
+            manager_run = start_run(connection=done_db, project=project, agent="claude_code",
+                                    card_item_id=MANAGER_RUN_CARD, card_title="Manager")
+            finish_run(connection=done_db, run_id=manager_run, finish=RunFinish(
+                session_ref=None, outcome="done", summary=None, question=None, error=None,
+                input_tokens=None, output_tokens=None, cost_usd=None))
+            done_db.execute("UPDATE runs SET finished_at = ? WHERE id = ?", ("2099-01-01T00:00:00+00:00", manager_run))
+            done_db.commit()
+            done_at = done_db.execute("SELECT finished_at FROM runs WHERE id = ?", (done_run,)).fetchone()[0]
+            last_done = datetime.fromisoformat(done_at).astimezone(UTC)
+            assert get_last_done_at(connection=done_db, project=project) == last_done
+            done_db.close()
 
         # Timeouts in a row are counted per card, newest first
         for _ in range(2):
