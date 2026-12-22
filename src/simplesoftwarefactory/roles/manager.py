@@ -1557,9 +1557,9 @@ def test_file() -> None:
     assert "Use the new style guide." in broadcast and "goes to every project's manager at once" in broadcast
 
     # An escalation's top line: the question on one line, cut short, then the link
-    line = get_question_line("Which\nbridge?", owner="Shep", link="https://x/1")
-    assert line == "**Waiting on Shep: Which bridge?** https://x/1"
-    long_line = get_question_line("word " * 60, owner="Shep", link="L")
+    line = get_question_line("Which\nbridge?", owner="Ada", link="https://x/1")
+    assert line == "**Waiting on Ada: Which bridge?** https://x/1"
+    long_line = get_question_line("word " * 60, owner="Ada", link="L")
     assert long_line.endswith("...** L") and len(long_line.split("**")[1]) < 140
 
     # The overseer's questions are shown apart from the owner's and her relayed messages

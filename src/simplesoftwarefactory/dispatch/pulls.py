@@ -646,7 +646,7 @@ def test_file() -> None:
 
     # Build a board with one card per top-line situation
     stale = "**Pull request: https://x/0**\n\nWrite it."
-    waiting = "**Waiting on Shep: which bridge?** https://x/q\n\nWrite it."
+    waiting = "**Waiting on Ada: which bridge?** https://x/q\n\nWrite it."
     store = MemoryBoard(cards=[
         card_review,
         Card(card_id="T2", title="No PR", body="Write it.", status=Status.REVIEW, number=2, url="https://b/2"),
@@ -664,16 +664,16 @@ def test_file() -> None:
         add_card_pull(connection, "Animal Facts", card_item_id="T1", repo="grace/site", number=9, url="https://x/9")
 
         # Every card that needs a line gets one; a card already right, or a note, is not edited
-        lines = link_board_cards(connection, "Animal Facts", load_board(source), owner="Shep")
+        lines = link_board_cards(connection, "Animal Facts", load_board(source), owner="Ada")
         assert len(lines) == 3
         bodies = {card.card_id: card.body for card in store.cards}
         assert bodies["T1"] == "**Pull requests: https://x/5 · https://x/6 · https://x/9**\n\nWrite it."
-        assert bodies["T2"] == "**Waiting on Shep: no pull request yet, check the card** https://b/2\n\nWrite it."
-        assert bodies["T3"].startswith("**Waiting on Shep:") and "https://x/0" not in bodies["T3"]
+        assert bodies["T2"] == "**Waiting on Ada: no pull request yet, check the card** https://b/2\n\nWrite it."
+        assert bodies["T3"].startswith("**Waiting on Ada:") and "https://x/0" not in bodies["T3"]
         assert bodies["T4"] == waiting and bodies["T5"] == "Write it." and bodies["T7"] == "Write it."
 
         # A second pass edits nothing
-        assert link_board_cards(connection, "Animal Facts", load_board(source), owner="Shep") == []
+        assert link_board_cards(connection, "Animal Facts", load_board(source), owner="Ada") == []
 
         # One card's own and recorded pull requests are linked once
         board = load_board(source)
