@@ -182,6 +182,11 @@ class BoardShelf:
             copy = self._copies.get(name, BoardCopy())
         return copy
 
+    def unread(self, names: Sequence[str]) -> List[str]:
+        """Return the projects, of those named, whose board has never been read successfully."""
+        with self._lock:
+            return [name for name in names if self._copies.get(name, BoardCopy()).taken_at is None]
+
 
 # One agent on a team
 @dataclass(frozen=True, kw_only=True)
@@ -265,6 +270,8 @@ class ProjectView:
         A line on how fresh the cards are, such as "Board as of 12:41".
     board_problem
         Why its board could not be read last time, or empty when it was.
+    is_read
+        False while its board has never been read successfully: its cards are not known yet, not empty.
     board_url
         The board's own address, where cards are changed, if it has one.
     repo_url
@@ -282,6 +289,7 @@ class ProjectView:
     cards         : List[Card] = field(default_factory=list)
     board_note    : str = ""
     board_problem : str = ""
+    is_read       : bool = True
     board_url     : str | None = None
     repo_url      : str | None = None
     members       : List[MemberView] = field(default_factory=list)
@@ -808,6 +816,7 @@ def test_file() -> None:
     assert lines == ["The boards could not be read: offline"]
     assert shelf.get("Garden") == BoardCopy(cards=cards, taken_at=moment, problem="offline")
     assert shelf.get("Pond") == BoardCopy(problem="offline")
+    assert shelf.unread(["Garden", "Pond"]) == ["Pond"] and shelf.unread(["Garden"]) == []
 
     # A site with one project that needs the owner and one that is off
     now = datetime(2026, 1, 5, 18, 0, tzinfo=timezone.utc)

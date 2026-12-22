@@ -36,6 +36,7 @@ from datetime import UTC, datetime, timedelta
 # Local imports
 from simplesoftwarefactory.board.core import load_boards
 from simplesoftwarefactory.state.alerts import add_alert, has_alert_mentioning_since, list_alerts
+from simplesoftwarefactory.state.holds import PAUSE_ALL, is_paused, list_pauses
 from simplesoftwarefactory.state.runs import count_runs_since
 from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.dispatch.cycle import run_cycle
@@ -452,6 +453,7 @@ def build_status(settings: Settings, connection: sqlite3.Connection, registry: R
             lines.append(f"  {project.name}: it has no repo on the forge")
             continue
         board = boards[repo]
+        is_card_paused = is_paused(connection=connection, project=project.name)
         for member in [*entry.workers, *entry.shared]:
             n_runs = count_runs_since(
                 connection=connection,
@@ -463,8 +465,20 @@ def build_status(settings: Settings, connection: sqlite3.Connection, registry: R
             action = decision.skip_reason
             if decision.card is not None:
                 action = f"next: {decision.card.title!r}"
+            if is_card_paused:
+                action = "card work is paused, so nothing runs"
             cap = f"{n_runs}/{entry.daily_cap} runs today"
             lines.append(f"  {project.name} · {member.name} ({member.agent}): {action} ({cap})")
+
+    # What is paused, since when and why
+    lines += ["", "Paused:"]
+    pauses = list_pauses(connection=connection)
+    if len(pauses) == 0:
+        lines.append("  nothing is paused")
+    for row in pauses:
+        scope_shown = "Every project" if row["scope"] == PAUSE_ALL else row["scope"]
+        why = f" ({row['reason']})" if row["reason"] else ""
+        lines.append(f"  {scope_shown}: paused since {row['since']}{why}")
 
     # Recent alerts
     lines += ["", "Recent alerts (newest first):"]
@@ -572,6 +586,7 @@ def test_file() -> None:
 
     # Import test tools
     import tempfile
+    from simplesoftwarefactory.state.holds import clear_pause, set_pause
     from pathlib import Path
     import pytest
     from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, Member, Project
@@ -636,6 +651,15 @@ def test_file() -> None:
         status = build_status(settings, connection, registry, now=now)
         assert "  Garden Planner · Sprout (qwen_code): next: 'Plant the beds' (0/3 runs today)" in status
         assert "  Old: inactive" in status and "Recent alerts (newest first):" in status
+        assert "Paused:\n  nothing is paused" in status
+
+        # A paused project says so, with when and why, and its workers are not shown a next card
+        set_pause(connection=connection, scope="Garden Planner", reason="Waiting for seeds")
+        status = build_status(settings, connection, registry, now=now)
+        assert "  Garden Planner: paused since " in status and "(Waiting for seeds)" in status
+        assert "card work is paused, so nothing runs" in status and "next: 'Plant the beds'" not in status
+        clear_pause(connection=connection, scope="Garden Planner")
+        assert "next: 'Plant the beds'" in build_status(settings, connection, registry, now=now)
 
         # A cycle starts the project's workers, checks the model servers and wakes the overseer
         started: List[Tuple[str, str]] = []

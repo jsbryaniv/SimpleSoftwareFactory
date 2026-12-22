@@ -324,8 +324,10 @@ with no JavaScript framework, from one view of every project gathered per reques
 | `/reviews`, `/review/KEY` | Every review; then one card's review, the only page that changes anything, with Approve and Revise (`review_pages.py`). |
 | `/activity`, `/team` | What happened lately, and every agent with its tool and model. |
 
-The boards shown are a copy the server refreshes every 5 minutes, so the pages stay fast and
-are empty for about a minute after a restart. Costs are what each agent reported for its run.
+The boards shown are a copy the server refreshes every 5 minutes, and every 45 seconds until each board
+has been read once (a boot can start the pages before the network is up), so the pages stay fast. A board
+not read yet says so, rather than showing no cards, until its first read. Costs are what each agent reported
+for its run.
 
 The rest of the package:
 

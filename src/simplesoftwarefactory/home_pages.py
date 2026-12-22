@@ -77,6 +77,8 @@ def render_project_tile(view: ProjectView) -> str:
     counts = [(len(list_column(view, status)), name, status) for status, name in COLUMNS_COUNTED]
     bar = "".join(f'<i class="{name}" style="flex: {count}"></i>' for count, name, _ in counts if count > 0)
     words = " · ".join(f"{count} {status.value.lower()}" for count, _, status in counts if count > 0)
+    if not view.is_read:
+        words = "Board not read yet"
 
     # What it is on now: the card being worked, else what waits for the owner, else what is next
     working = list_column(view, Status.IN_PROGRESS)
@@ -379,7 +381,7 @@ def test_file() -> None:
     )
     line_it = Card(card_id="p1", title="Line it", status=Status.IN_PROGRESS, number=1)
     pond = ProjectView(name="Koi Pond", cards=[line_it])
-    shed = ProjectView(name="The Shed", is_active=False, board_note="Board not read yet")
+    shed = ProjectView(name="The Shed", is_active=False, board_note="Board not read yet", is_read=False)
     run = RunRecord(
         run_id=1,
         project="Garden",
@@ -416,6 +418,7 @@ def test_file() -> None:
 
     # The home page: the figures, what needs the owner, the short events, and a tile per project
     home = get(HOME_PATH)
+    assert home is not None and '<div class="counts">Board not read yet</div>' in home
     assert home is not None and home == get(ROOT_PATH)
     assert '<div class="label">Waiting for you</div><div class="value warn">1</div>' in home
     assert '<div class="label">Cost today</div><div class="value">$2.50</div>' in home
