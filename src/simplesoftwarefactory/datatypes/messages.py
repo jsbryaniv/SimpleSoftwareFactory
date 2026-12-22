@@ -75,12 +75,18 @@ class ChatPost:
         The name it is posted under: an agent's, or the platform's.
     text
         What it says.
+    kind
+        The post's kind (posts.py), so a reply can be told from other posts.
+    created_at
+        When it was stored, as an ISO 8601 string.
     """
 
-    post_id : int
-    channel : str
-    speaker : str
-    text    : str
+    post_id    : int
+    channel    : str
+    speaker    : str
+    text       : str
+    kind       : str = ""
+    created_at : str = ""
 
 
 # What became of a message the bridge was handed

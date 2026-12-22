@@ -43,6 +43,9 @@ config.toml:
     [model_server]                       # Optional: a local model server (local_model.py)
     ...
 
+    [voice]                              # Optional: voice notes in, spoken replies out (speech.py)
+    whisper_model = "small"              # Also tts_model = "<path to a Piper .onnx voice>"
+
     [accounts.acme-claude]               # Optional: accounts beyond the built-in ones
     ...
 
@@ -130,6 +133,7 @@ from simplesoftwarefactory.settings import DEFAULT_ENGINES, ENGINE_TABLES, ENGIN
 from simplesoftwarefactory.folders import CLONE_ROOT, CONFIG_DIR, CONFIG_FILE, CONFIG_PATH, STATE_KEY
 from simplesoftwarefactory.folders import ConfigError, ConfigMissingError, explain_missing_config
 from simplesoftwarefactory.local_model import ModelServer, parse_model_server
+from simplesoftwarefactory.speech import VoiceSettings, parse_voice
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, AGENTS, Member
 from simplesoftwarefactory.projects import Project
 from simplesoftwarefactory.projects import SESSION_LONG, SESSION_PER_CARD
@@ -151,7 +155,7 @@ VERSION     = 1
 # What the config may hold: the platform's own keys, the tables of the engines (settings.py reads those), and the
 # projects
 CONFIG_KEYS = (VERSION_KEY, STATE_KEY, "owner", "overseer", "secretary", "shared_workers", "dispatcher", "defaults",
-               "model_server", "accounts", ENGINES_TABLE, *ENGINE_TABLES, "projects")
+               "model_server", "voice", "accounts", ENGINES_TABLE, *ENGINE_TABLES, "projects")
 
 # What a project's block in the config may hold, and which of those its own file may (the rest belong to the machine)
 PROJECT_KEYS      = ("name", "folder", "repo", "branch", "active", "daily_cap", "manager", "workers", "account")
@@ -279,6 +283,8 @@ class Registry:
         How agents name the owner, the person they work for.
     model_server
         The local model server this machine runs, if any (local_model.py).
+    voice
+        The local voice service, if config.toml has a [voice] table (speech.py).
     worker_agent
         The tool a worker runs when it names none.
     board_number
@@ -292,6 +298,7 @@ class Registry:
     accounts     : Dict[str, Account] = field(default_factory=dict)
     owner        : str = "the owner"
     model_server : ModelServer | None = None
+    voice        : VoiceSettings | None = None
     worker_agent : str = AGENT_CLAUDE_CODE
     board_number : int = 0
 
@@ -653,6 +660,8 @@ def parse_registry(
     model_server = None
     if "model_server" in document:
         model_server = parse_model_server(section=document["model_server"])
+    # Voice notes are off without a [voice] table
+    voice = parse_voice(section=document["voice"]) if "voice" in document else None
     accounts = parse_accounts(tables=document.get("accounts", {}), server=model_server)
 
     # Read what spans every project
@@ -737,7 +746,7 @@ def parse_registry(
     # Assemble registry
     registry = Registry(dispatcher=dispatcher, entries=entries, overseer=overseer,
                         secretary=secretary, accounts=accounts, owner=owner,
-                        model_server=model_server,
+                        model_server=model_server, voice=voice,
                         worker_agent=worker_agent, board_number=board_number)
 
     # Return output
@@ -1028,6 +1037,16 @@ def test_file() -> None:
     assert (worker_local.agent, worker_local.get_account().name) == (AGENT_QWEN_CODE, "gpu-box")
     assert registry_local.model_server is not None
     assert registry_local.accounts["gpu-box"].context == 131072
+
+    # Voice is off without a [voice] table, read from one, and a bad port is refused
+    assert parse_registry(document=document).voice is None
+    voiced = parse_registry(document={**document, "voice": {"whisper_model": "medium"}})
+    assert voiced.voice is not None and voiced.voice.whisper_model == "medium"
+    try:
+        parse_registry(document={**document, "voice": {"port": 80}})
+        raise AssertionError("Expected a bad [voice] port to be refused")
+    except ValueError:
+        pass
 
     # Qwen Code with nowhere to run, and keys in the wrong file, fail loudly
     for bad_document, expected in (

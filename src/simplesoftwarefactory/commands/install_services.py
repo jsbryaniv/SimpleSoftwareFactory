@@ -14,6 +14,8 @@ Installs the platform on a Linux machine as systemd user units:
   Docker serving the model on the GPU, around the clock. It listens on localhost, and on the
   simplesf-local Docker network for local workers' containers (agents/qwen_code.py). It is
   restarted only when its unit changes, since loading takes a minute or two.
+- the local voice service, if config.toml has a [voice] table (speech.py): Whisper turns voice notes into text and
+  Piper speaks replies, both on this machine, on 127.0.0.1. Restarted on a platform update, like the pages.
 - the search server: SearXNG in Docker, a free metasearch engine with no API key, on the same
   network, behind the workers' `search` command.
 - the checks' proxy: tinyproxy in Docker (checks_proxy.Dockerfile), on the default bridge and on
@@ -74,6 +76,7 @@ SYNC_UNIT_NAME = "simplesf-sync"
 BRIDGE_UNIT_NAME = "simplesf-discord"
 PAGES_UNIT_NAME = "simplesf-pages"
 LLM_UNIT_NAME = "simplesf-local-model"
+SPEECH_UNIT_NAME = "simplesf-speech"
 SEARCH_UNIT_NAME = "simplesf-search"
 PROXY_UNIT_NAME  = "simplesf-checks-proxy"
 UNIT_DIR = Path.home() / ".config" / "systemd" / "user"
@@ -185,6 +188,26 @@ Environment=PYTHONUNBUFFERED=1
 ExecStart={python} -m simplesoftwarefactory.commands.pages
 Restart=always
 RestartSec=30
+
+[Install]
+WantedBy=default.target
+"""
+
+# The voice service's unit, present only with a [voice] table: it runs the platform's speech code
+SPEECH_TEMPLATE = """\
+[Unit]
+Description=SimpleSoftwareFactory local voice (Whisper in, Piper out)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory={repo_root}
+Environment=PATH={path}
+Environment=SIMPLESF_CONFIG={config_dir}
+Environment=PYTHONUNBUFFERED=1
+ExecStart={python} -m simplesoftwarefactory.commands.speech
+Restart=always
+RestartSec=10
 
 [Install]
 WantedBy=default.target
@@ -356,6 +379,12 @@ def install(*, print_only: bool) -> None:
         )
     server = registry.model_server
     llm = render_model_unit(server=server) if server is not None else None
+    speech = SPEECH_TEMPLATE.format(
+        repo_root=get_working_dir(),
+        path=build_service_path(),
+        config_dir=CONFIG_PATH,
+        python=sys.executable,
+    ) if registry.voice is not None else None
     search =SEARCH_TEMPLATE.format(
         container=SEARCH_CONTAINER,
         network=NETWORK,
@@ -382,6 +411,8 @@ def install(*, print_only: bool) -> None:
             print(f"# {PAGES_UNIT_NAME}.service\n{pages}")
         if llm is not None:
             print(f"# {LLM_UNIT_NAME}.service\n{llm}")
+        if speech is not None:
+            print(f"# {SPEECH_UNIT_NAME}.service\n{speech}")
         print(f"# {SEARCH_UNIT_NAME}.service\n{search}")
         print(f"# {PROXY_UNIT_NAME}.service\n{proxy}")
         return
@@ -406,6 +437,14 @@ def install(*, print_only: bool) -> None:
     elif llm_path.exists():
         subprocess.run(["systemctl", "--user", "disable", "--now", llm_path.name], check=False)
         llm_path.unlink()
+    # Write the voice unit when it is wanted, and remove it when it is not
+    speech_path = UNIT_DIR / f"{SPEECH_UNIT_NAME}.service"
+    speech_changed = speech is not None and (not speech_path.exists() or speech_path.read_text() != speech)
+    if speech is not None:
+        speech_path.write_text(speech)
+    elif speech_path.exists():
+        subprocess.run(["systemctl", "--user", "disable", "--now", speech_path.name], check=False)
+        speech_path.unlink()
     (UNIT_DIR / f"{SEARCH_UNIT_NAME}.service").write_text(search)
     if not SEARCH_SETTINGS.exists():
         SEARCH_SETTINGS.parent.mkdir(parents=True, exist_ok=True)
@@ -426,12 +465,17 @@ def install(*, print_only: bool) -> None:
         subprocess.run(["systemctl", "--user", "enable", "--now", f"{LLM_UNIT_NAME}.service"], check=True)
     if llm_changed:
         subprocess.run(["systemctl", "--user", "restart", f"{LLM_UNIT_NAME}.service"], check=True)
+    if speech is not None:
+        subprocess.run(["systemctl", "--user", "enable", "--now", f"{SPEECH_UNIT_NAME}.service"], check=True)
+    if speech_changed:
+        subprocess.run(["systemctl", "--user", "restart", f"{SPEECH_UNIT_NAME}.service"], check=True)
     subprocess.run(["systemctl", "--user", "enable", f"{SEARCH_UNIT_NAME}.service"], check=True)
     subprocess.run(["systemctl", "--user", "restart", f"{SEARCH_UNIT_NAME}.service"], check=True)
     subprocess.run(["systemctl", "--user", "enable", f"{PROXY_UNIT_NAME}.service"], check=True)
     subprocess.run(["systemctl", "--user", "restart", f"{PROXY_UNIT_NAME}.service"], check=True)
     model_unit = f"{LLM_UNIT_NAME}.service, " if llm is not None else ""
     model_unit += f"{PAGES_UNIT_NAME}.service, " if pages is not None else ""
+    model_unit += f"{SPEECH_UNIT_NAME}.service, " if speech is not None else ""
     print(f"Installed and started {UNIT_NAME}.timer, {BRIDGE_UNIT_NAME}.service, {model_unit}"
           f"{SEARCH_UNIT_NAME}.service and {PROXY_UNIT_NAME}.service in {UNIT_DIR}")
     print(f"Next: sudo loginctl enable-linger {os.environ.get('USER', '$USER')}")
@@ -505,8 +549,13 @@ def test_file() -> None:
     assert "ExecStart=py -m simplesoftwarefactory.commands.pages" in serving
     assert "Environment=SIMPLESF_CONFIG=/c" in serving
 
+    # The voice unit serves the speech command with the same config, and restarts when it fails
+    speaking = SPEECH_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py")
+    assert "ExecStart=py -m simplesoftwarefactory.commands.speech" in speaking and "Restart=always" in speaking
+    assert "Environment=SIMPLESF_CONFIG=/c" in speaking and SPEECH_UNIT_NAME == "simplesf-speech"
+
     # An update restarts exactly the services that keep running the platform's code
-    assert RESTART_UNITS == (f"{BRIDGE_UNIT_NAME}.service", f"{PAGES_UNIT_NAME}.service")
+    assert RESTART_UNITS == (f"{BRIDGE_UNIT_NAME}.service", f"{PAGES_UNIT_NAME}.service", f"{SPEECH_UNIT_NAME}.service")
 
     # Done
     print(f"All tests passed for {__file__}")

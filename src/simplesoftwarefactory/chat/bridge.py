@@ -270,7 +270,8 @@ def list_posts(connection: sqlite3.Connection, registry: Registry) -> List[ChatP
         if entry is not None and role == SPEAKER_WORKER:
             speaker = entry.workers[0].name
         speaker = row["speaker"] or speaker
-        posts.append(ChatPost(post_id=row["id"], channel=channel, speaker=speaker, text=text))
+        posts.append(ChatPost(post_id=row["id"], channel=channel, speaker=speaker, text=text,
+                              kind=row["kind"], created_at=row["created_at"]))
 
     # Return output
     return posts
