@@ -29,7 +29,8 @@ from simplesoftwarefactory.datatypes.cards import Status
 from simplesoftwarefactory.board.core import move_card
 from simplesoftwarefactory.state.alerts import add_alert, has_alert_since
 from simplesoftwarefactory.state.messages import add_message, count_messages_since
-from simplesoftwarefactory.state.runs import MANAGER_RUN_CARD, get_last_run_for_card, list_runs_between
+from simplesoftwarefactory.state.runs import MANAGER_RUN_CARD, get_last_done_at, get_last_run_for_card
+from simplesoftwarefactory.state.runs import list_runs_between
 from simplesoftwarefactory.outcome import OUTCOME_BLOCKED, OUTCOME_DONE, OUTCOME_NEEDS_OWNER, cut_headline
 from simplesoftwarefactory.posts import KIND_BLOCKED, KIND_DUE, KIND_FAILED, KIND_MOVED, KIND_NEEDS_OWNER
 from simplesoftwarefactory.posts import KIND_REVIEW, KIND_STALLED, KIND_SUMMARY, build_morning_summary
@@ -290,6 +291,9 @@ def post_morning_summary(
         board=board,
         runs_yesterday=runs_yesterday,
         day_label=f"{start_of_day:%A, %B} {start_of_day.day}",
+        now=now,
+        timezone=dispatcher.timezone,
+        last_done_at=get_last_done_at(connection=connection, project=project_name),
     )
     add_alert(connection=connection, project=project_name, kind=KIND_SUMMARY, text=summary)
 

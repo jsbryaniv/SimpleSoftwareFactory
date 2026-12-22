@@ -29,6 +29,7 @@ Channels are found by name: each project's channel is its name in lowercase with
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
+    from datetime import datetime
     from typing import Dict, List
     from simplesoftwarefactory.datatypes.cards import Board, Card
     from simplesoftwarefactory.state.runs import RunRecord
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
 import re
 
 # Local imports
+from simplesoftwarefactory.board.rules import select_next_card
 from simplesoftwarefactory.datatypes.cards import Status
 
 
@@ -240,12 +242,76 @@ def get_card_link(card: Card | None) -> str:
     return f" · {label}"
 
 
+# Days with nothing finished before the summary says the project is stalled
+STALL_DAYS = 3
+
+
+# Say what a card that blocks another, or a To Do card, waits on, in a few words
+def describe_wait(card: Card | None, number: int | None = None) -> str:
+    """
+    Return what a blocking card is in a few words: a review, or the card with its status.
+
+    --- Arguments ---
+    card
+        The blocking card, or None if the board does not have it.
+    number
+        The number it was named by, used when the board does not have it.
+    --- Returns ---
+        The description.
+    """
+    if card is None:
+        return f"#{number}"
+    if card.status == Status.REVIEW:
+        return f"the review of #{card.number} {shorten_words(card.title)}"
+    return f"#{card.number} {shorten_words(card.title)} ({card.status})"
+
+
+# Pick the next To Do card, or say what the first one waits on
+def get_next_todo(board: Board, now: datetime | None, timezone: str) -> tuple[Card | None, str | None, str]:
+    """
+    Return the To Do card the dispatcher would start, using its own rule; if none can start, what the first To Do card
+    waits on, and the link of the card it waits for.
+
+    --- Arguments ---
+    board
+        The project's board now.
+    now
+        The current time, or None to ignore start times, as the dispatcher does without one.
+    timezone
+        The time zone a start written without an offset is read in.
+    --- Returns ---
+        The card that can start (None if none can), what the first To Do card waits on (None if a card can start), and
+        the link of the blocker it waits for (empty if none).
+    """
+
+    # Some To Do card can start: the dispatcher's own pick
+    pick = select_next_card(board, now=now, timezone=timezone)
+    if pick is not None:
+        return pick, None, ""
+
+    # Nothing can start: say what the first To Do card waits on
+    todo = [card for card in board.cards if card.status == Status.TODO]
+    if len(todo) == 0:
+        return None, None, ""
+    first = todo[0]
+    by_number = {card.number: card for card in board.cards if card.number is not None}
+    if len(first.blockers) > 0:
+        waits = " and ".join(describe_wait(by_number.get(number), number) for number in first.blockers)
+        blocker = by_number.get(first.blockers[0])
+        return None, waits, get_card_link(blocker) if blocker is not None else ""
+    return None, f"its start time ({first.start})", ""
+
+
 # Build one project's morning summary
 def build_morning_summary(
         project_name: str,
         board: Board,
         runs_yesterday: List[RunRecord],
         day_label: str,
+        *,
+        now: datetime | None = None,
+        timezone: str = "UTC",
+        last_done_at: datetime | None = None,
     ) -> str:
     """
     Build the 7 am summary from the board and yesterday's runs, as a short bullet list grouped under Done yesterday,
@@ -261,6 +327,12 @@ def build_morning_summary(
         Runs started yesterday, oldest first.
     day_label
         Today's date as shown in the heading, such as "Thursday, November 19".
+    now
+        The current time, for start times and the stall count; None ignores start times and skips the stall.
+    timezone
+        The time zone a start written without an offset is read in.
+    last_done_at
+        When the project last finished a card, or None if it never has.
     --- Returns ---
         The summary message.
     """
@@ -293,13 +365,26 @@ def build_morning_summary(
     needs_items = [f"- Review: {shorten_words(card.title)}{get_card_link(card)}"
                    for card in board.cards if card.status == Status.REVIEW]
 
-    # Next: the In Progress card, else the top To Do card
+    # Next: the In Progress card, else the first To Do card the dispatcher would start; if none can start, what it
+    # waits on
     next_items: List[str] = []
-    for status in (Status.IN_PROGRESS, Status.TODO):
-        cards = [card for card in board.cards if card.status == status]
-        if len(cards) > 0:
-            next_items = [f"- {shorten_words(cards[0].title)} ({status}){get_card_link(cards[0])}"]
-            break
+    pick, waits_on, waits_link = get_next_todo(board, now=now, timezone=timezone)
+    in_progress = [card for card in board.cards if card.status == Status.IN_PROGRESS]
+    if len(in_progress) > 0:
+        next_items = [f"- {shorten_words(in_progress[0].title)} ({Status.IN_PROGRESS}){get_card_link(in_progress[0])}"]
+    elif pick is not None:
+        next_items = [f"- {shorten_words(pick.title)} ({Status.TODO}){get_card_link(pick)}"]
+    elif waits_on is not None:
+        next_items = [f"- Nothing can start: waits on {waits_on}{waits_link}"]
+
+    # Stalled: nothing finished for STALL_DAYS or more, and something is waiting (a blocker, or a review)
+    stalled_items: List[str] = []
+    if now is not None and last_done_at is not None:
+        days = (now - last_done_at).days
+        reviews = [card for card in board.cards if card.status == Status.REVIEW]
+        reason = waits_on if waits_on is not None else (describe_wait(reviews[0]) if len(reviews) > 0 else None)
+        if days >= STALL_DAYS and reason is not None:
+            stalled_items = [f"- {days} days with nothing finished: waits on {reason}"]
 
     # Backlog size, so deferred work stays visible
     backlog_count = len([card for card in board.cards if card.status == Status.BACKLOG])
@@ -307,7 +392,7 @@ def build_morning_summary(
     # Assemble: each group as a heading and bullets, empty groups left out
     lines = [f"**{project_name}** · {day_label}"]
     groups = [(done_head, done_items), ("**Blocked**", blocked_items), ("**Needs you**", needs_items),
-              ("**Next**", next_items)]
+              ("**Next**", next_items), ("**Stalled**", stalled_items)]
     for heading, items in groups:
         if len(items) > 0:
             lines.append(heading)
@@ -457,6 +542,47 @@ def test_file() -> None:
         runs_yesterday=[replace(run, worker="CodeMonkey"), replace(run, worker="CodeMonkey")],
     )
     assert "**Done yesterday** (2 runs: CodeMonkey 2)" in summary_team
+
+    # Next names the card the dispatcher would start; when none can start, it says what the top To Do waits on
+    from datetime import UTC, datetime, timedelta
+    review_33 = Card(card_id="I_33", title="Python tip: negative indices", body="", status=Status.REVIEW, number=33,
+                     url="https://g/33", done_when="x")
+    blocked_34 = Card(card_id="I_34", title="Python tip: slice steps", body="", status=Status.TODO, number=34,
+                      url="https://g/34", done_when="x", blockers=(33,))
+    stuck = Board(source=BoardSource(engine="memory"), title="T", cards=[review_33, blocked_34])
+    now_day = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
+    waiting = build_morning_summary(
+        project_name="Tips", board=stuck, runs_yesterday=[], day_label="Tuesday, December 15",
+        now=now_day, last_done_at=now_day - timedelta(days=7),
+    )
+    assert "**Next**\n- Nothing can start: waits on the review of #33 Python tip: negative indices" in waiting
+    assert "[#33](https://g/33)" in waiting
+    stalled_text = ("**Stalled**\n- 7 days with nothing finished: waits on the review of #33 "
+                    "Python tip: negative indices")
+    assert stalled_text in waiting
+
+    # Not stalled with a finish two days ago, nor without the clock; a card that can start is the Next
+    recent = build_morning_summary(
+        project_name="Tips", board=stuck, runs_yesterday=[], day_label="Tue",
+        now=now_day, last_done_at=now_day - timedelta(days=2),
+    )
+    assert "**Stalled**" not in recent and "Nothing can start" in recent
+    no_clock = build_morning_summary(project_name="Tips", board=stuck, runs_yesterday=[], day_label="Tue")
+    assert "**Stalled**" not in no_clock
+    free_35 = Card(card_id="I_35", title="Python tip: walrus", body="", status=Status.TODO, number=35, url=None,
+                   done_when="x")
+    free = Board(source=BoardSource(engine="memory"), title="T", cards=[review_33, blocked_34, free_35])
+    startable = build_morning_summary(project_name="Tips", board=free, runs_yesterday=[], day_label="Tue",
+                                      now=now_day, last_done_at=now_day - timedelta(days=7))
+    assert "**Next**\n- Python tip: walrus (To Do)" in startable and "Nothing can start" not in startable
+    assert "**Stalled**" in startable
+
+    # A card held back by its start time waits for it
+    later = Card(card_id="I_36", title="Python tip: later", body="", status=Status.TODO, number=36, url=None,
+                 done_when="x", start="2099-01-01T09:00:00+00:00")
+    held = Board(source=BoardSource(engine="memory"), title="T", cards=[later])
+    assert "- Nothing can start: waits on its start time (2099-01-01T09:00:00+00:00)" in build_morning_summary(
+        project_name="Tips", board=held, runs_yesterday=[], day_label="Tue", now=now_day)
 
     # Done
     print(f"All tests passed for {__file__}")
