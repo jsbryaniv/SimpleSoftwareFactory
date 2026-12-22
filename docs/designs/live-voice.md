@@ -1,12 +1,12 @@
 # Live voice with the Overseer, all local
 
-Status: **proposal, for Shep's approval.** This is a plan. Nothing here is built. It follows the voice-notes
+Status: **proposal, for the owner's approval.** This is a plan. Nothing here is built. It follows the voice-notes
 card (local Whisper in, local Piper out, `speech.py`) and the top-level agents (the Overseer, the Secretary and
 the Advisor).
 
-## 1. What Shep gets
+## 1. What the owner gets
 
-Shep talks to the Overseer out loud and hears her answer in a few seconds, with nothing leaving ByteBronco for
+The owner talks to the Overseer out loud and hears her answer in a few seconds, with nothing leaving the GPU machine for
 speech. A fast local talker (the Qwen model that the workers already run on, on llama.cpp) answers the simple
 questions straight from the board digest. Real work, and anything that needs a decision, goes to the Overseer as
 a normal message, and her answer is read back when it arrives. Claude Code turns are too slow for live talk, so
@@ -18,7 +18,7 @@ they are never in the loop of a spoken answer.
 |---|---|---|---|
 | D1 | Where does the call happen? | **A voice page the platform serves** (the browser's microphone, over the platform's existing web server and HTTPS through `tailscale serve`). A Discord voice channel stays as a later option. | Discord now requires end-to-end encryption on voice (DAVE), and Python receive for it is not proven (see §10). The page keeps the audio on this machine and needs no Discord voice code. |
 | D2 | Speech to text | `faster-whisper` through the existing speech service, one request per utterance. `large-v3-turbo` on the GPU if VRAM allows, else `small` on the CPU. | Already built and tested; measure the VRAM first (§7). |
-| D3 | Deciding when Shep has stopped talking | A small voice-activity model on the CPU (Silero VAD is the usual choice), with an end-of-speech silence window of about 500 ms. | The silence window is the biggest single cost in the latency budget; it is tunable. |
+| D3 | Deciding when the owner has stopped talking | A small voice-activity model on the CPU (Silero VAD is the usual choice), with an end-of-speech silence window of about 500 ms. | The silence window is the biggest single cost in the latency budget; it is tunable. |
 | D4 | The talker | The local Qwen model on llama.cpp, in its **own slot** (§7), through its streaming chat endpoint. No Claude Code. | It is the model already on the GPU; a talk turn needs one short generation, not an agent run. |
 | D5 | Text to speech | Piper, the existing voice, **one sentence at a time** so the first sentence plays while the rest is being made. | Piper is fast on the CPU; sentence streaming hides the rest of the generation time. |
 | D6 | GPU sharing | llama.cpp with `--parallel 2`: slot 1 for the talker, slot 2 for the workers. | Lets a talk turn start while a worker runs. Costs context per slot (§7). |
@@ -29,7 +29,7 @@ they are never in the loop of a spoken answer.
 ## 3. The pieces and the audio path
 
 ```
-Shep's browser (mic) ──WebSocket, 16 kHz PCM──▶ voice server (on ByteBronco)
+The owner's browser (mic) ──WebSocket, 16 kHz PCM──▶ voice server (on the GPU machine)
                                                   │ VAD: find end of each utterance
                                                   ▼
                                    speech service: /transcribe (faster-whisper)
@@ -43,7 +43,7 @@ Shep's browser (mic) ──WebSocket, 16 kHz PCM──▶ voice server (on ByteB
                    speech service: /speak (Piper), one sentence at a time
                           │ WAV chunks
                           ▼
-Shep's browser (speaker) ◀── WebSocket
+The owner's browser (speaker) ◀── WebSocket
 ```
 
 - **Browser page.** One page per owner, served by the platform's web server, behind the same password as the other
@@ -60,7 +60,7 @@ Shep's browser (speaker) ◀── WebSocket
 ## 4. Latency budget
 
 These are **estimates, not measurements.** No GPU is available to the worker that wrote this, and the numbers come
-from typical figures for the models named. B7 measures them on ByteBronco before anything is called done.
+from typical figures for the models named. B7 measures them on the GPU machine before anything is called done.
 
 | Stage | Estimate | Note |
 |---|---|---|
@@ -125,8 +125,8 @@ The Overseer does not know she is speaking. She gets an ordinary message with th
 
 - A voice turn cannot spend money, publish or post anything, contact anyone outside the owner, create accounts, or
   change a charter. The talker's tool set (§5) has none of these.
-- Anything the charter says to ask about comes from the Overseer, who escalates it to Shep as today. The talker
-  never says yes on Shep's behalf.
+- Anything the charter says to ask about comes from the Overseer, who escalates it to the owner as today. The talker
+  never says yes on the owner's behalf.
 - The talker is told not to invent project facts. What it says about a project comes from the digest or it says it
   does not know.
 - The voice page is behind the platform's password. Audio is kept only as long as the turn needs it: nothing is
@@ -143,7 +143,7 @@ The Overseer does not know she is speaking. She gets an ordinary message with th
   the voice gateway). Combining those with a receive path is a research spike, not a build step. This is why D1
   recommends the page.
 - **Phone behaviour.** A locked phone usually stops a browser page's microphone. Live talk from a pocket may not
-  work; a talk from the desk will. Shep should confirm this is acceptable (question 2).
+  work; a talk from the desk will. The owner should confirm this is acceptable (question 2).
 - **Measured numbers.** Every number in §4 and §7 is an estimate. Nothing was run on the GPU.
 - **Context per slot.** Halving the context per slot may cut the digest of a large install. The card's
   262k window makes the figure above 131k, but this is untested.
@@ -166,18 +166,18 @@ Each is a card of its own, in the order shown. B1 to B7 deliver the web-page ver
    playing the chunks in order.
 6. **B6 Slot sharing.** The `--parallel 2` setting, the per-slot context check at install, and a health warning when
    the digest does not fit the talker's slot.
-7. **B7 Latency and VRAM acceptance on ByteBronco.** The timing harness, with the speech service returning stage
+7. **B7 Latency and VRAM acceptance on the GPU machine.** The timing harness, with the speech service returning stage
    timings. Acceptance: under 2 s to first audio with a quiet worker slot, and a recorded number with a worker busy.
-8. **B8 Discord voice (optional).** Only if Shep wants a Discord channel as well. Starts with a spike on
+8. **B8 Discord voice (optional).** Only if the owner wants a Discord channel as well. Starts with a spike on
    DAVE-capable receive (§10) and is decided after B7.
 9. **B9 Docs and boundary tests.** `setup.md` and `design.md` sections; tests that the talker's tool set cannot write
    the board, post elsewhere, or pause work.
 
-## 12. Questions for Shep
+## 12. Questions for the owner
 
 1. **Page or Discord?** The recommendation is the browser page (D1). Say if you want Discord first.
 2. **Phone locked?** Is a talk from a locked phone unnecessary? (Browsers usually stop the microphone then.)
-3. **`--parallel 2`?** It halves the context per slot. OK to test it on ByteBronco as part of B6, with the digest size
+3. **`--parallel 2`?** It halves the context per slot. OK to test it on the GPU machine as part of B6, with the digest size
    as the limit?
 4. **Whisper size.** `large-v3-turbo` on the GPU if the VRAM fits, else `small` on the CPU. Is the slower CPU version
    acceptable?
