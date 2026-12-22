@@ -63,7 +63,7 @@ INSTALLER_MODULE = "simplesoftwarefactory.commands.install_services"
 
 # The always-running services that run the platform's code (commands/install_services.py names
 # them). Each keeps the code it started with until restarted; one that is not installed is skipped.
-RESTART_UNITS = ("simplesf-discord.service", "simplesf-pages.service")
+RESTART_UNITS = ("simplesf-discord.service", "simplesf-pages.service", "simplesf-speech.service")
 
 # Seconds allowed for the install, the check for pytest, and the tests
 INSTALL_TIMEOUT_SECONDS    = 600
