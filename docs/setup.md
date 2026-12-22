@@ -1,6 +1,29 @@
 # Setting it up
 
+## The short way: one repo
+
+With git, a GitHub token and an agent tool (such as Claude Code) logged in, install the code
+(step 1 below), then in any repo of yours:
+
+```bash
+simplesf init       # the first time, asks about you and your tools; then makes this repo a project
+simplesf doctor     # checks everything, says how to fix it
+simplesf serve      # works this project's cards until you stop it
+```
+
+`simplesf init` offers a board and a chat page the platform serves itself
+(`http://127.0.0.1:8765/board` and `http://127.0.0.1:8765/`), and acts on GitHub as you. It
+writes two things: your own config, once, and `.simplesf/project.toml` in the repo, which you commit.
+Run it in another repo and that project joins the first; `simplesf serve --all` then works them all.
+
+The rest of this page is the full setup, for a machine that works your projects around the clock.
+
+## The full setup
+
 From nothing to a first card worked, in about an hour. You need:
+
+This is the default setup; [Other setups](#other-setups-choosing-the-tools) below covers running
+without a second GitHub account, GitHub Projects, Discord, Docker, systemd or Claude Code.
 
 - **A Linux machine that stays on,** with systemd (user services), Docker, git, the GitHub CLI
   (`gh`) and [uv](https://docs.astral.sh/uv/) (which brings Python 3.12 if the system's is
@@ -18,10 +41,12 @@ From nothing to a first card worked, in about an hour. You need:
 git clone https://github.com/jsbryaniv/SimpleSoftwareFactory.git ~/Code/SimpleSoftwareFactory
 cd ~/Code/SimpleSoftwareFactory
 uv venv --python 3.12 --seed .venv      # --seed adds pip, which self-update uses
-.venv/bin/pip install -e "internal[dev]"
+.venv/bin/pip install -e ".[dev]"
 ```
 
-Run every command below from this folder with `.venv/bin/python`, or activate the venv first.
+Activate the environment (`source .venv/bin/activate`) so `simplesf` is on your path, or write
+`.venv/bin/simplesf` each time.
+The install adds one `simplesf` command, used throughout this page; `simplesf` alone lists what it can do.
 
 ## 2. GitHub
 
@@ -49,30 +74,33 @@ Run every command below from this folder with `.venv/bin/python`, or activate th
 4. In your server, set the server's notifications to @mentions only. Once the bot has made
    `#needs-you`, set that channel to notify on all messages, so only pings buzz.
 
-## 4. The config folder
+## 4. The config
 
 ```bash
-.venv/bin/python scripts/setup.py
+simplesf setup
 ```
 
-It asks for your name, your GitHub login, the board's number, your time zone and working hours,
-whether you want an overseer, and the two tokens, and writes the config folder: `config/` beside
-the code (or the folder in `SSF_CONFIG`), holding:
+It asks for your name, where the cards and the chat are (answer `github` and `discord` for this
+setup), your GitHub login, the board's number, whether the platform has its own GitHub account
+(yes, here), your time zone and working hours, whether you want an overseer, and the two tokens.
+It writes your config in the per-user config folder (`~/.config/simplesoftwarefactory` on Linux;
+`simplesf config path` prints it):
 
 | File | Holds |
 |---|---|
-| `platform.toml` | You, the board, working hours, defaults, a local model server, accounts |
-| `projects.toml` | The projects and their teams |
-| `.env` | The tokens and any API keys: never committed |
+| `config.toml` | You, the tools, working hours, defaults, a local model server, accounts, and the list of projects |
+| `.env` | The tokens and any API keys: never committed. Environment variables of the same names work too |
 
-Every setting is explained in [config.example/](../config.example/). If you say yes to git, the
-folder is a git repo of its own: push it to a private repo of yours to keep its history, and the
+A project's own settings (its name, team and daily cap) are not here but in its repo, in
+`.simplesf/project.toml`. `simplesf config` shows every setting in effect and which file it came from, and
+every setting is explained in [config.example/](../config.example/). If you say yes to git, the
+config's folder is a git repo of its own: push it to a private repo of yours to keep its history, and the
 platform pulls it each cycle and commits its own edits there (`.env` stays out).
 
 Then check everything:
 
 ```bash
-.venv/bin/python scripts/doctor.py
+simplesf doctor
 ```
 
 It says what is wrong and how to fix it. Projects come in step 6, so a project check can wait.
@@ -80,16 +108,17 @@ It says what is wrong and how to fix it. Projects come in step 6, so a project c
 ## 5. Start the services
 
 ```bash
-.venv/bin/python scripts/install_services.py
+simplesf install-services
 sudo loginctl enable-linger $USER     # keep them running when you are logged out
 ```
 
 This installs systemd user services: the dispatcher's timer (a cycle every 15 minutes), the board
-sync timer (`ssf-sync`, every 2 minutes, which keeps pull request approvals and merges on the
-board quickly), the Discord bridge, a SearXNG search server for local workers, the checks proxy,
-and the local model server if `platform.toml` has one. Their names start with `ssf-`. Check them with
-`systemctl --user list-timers`, `journalctl --user -u ssf-discord` and
-`.venv/bin/python scripts/dispatch.py status`. The bot makes its Discord channels on its first
+sync timer (`simplesf-sync`, every 2 minutes, which keeps pull request approvals and merges on the
+board quickly), the Discord bridge, the platform's own pages (`simplesf-pages`, the review pages), a
+SearXNG search server for local workers, the checks proxy, and the local model server if
+`config.toml` has one. Their names start with `simplesf-`. Check them with
+`systemctl --user list-timers`, `journalctl --user -u simplesf-discord` and
+`simplesf dispatch status`. The bot makes its Discord channels on its first
 connection.
 
 ## 6. A first project
@@ -98,31 +127,130 @@ Write a short charter: why the project exists, what success looks like, and what
 may not do. Then:
 
 ```bash
-.venv/bin/python scripts/new_project.py --name "Garden Planner" --charter-file charter.md
+simplesf new-project --name "Garden Planner" --charter-file charter.md
 ```
 
 It creates a private repo on your account (or adopts one with `--repo you/name`), invites the bot
 with Write, adds the labels and the review workflow, writes the charter and a README, clones your
-checkout to `~/Code/GardenPlanner`, and adds the project to `projects.toml`. With an overseer, you
+checkout to `~/Code/GardenPlanner` with its `.simplesf/project.toml`, and adds the folder to your
+config's projects. For a repo that already exists, run `simplesf init` inside your checkout instead. With an overseer, you
 can instead describe the project to her in `#overseer` and she runs it for you.
 
 Talk to the project's manager in its Discord channel: tell it what you want first, and it writes
 the cards. Or add one yourself:
 
 ```bash
-.venv/bin/python scripts/board_cli.py --project "Garden Planner" add --title "Hello" \
+simplesf board --project "Garden Planner" add --title "Hello" \
     --done-when "The README says hello." --status "To Do"
 ```
 
 Within 15 minutes (during working hours) a worker picks it up, and a pull request arrives for
 you to review in `#needs-you`.
 
+## Other setups: choosing the tools
+
+The steps above are the default: GitHub Projects, Discord, Claude Code, Docker and systemd. Each
+job can be done by another tool, chosen under `[engines]` in `config.toml`
+([config.example/](../config.example/) shows every key). The pieces are independent: change only
+what you need.
+
+**No second GitHub account.** Put your own token in `.env` as `GITHUB_TOKEN` and set
+`single_login = true` under `[github]`. The platform then acts as you: it never invites a bot or
+changes a repo's settings. GitHub won't let you approve your own pull request, so to approve an
+`owner-review` card, move it to **Merge** on the board; the manager merges it from there.
+
+**GitHub Enterprise.** Set `host = "github.example.com"` under `[github]`.
+
+**A repo you can't create or administer.** Clone it yourself and run `simplesf init` in it. Nothing is
+created or configured on the forge. Set `branch` in its `.simplesf/project.toml` if cards should start
+from a branch other than the default. If you would rather not add a file to the repo, write the
+project out in your own `config.toml` instead, as [config.example/](../config.example/) shows.
+
+**A second, separate factory on one machine,** for example to keep work and personal projects
+apart: `simplesf --config ~/work/config.toml setup`, then use `--config` (or `SIMPLESF_CONFIG`) with every
+command. It keeps its own board, history and locks in the `state` folder beside its config.
+
+**No GitHub Projects.** `board = "web"` gives you a board the platform hosts itself, at
+`http://127.0.0.1:8765/board`: a column per status, and a form to add, edit, move and close cards.
+
+**No Discord.** `chat = "web"` gives you a chat page the platform hosts itself, at
+`http://127.0.0.1:8765/`, with a channel per project. Both pages listen on this machine only. To
+reach them from another machine, set `host = "0.0.0.0"` under `[web]` and put `WEB_PASSWORD` in
+`.env`; the password travels unencrypted, so keep that to a network you trust.
+
+**No Docker.** `checks = "local"` runs a project's builds and tests as plain processes on the
+machine, with nothing confining them.
+
+**No systemd (Windows, macOS).** Skip step 5 and keep one terminal open with:
+
+```bash
+simplesf serve --all
+```
+
+It runs the board sync every 2 minutes, a cycle every 15, the chat bridge and the platform's own
+pages, and writes their output to the logs folder it names. Run it or the services, not both.
+
+**Kiro in place of Claude Code.** Install the [Kiro CLI](https://kiro.dev/docs/cli/), run
+`kiro-cli login`, and set `agent = "kiro"` on the members that should use it: workers through
+`[defaults] worker_agent = "kiro"`, a manager with `manager = { name = "...", agent = "kiro" }`,
+an overseer the same way. Sandboxed members (workers) need Kiro's own command sandbox to start.
+The Kiro engine was written from Kiro's documentation and has not been run against a real
+install yet: expect to adjust it.
+
+After changing any of these, run `simplesf doctor`: it checks the tools your choices need, and
+nothing else.
+
+## Reviewing from your phone
+
+Finished work that waits for you has a review page: slides with screenshots, and an Approve and a
+Revise button. The ping in `#needs-you` links to it, and `/reviews` lists every review. The pages
+are served on the machine the platform runs on, at `http://127.0.0.1:8765` unless `[web]` says
+otherwise, so out of the box the links open on that machine only.
+
+The same server has the platform's app, starting at `/home`: what needs you across every project,
+the figures and costs, and a tile per project. A bar across the top leads to every project
+(`/projects`), the reviews (`/reviews`), all activity (`/activity`) and every agent (`/team`).
+Each project has a page with tabs for its overview, board, team, charter, activity and reviews,
+and each card has a page with its text, runs, pull requests and review versions. These pages only
+read. The
+boards on them are copies, read again every five minutes, and each says when it was read; cards
+are changed on the board itself.
+
+Whoever can open a review page can approve the work, so do not put the pages on the public
+internet. The simplest private way to reach them from a phone is [Tailscale](https://tailscale.com),
+a private network between your own devices:
+
+1. Install Tailscale on the platform's machine and on your phone, and sign both in to the same
+   account. This is the only sign-in; pages then open without one.
+2. On the platform's machine, publish the pages to your own devices over HTTPS:
+
+   ```bash
+   sudo tailscale serve --bg 8765
+   tailscale serve status              # shows the address, such as https://my-machine.my-tailnet.ts.net
+   ```
+
+3. Tell the platform that address, so the links in your pings use it. In `config.toml`:
+
+   ```toml
+   [web]
+   url = "https://my-machine.my-tailnet.ts.net"
+   ```
+
+Leave `host` at `127.0.0.1`: Tailscale reaches the pages on the machine itself, and nothing else
+on the network can. Use `tailscale serve`, not `tailscale funnel`, which would publish the pages
+to everyone.
+
+Approve moves the card to Merge for its manager, the same as moving it yourself. Revise hands
+your note to the card's worker and moves the card back to In Progress. A card you already
+decided another way (on the board, or on its pull request) is refused with a line saying where it
+is.
+
 ## Optional: a local model
 
-To run workers on your own GPU for free, add a `[model_server]` to `platform.toml` (see
+To run workers on your own GPU for free, add a `[model_server]` to `config.toml` (see
 config.example/), download its model file into `model_dir`, set `[defaults] worker_agent =
 "qwen_code"` (or `agent = "qwen_code"` on single workers), install Qwen Code
-(`npm install -g @qwen-code/qwen-code`), and rerun `scripts/install_services.py`. Measure the
+(`npm install -g @qwen-code/qwen-code`), and rerun `simplesf install-services`. Measure the
 context window your GPU holds (load the server with a candidate `context`, check `nvidia-smi`,
 leave some headroom).
 
@@ -155,10 +283,12 @@ voice clip attached, and `journalctl --user -u ssf-speech` should show nothing b
 
 With `self_update = true` under `[dispatcher]`, each cycle brings the code up to date with its
 origin's main branch, deploying only if the tests pass. Turn it on only for a copy whose origin
-you control (your own fork), since every push to that branch then runs on your machine.
+you control (your own fork), since every push to that branch then runs on your machine. After a
+deploy it restarts the chat bridge and the pages, so they run the new code too; both drop for a
+few seconds.
 
 The tests need the `dev` extras (pytest and ruff), which the install step above includes
-(`pip install -e "internal[dev]"`). If an environment was built without them, self-update installs
+(`pip install -e ".[dev]"`). If an environment was built without them, self-update installs
 them itself before testing, so a missing pytest doesn't stop deploys. If the tests cannot run at
 all (no runner after that, a timeout, or a failed install), the new commit is not deployed, the
 running commit stays, the problem is raised once as an alert with its reason, and the commit is

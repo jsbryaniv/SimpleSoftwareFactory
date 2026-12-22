@@ -1,0 +1,26 @@
+# One project's own settings. This file lives in the project's repo at .simplesf/project.toml and is
+# committed with it, so everyone who runs the project gets the same team. `simplesf init` writes it.
+#
+# It holds no secrets and cannot say which account pays for a run (`account`, `billing`): those
+# belong to each person's own config. The files it names must be inside the repo; relative paths
+# are taken from the .simplesf folder.
+
+version = 1                          # Optional: this file's format
+name = "Garden Planner"
+repo = "ada-lovelace/garden-planner" # Its repo on the forge. Left out, it is read from the folder's origin
+# branch = "develop"                 # The branch cards start from and merge into, if not the repo's default
+daily_cap = 10                       # Most runs per worker per day
+
+# Optional: the team. Left out, a manager named "Manager" and one worker named "Worker", both on
+# Claude Code (managers on Opus, workers on Haiku, unless they set `model`). Any member can set
+# `agent` to run on another tool, the manager included.
+# A manager has the machine's access unless it sets `sandbox = true`: then it runs contained like a
+# worker, holds no token, and uses the platform's commands through `.cache/platform/run`.
+manager = { name = "Gardener" }
+workers = [
+  { name = "Sprout", scope = "Builds features and fixes bugs." },
+  # { name = "Scribe", scope = "Writes the docs.", model = "sonnet" },
+  # { name = "Kira", agent = "kiro" },                               # On the Kiro CLI
+  # { name = "Reviewer", instructions = "reviewer.md" },             # Its rules, in .simplesf/reviewer.md
+  # { file = "workers/reviewer.toml" },                              # Defined in its own file
+]

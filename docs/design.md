@@ -2,7 +2,12 @@
 
 How the platform works. The [README](../README.md) says how to set it up; this says what it
 does and why. "You" is the owner: the person the agents work for, named by `owner` in
-`platform.toml`.
+`config.toml`.
+
+This describes the platform with its default tools: a GitHub Projects board, GitHub for the code,
+Discord for chat, Claude Code for the agents and Docker for the checks. Each of those is an
+engine that can be swapped (section 7); where another engine behaves differently, it says so
+there.
 
 ## 1. Purpose
 
@@ -14,7 +19,7 @@ Discord only when something needs you. There is no agent deciding when to work: 
 ## 2. How a cycle works
 
 1. **Wake.** The dispatcher runs every 15 minutes during working hours (`[dispatcher]` in
-   `platform.toml`). Each wake can first bring the machine's copy of the platform up to date with
+   `config.toml`). Each wake can first bring the machine's copy of the platform up to date with
    its main branch, deploying a new version only if its tests pass, and pulls the config folder
    if it is a git repo.
 2. **Check.** For each active project, it skips the project if its worker is already running, if
@@ -35,23 +40,44 @@ Discord only when something needs you. There is no agent deciding when to work: 
 6. **Record.** The dispatcher commits any leftover changes as the bot and pushes the card's
    branch, including commits the agent made itself (agents cannot push from their sandbox). It
    does this after every run, whatever the outcome. On done it opens a pull request that closes the
-   card's issue, and moves the card to Review; needs_owner also goes to Review, blocked or a failed
-   run to Blocked, and progress stays In Progress. Whenever it opens a pull request, the card's
+   card's issue, and moves the card to Merge for its manager (to Review instead for an
+   `owner-review` card); needs_owner also goes to Review, blocked or a failed run to Blocked, and
+   progress stays In Progress. A card already approved (in Merge) stays there through its fixes:
+   a done run puts it back in Merge, a progress run leaves it in Merge and tells the manager, and
+   a blocked or failed run moves it to Blocked. A question moves it to In Progress as before, to
+   wait for the answer. Whenever it opens a pull request, the card's
    description gets a first line linking its pull requests (`**Pull request: <url>**`, or
    `**Pull requests: <url> · <url>**` for several), so the card shows where to review. Every
    review pass keeps that line right for each Review, Merge and In Progress card, whoever opened
    its pull requests (any pull request GitHub links to the issue, such as "Closes #N"). A Review
    card with no pull request gets `**Waiting on <owner>: <what>** <link>` at its top instead, and
-   an escalation writes its question there. It logs the run and posts to Discord.
-7. **Review.** Merging the pull request moves the card to Done. Your comments on it wake the
+   an escalation writes its question there. It logs the run and posts to Discord. Finished work
+   that waits for you in Review is handed to the project's manager to present: the manager writes
+   a slide deck in `.cache/agent/review/` of its checkout (a `deck.json` and its images) and runs
+   `present` for the card. The platform keeps the deck as a review page, framed by what it knows
+   itself (the card, the worker's summary, the pull requests), and pings you with the page.
+   Reviews are kept in the state folder, not in the repo. The manager can present any card in
+   Review, so a card that never got a page gets one by asking its manager. A card's review keeps
+   one address: presenting the card again adds a version there, and the earlier versions stay
+   readable. Only the manager's `present` makes a version; a run that only resolved a conflict
+   leaves a review you have not decided as it stands.
+7. **Review.** On the review page, Approve moves the card to Merge and tells its manager; Revise
+   hands your note to whoever does the card's work and moves the card to In Progress. The review
+   decides and the card follows, whichever column it is in; a card that is already Done stays
+   there and its manager is told. The pull request works as before: merging it moves the card to Done. Your comments on it wake the
    worker on the same card and branch, and its revision updates the pull request. Approving it
-   moves the card to Merge, the manager's queue, and requesting changes moves it back to In
-   Progress. Closing it unmerged moves the card to Blocked and pings you. A pull request that
+   (or moving an `owner-review` card to Merge yourself) moves the card to Merge, the manager's
+   queue, and requesting changes moves it back to In Progress. Closing it unmerged moves the card to Blocked and pings you. A pull request that
    conflicts with its base is queued for its worker to merge the base in and resolve, one at a
    time, top of the board first. The board is live: a sync runs every 2 minutes (the
-   `ssf-sync` timer, `dispatch.py sync`), so an approval, merge, close or change request moves its
+   `simplesf-sync` timer, `simplesf dispatch sync`), so an approval, merge, close or change request moves its
    card within about 2 minutes. The sync starts no worker. It and the cycle's review pass share a
-   lock, so they never run at once.
+   lock, so they never run at once. Every project shares one board, so the sync and the app read
+   it once per pass for all projects (`load_boards`), never once per project: a board tool that
+   counts requests runs out of them otherwise. The cycle reads each project's cards afresh as it
+   reaches the project, because it runs for minutes and a sync may have moved cards meanwhile. A
+   pass that the board's or the forge's rate limit stops is not a failure: it ends early, the next
+   one carries on, and you are told once a day at most.
 
 Workers never touch the board. All board changes go through the dispatcher or the manager, so the
 board stays accurate even if a run crashes.
@@ -59,7 +85,7 @@ board stays accurate even if a run crashes.
 ## 3. The board
 
 - **One GitHub Projects board for every project,** owned by your account (`[github]` in
-  `platform.toml`). Its Kanban view has a column per status and a swimlane per project (grouped
+  `config.toml`). Its Kanban view has a column per status and a swimlane per project (grouped
   by repository); a project's cards are the board's issues in its repo. The board's README links
   each project's charter, roadmap, repo and Discord channel.
 - **A bot moves the cards.** The platform acts as a separate GitHub machine account with Write
@@ -68,22 +94,38 @@ board stays accurate even if a run crashes.
 - **Cards are issues** in the project's repo, so they can be linked ("blocked by") and closed by a
   pull request.
 - **Statuses:** Backlog, To Do, In Progress, Review, Merge, Blocked, Done. Review means it is your
-  turn: a pull request to review or a question to answer. Merge is the manager's queue: you
-  approved the pull request, and the manager merges it once it is clean and its tests pass.
-  Blocked means the card can't move until something else happens: a failed run, a closed pull
-  request, or a reason the agent gave.
+  turn: a major change labeled `owner-review`, a question to answer, or a merge that failed. Merge
+  is the manager's queue: every finished card waits there, and the manager merges it (its pull
+  requests in other repos too) once it is clean and its tests pass. An approved card stays in Merge
+  while its worker fixes a conflict or a failing test. It leaves when it merges (Done), when its
+  pull request is closed or its worker is blocked (Blocked), or when the owner asks for changes
+  (In Progress). Blocked means the card can't
+  move until something else happens: a failed run, a closed pull request, or a reason the agent
+  gave.
+- **The manager merges by default; you review only major changes.** A major change (a change of
+  direction, money, accounts, publishing, security or sandbox rules, deleting data, the charter,
+  or anything you asked to see) is labeled `owner-review`, and it waits in Review for you. The
+  manager labels one when it writes the card, or later with `owner-review N on`.
+- **`#needs-you` is for what you must act on:** a question or escalation from a manager, a card in
+  Review, access the platform lacks, a card due soon, a usage limit, and a local model that is
+  down. A run failure, a blocked or closed card, a stalled card, or a sync failure goes to the
+  project's channel, where its manager handles it first; it reaches `#needs-you` only when the
+  manager escalates it or the platform's limit (three wakes a day) sends it to you. "Running again"
+  notices go to `#overseer`.
 - **Work lands as a pull request,** so every change has a record. Almost any work, whether code, a
   post, a plan or research, can be a pull request. What can't be (publishing, spending, contacting
   anyone) is yours to do.
-- **You approve by merging, unless a card says otherwise.** A card labeled `auto-merge` has its
-  pull request merged as soon as it is done. The agent can still ask for your review, and a merge
-  GitHub refuses comes to you.
+- **Your manager merges, unless a card says otherwise.** A finished card goes to Merge, and its
+  manager merges it. A card labeled `auto-merge` has its own pull request merged by the platform as
+  soon as it is done, with no manager step. The agent can still ask for your review (`review`
+  in its outcome), and a card labeled `owner-review` waits for you. A merge GitHub refuses comes to
+  you.
 - **Software cards can name a base branch** (an optional board field) to branch from and merge
   into instead of the repo's default branch.
 - **Cards can change other repos.** A card's optional **Repos** field lists other repos it works in
   (`owner/name`). The bot needs Write on each, checked when the card is added or edited, at project
   setup and before each run. Missing access on one of your repos goes to the Overseer (or the
-  Secretary, when there is one), who grants it with your `gh` login (`scripts/grant_access.py`); anyone else's repo pings you. The platform
+  Secretary, when there is one), who grants it with your `gh` login (`simplesf grant-access`); anyone else's repo pings you. The platform
   clones each repo inside the worker's folder (`.repos/owner/name`), on a branch prefixed by the
   project, pushes it after every run, and on done opens a pull request there. Those are never
   merged automatically. The card follows all its pull requests, and its description links them
@@ -105,7 +147,7 @@ board stays accurate even if a run crashes.
 ## 4. The agents
 
 Each project has a team: one manager and one or more workers, each with its own name and
-persistent session, set in `projects.toml`. Each member has an agent tool, an optional scope
+persistent session, set in the project's file (`.simplesf/project.toml` in its repo) or its block in `config.toml`. Each member has an agent tool, an optional scope
 (what it is for) and an optional instructions file (its skills and rules); a worker can be defined
 once in a worker file and reused. The board's **Worker** field names who works each card; the
 first worker takes cards nobody is assigned to.
@@ -128,7 +170,7 @@ first worker takes cards nobody is assigned to.
   each), always read from its default branch. The worker asks for one by name; the platform runs
   it in a locked-down container (no capabilities, resource limits, only the worker's folder, and
   no network or only package registries through an allowlisting proxy) and hands back the exit
-  code and output. Anyone can run the same checks with `scripts/run_check.py`.
+  code and output. Anyone can run the same checks with `simplesf run-check`.
 - **Workers suggest follow-ups; the manager decides** which become cards.
 
 Every member:
@@ -145,11 +187,11 @@ Every member:
   its tool (`claude_code` or `qwen_code`), its `billing` how it is paid for (a `subscription`
   login, `api` keys, or a `local` model server), and its `model`. Accounts (`accounts.py`) are the
   named ways to pay: built in are the Claude subscription, Qwen Plus, and the local model server
-  if `platform.toml` has one; `[accounts.NAME]` tables add API keys (named, kept in `.env`) or
+  if `config.toml` has one; `[accounts.NAME]` tables add API keys (named, kept in `.env`) or
   other machines' servers. An account may cap its runs at once (`max_runs`).
 - **Runs the cheapest model that works.** Left out, Claude workers run on Haiku and managers on
   Opus. The overseer is the exception: it runs on Opus, because it has to be smart, and it is one
-  agent, so the cost is small. A `model` key in `platform.toml` changes it. Promote a role only
+  agent, so the cost is small. A `model` key in `config.toml` changes it. Promote a role only
   once it has been shown not to be good enough. Each run's model is in
   the run log and the digests, so a promotion can be judged.
 - **Gets only what it needs:** the card, a pointer to the charter, and the plans. Not the whole
@@ -172,15 +214,15 @@ Every member:
   no project work herself.
 - **The Secretary** is an optional copy of the Overseer, with another name, in its own channel
   (`#secretary`), on its own session, notes and model (Haiku by default, `secretary = { name =
-  "Secretary" }` in `platform.toml`). It is for day-to-day admin: it gets the daily update and the
+  "Secretary" }` in `config.toml`). It is for day-to-day admin: it gets the daily update and the
   platform's notices (missing repo access, late answers) in place of the Overseer, and it passes
   anything bigger to her with a hand-over, which is queued for her once and never sent back.
   Reminders fire to the agent that set them, and a manager's answer goes back to whoever asked.
   Without a secretary, nothing changes.
-- **New projects are one command:** `scripts/new_project.py` creates a private repo (or adopts
+- **New projects are one command:** `simplesf new-project` creates a private repo (or adopts
   one), sets it up (the bot invited, labels, merged branches deleted, the review workflow, the
-  charter, a README), makes your checkout, and adds the project to `projects.toml`.
-- **Shared workers** (`shared_workers` in `platform.toml`) are defined once and are on every
+  charter, a README), makes your checkout, and adds the project to the config's list.
+- **Shared workers** (`shared_workers` in `config.toml`) are defined once and are on every
   project's team.
 
 ## 5. Discord
@@ -206,7 +248,10 @@ Every member:
   the bot creates missing ones, so there are no channel IDs to configure.
 - **Pings are short:** a headline, one line on what you must do, and a link.
 - **#general is a broadcast.** A message from the server's owner in #general goes to every active
-  project's manager.
+  project's manager as a card of the manager's own, at the top of To Do. It is worked, waits and
+  is retried like any other card: a paused project leaves it in To Do, a usage limit holds it,
+  and a failed run moves it to Blocked. The note that it was sent is posted in a thread on your
+  message.
 
 ## 6. Guardrails
 
@@ -219,7 +264,7 @@ Every member:
   and no run starts on that account until the reset time it reports. You hear about it once.
 - **A broken model server is reported** once it has been down half an hour, and again when it is
   back.
-- **Pausing is a switch, not a stopped timer.** `board_cli.py pause [--project NAME]` stops new
+- **Pausing is a switch, not a stopped timer.** `simplesf board pause [--project NAME]` stops new
   card work and survives reboots; the Overseer, Discord replies, code updates and the health
   check keep running.
 - **One run per project at a time, and a limit across projects** (`max_concurrent_runs`). A card
@@ -229,37 +274,85 @@ Every member:
 - **Stall check.** A card In Progress with no run going is reported.
 - **Daily run cap per worker,** and no runs for a project with nothing to do.
 - **Usage logged** for every run: its own cost, its tokens and what started it.
-  `scripts/usage_report.py` breaks it down.
+  `simplesf usage-report` breaks it down.
 
-## 7. Components
+## 7. Components and engines
 
-| Component | What it does |
+The package is `src/simplesoftwarefactory/`. Five jobs can each be done by more than one
+tool. Each has a folder with a `core.py`, which holds the functions the rest of the platform calls,
+and an `engines/` folder with one implementation per tool. `core.py` routes each call to the engine
+the config chose (`[engines]` in `config.toml`); nothing outside an engine knows which tool is in
+use. Every job also has a `memory` engine, which the tests run on.
+
+| Job | Folder | Engines |
+|---|---|---|
+| The board | `board/` | `github_projects`; `web`, a board the platform hosts itself |
+| The code and its reviews | `forge/` | `github` (github.com or an Enterprise server, with a bot account or with your own login alone) |
+| The chat | `chat/` | `discord`; `web`, a chat page the platform hosts itself |
+| The agents | `agents/` | `claude_code`, `qwen_code`, `kiro`, chosen per team member |
+| The checks | `checks/` | `docker`, locked-down containers; `local`, plain processes |
+
+Where engines differ in what you see:
+
+- **The web board follows no pull requests,** and neither would most boards. The platform records
+  each card's pull requests in its own state store and moves the card itself, so nothing changes
+  for you except that the board shows no pull request link of its own.
+- **With one GitHub login** (`single_login = true`), GitHub won't take your approval of a pull
+  request the platform opened as you. Moving an `owner-review` card to Merge is the approval, on
+  any board; a manager cannot make that move.
+- **The local checks confine nothing.** The Docker checks run without network or credentials; the
+  local ones run with the machine's access.
+- **The web pages** (board and chat) are served by one small server on this machine, with an
+  optional password.
+
+### The app
+
+Whatever the board and chat engines are, the same server has the platform's own app, which only
+reads. Its pages are built on the server as plain HTML from one shared design (`page_shell.py`),
+with no JavaScript framework, from one view of every project gathered per request
+(`site_views.py`).
+
+| Page | What it shows |
 |---|---|
-| Config | `settings.py`, `registry.py`: the config folder's `platform.toml`, `projects.toml` and `.env`. |
-| Board helper | `board.py`: the only code that talks to the GitHub board. |
-| Launcher | `launcher.py` and `agents/`: starts or resumes a member's session with a task, and returns its outcome. |
-| Dispatcher | `dispatcher.py`: the cycle in section 2, plus the stall check and morning summary. |
-| Manager | `manager.py`: each project's planning agent. |
-| Overseer | `overseer.py`: the agent above the managers. |
-| Discord bridge | `discord_bridge.py`: the only code that talks to Discord. |
-| Speech | `speech.py`: local voice on this machine. A voice note is transcribed (Whisper) and passed on as `(voice) <text>`; a reply to one is also read aloud (Piper). Off without a `[voice]` table. |
-| Checks runner | `checks.py`: a project's declared builds and tests, in locked-down containers. |
-| State store | `state.py`: local SQLite for sessions, the run log, the message queue and usage. |
+| `/home` | What needs you across every project, the week's figures (runs, cost, cards done) and each project at a glance (`home_pages.py`). |
+| `/projects`, `/project/NAME` | Every project; then one project's overview, board, team, charter, activity and reviews (`project_pages.py`). |
+| `/project/NAME/card/N` | One card: its text, runs, pull requests and review versions. |
+| `/reviews`, `/review/KEY` | Every review; then one card's review, the only page that changes anything, with Approve and Revise (`review_pages.py`). |
+| `/activity`, `/team` | What happened lately, and every agent with its tool and model. |
+
+The boards shown are a copy the server refreshes every 5 minutes, so the pages stay fast and
+are empty for about a minute after a restart. Costs are what each agent reported for its run.
+
+The rest of the package:
+
+| Part | What it does |
+|---|---|
+| `folders.py`, `settings.py`, `registry.py` | Where the config and state are, and reading them: `config.toml`, each project's `.simplesf/project.toml`, and `.env`. |
+| `datatypes/` | What every engine speaks: cards, pull requests, messages, runs. |
+| `dispatch/` | The cycle in section 2, in small steps: deciding, working a card, the review pass, notices, repeats. |
+| `roles/` | The worker, manager, overseer and secretary, all on one run path (`run.py`): session, run log, outcome, usage limits. |
+| `state/` | Local SQLite: sessions, the run log, the message queue, each card's pull requests, usage. |
+| `commands/` | What you run, each as `python -m simplesoftwarefactory.commands.<name>`: `dispatch`, `board`, `serve`, `chat`, `pages`, `doctor`, `setup`, `new_project`, `prepare_repo`, `grant_access`, `run_check`, `usage_report`, `install_services`. |
+| `utils/` | The function router, file locks, process control, the web pages' server. |
+
+A sandboxed agent cannot read the config folder or hold a token. Workers never need to: the
+platform acts on their outcome file. A manager with `sandbox = true` asks the platform to run the
+board command and the checks for it, through a small client in its folder
+(`roles/command_exchange.py`).
 
 ## 8. Repository layout
 
 ```
 SimpleSoftwareFactory/
 ├── README.md
-├── config.example/         # a sample config folder: platform.toml, projects.toml, .env.example
+├── config.example/         # a sample config.toml, project.toml and .env.example
 ├── docs/
 │   ├── design.md           # this file
 │   ├── setup.md            # setting it up from scratch
-│   └── soupcoder/          # the code style guide
-├── scripts/                # entry points: setup, doctor, dispatcher, board CLI, Discord bridge
-└── internal/               # the Python package
-    ├── pyproject.toml
-    └── src/simplesoftwarefactory/
+│   └── plans/              # plans, and the record of finished ones
+├── pyproject.toml          # the package's metadata and its tools' settings
+├── scripts/                # one-line wrappers around the package's commands
+└── src/simplesoftwarefactory/   # the Python package
 ```
 
 Every managed project gets a `project/` folder with its charter, roadmap and progress notes.

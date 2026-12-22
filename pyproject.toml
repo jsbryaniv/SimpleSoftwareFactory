@@ -1,0 +1,122 @@
+# ------------------------------------
+# --- Project metadata
+# ------------------------------------
+
+[project]
+name = "simplesoftwarefactory"
+version = "0.1.0"
+description = "Agents that work through each project's board on their own."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["agents", "automation", "ai", "software-development", "claude-code", "kiro"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development",
+]
+dependencies = [
+    "platformdirs>=4.0",
+    "python-dotenv>=1.0",
+    "requests>=2.32",
+]
+
+[project.urls]
+Homepage = "https://github.com/jsbryaniv/SimpleSoftwareFactory"
+Documentation = "https://github.com/jsbryaniv/SimpleSoftwareFactory/blob/main/docs/setup.md"
+Issues = "https://github.com/jsbryaniv/SimpleSoftwareFactory/issues"
+
+[project.optional-dependencies]
+discord = [
+    "discord.py>=2.7",
+]
+dev = [
+    "discord.py>=2.7",
+    "pyright>=1.1.380",
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+simplesf = "simplesoftwarefactory.commands.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["docs/plans"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/simplesoftwarefactory"]
+
+
+# ------------------------------------
+# --- Ruff
+# ------------------------------------
+
+[tool.ruff]
+line-length = 120
+cache-dir = ".cache/ruff"
+src = ["src"]
+target-version = "py312"
+
+# Enable exactly the codes the SoupCoder guide's check lines name
+[tool.ruff.lint]
+preview                = true    # needed for E251
+explicit-preview-rules = true    # only the preview rules named below
+select = [
+    "F",                                # baseline bug checks
+    "E501", "E251", "COM812",           # ch2 layout
+    "N801", "N802", "N806",             # ch2 casing
+    "I002", "ICN001",                   # ch4 imports
+    "D100", "D101", "D103",             # ch4-6 docstrings present
+    "ANN",                              # ch5-7 annotations
+    "B006", "RUF008",                   # ch5-6 mutable defaults
+    "UP007", "UP045",                   # ch7 X | None
+    "E722", "S110", "BLE001", "B904",   # ch8 errors
+    "TC004",                            # ch4, ch7 runtime typing imports
+    "PLW0603",                          # ch11 mutable globals
+]
+
+# Let the fixed typing imports go unused
+[tool.ruff.lint.pyflakes]
+allowed-unused-imports = [
+    "typing.Any", "typing.Callable", "typing.Dict", "typing.Iterable", "typing.Iterator",
+    "typing.List", "typing.Sequence", "typing.Set", "typing.Tuple",
+]
+
+# Require the future import in every file
+[tool.ruff.lint.isort]
+required-imports = ["from __future__ import annotations"]
+
+
+# ------------------------------------
+# --- Pyright
+# ------------------------------------
+
+[tool.pyright]
+include = ["src", "scripts"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"
+
+
+# ------------------------------------
+# --- Pytest
+# ------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["src"]
+addopts = ["-p", "no:cacheprovider"]  # No .pytest_cache: the shims don't need it
+python_files = ["*.py"]
+python_functions = ["test_file"]
