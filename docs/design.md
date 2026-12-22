@@ -256,6 +256,11 @@ Every member:
   is retried like any other card: a paused project leaves it in To Do, a usage limit holds it,
   and a failed run moves it to Blocked. The note that it was sent is posted in a thread on your
   message.
+- **A manager's own card runs once per copy.** When its run ends, the platform records where the
+  card goes (Done, Review or Blocked) before it touches the board. The move is then made, and retried
+  on the next pass if the board refuses it or cannot be read. Such a card is never handed to the
+  manager again: only the move is retried. A repeating card's next copy is a card of its own, so it
+  is unaffected.
 
 ## 6. Guardrails
 

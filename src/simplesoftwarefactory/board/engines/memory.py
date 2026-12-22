@@ -18,6 +18,7 @@ from dataclasses import dataclass, field, replace
 
 # Local imports
 from simplesoftwarefactory.datatypes.cards import ATTRIBUTE_BY_FIELD, Board, BoardSource, Card, CardField, Status
+from simplesoftwarefactory.datatypes.errors import ToolError
 
 
 # The option of a board source that holds its memory board
@@ -46,6 +47,9 @@ class MemoryBoard:
         What was said when each card was closed, by card ID.
     n_reads
         How many times the board was read, for tests that count the reads of a pass.
+    refuse
+        A test hook, asked before each read ("read") and each move ("move"): True makes that call fail the way a
+        forge's refusal would, with a ToolError. None refuses nothing.
     """
 
     title    : str = "Board"
@@ -54,6 +58,15 @@ class MemoryBoard:
     readme   : str = ""
     comments : Dict[str, str] = field(default_factory=dict)
     n_reads  : int = 0
+    refuse   : Callable[[str], bool] | None = None
+
+
+# Fail a call the test hook refuses, as a forge's error would
+def _check_refusal(store: MemoryBoard, operation: str) -> None:
+    """Raise a ToolError if the store's test hook refuses this operation."""
+    if store.refuse is not None and store.refuse(operation):
+        raise ToolError(f"The board refused the {operation} (a test)")
+    return
 
 
 # Find the memory board a source points at
@@ -94,6 +107,7 @@ def load_board_memory(source: BoardSource) -> Board:
     # Copy the open cards, so later changes don't reach this snapshot
     store = _get_store(source=source)
     store.n_reads += 1
+    _check_refusal(store=store, operation="read")
     board = Board(source=source, title=store.title, cards=[card for card in store.cards if card.is_open])
 
     # Return output
@@ -194,7 +208,8 @@ def move_card_memory(board: Board, card: Card, *, status: Status) -> None:
         The column it moves to.
     """
 
-    # Set the status
+    # Set the status, unless the test hook refuses it
+    _check_refusal(store=_get_store(source=board.source), operation="move")
     _replace_card(board, card, status=status)
 
 

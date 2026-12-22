@@ -38,6 +38,68 @@ def mark_repeated(connection: sqlite3.Connection, card_item_id: str, next_item_i
     return
 
 
+# A manager's own card whose run ended, and where that run leaves it
+@dataclass(frozen=True)
+class ManagerRun:
+    """
+    The end of a manager run on one of its own cards: the card, the run, and the status the card must be moved to.
+    Until the move lands the card is not run again, so a move the board refuses is retried, never the run.
+
+    --- Attributes ---
+    card_item_id
+        The card (one copy of a repeating card, which is a card of its own).
+    project
+        The project.
+    run_id
+        The run that ended.
+    status
+        The status the card goes to: Done, Review or Blocked.
+    """
+
+    card_item_id : str
+    project      : str
+    run_id       : int
+    status       : str
+
+
+# Record that a manager's run on its own card ended, before the card is moved
+def record_manager_run(
+        connection: sqlite3.Connection,
+        project: str,
+        card_item_id: str,
+        run_id: int,
+        status: str,
+    ) -> None:
+    """Remember where a manager's run on a card left it. Writes to the database."""
+    connection.execute(
+        "INSERT OR REPLACE INTO manager_runs (card_item_id, project, run_id, status, moved, created_at) "
+        "VALUES (?, ?, ?, ?, 0, ?)",
+        (card_item_id, project, run_id, status, get_now_text()),
+    )
+    connection.commit()
+    return
+
+
+# Read a manager's run on a card whose move has not landed yet
+def get_unmoved_manager_run(connection: sqlite3.Connection, card_item_id: str) -> ManagerRun | None:
+    """Return the run that ended on this card without its move landing yet, or None."""
+    row = connection.execute(
+        "SELECT card_item_id, project, run_id, status FROM manager_runs WHERE card_item_id = ? AND moved = 0",
+        (card_item_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return ManagerRun(card_item_id=row[0], project=row[1], run_id=row[2], status=row[3])
+
+
+# Record that a manager's card reached the status its run left it in
+def mark_manager_run_moved(connection: sqlite3.Connection, card_item_id: str) -> None:
+    """Note that a manager's card was moved to where its run left it. Writes to the database."""
+    connection.execute("UPDATE manager_runs SET moved = 1 WHERE card_item_id = ?", (card_item_id,))
+    connection.commit()
+    return
+
+
 # One pull request recorded against a card
 @dataclass(frozen=True)
 class CardPull:
