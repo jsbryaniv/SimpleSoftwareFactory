@@ -101,6 +101,11 @@ def build_board_readme(registry: Registry, *, host: str) -> str:
             f"and the platform's notices, and passes anything bigger on to "
             f"{overseer.name if overseer is not None else 'the overseer'}.",
         )
+    if registry.advisor is not None:
+        lines.append(
+            f"- **{registry.advisor.name}** (#{registry.advisor.name.lower()}) is the overseer's copy on its most "
+            f"capable model, for the hardest decisions: ask it for a recommendation, and it says what it would do.",
+        )
 
     # How cards move
     lines += [

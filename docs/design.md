@@ -219,6 +219,11 @@ Every member:
   anything bigger to her with a hand-over, which is queued for her once and never sent back.
   Reminders fire to the agent that set them, and a manager's answer goes back to whoever asked.
   Without a secretary, nothing changes.
+- **The Advisor** is an optional copy of the Overseer for the hardest decisions, in its own channel
+  (`#advisor`), on its own session and notes, on Fable at high effort (`advisor = { name = "Advisor" }`
+  in `config.toml`; its model and effort can be changed there). It answers what you send it, with a
+  recommendation and the main alternative, and it hands nothing over. Any Claude Code member can set
+  `effort` (low, medium, high, xhigh or max), which is passed as `--effort` on new and resumed sessions.
 - **New projects are one command:** `simplesf new-project` creates a private repo (or adopts
   one), sets it up (the bot invited, labels, merged branches deleted, the review workflow, the
   charter, a README), makes your checkout, and adds the project to the config's list.

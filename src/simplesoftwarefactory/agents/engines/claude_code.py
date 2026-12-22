@@ -165,6 +165,7 @@ def build_command(
     unrestricted: bool = False,
     new_session_ref: str | None = None,
     model: str | None = None,
+    effort: str | None = None,
 ) -> List[str]:
     """
     Return the Claude Code command line for one unattended run. The task goes on stdin.
@@ -183,6 +184,8 @@ def build_command(
     model
         The model to run on, also when resuming (the session continues on it), or None for
         Claude Code's default.
+    effort
+        How hard to think (--effort), also when resuming, or None for Claude Code's default.
     --- Returns ---
         The command and its arguments.
     """
@@ -200,6 +203,10 @@ def build_command(
     # Choose the model (a resumed session continues on it)
     if model is not None:
         command += ["--model", model]
+
+    # Choose how hard it thinks (on a resumed session too, so the level holds)
+    if effort is not None:
+        command += ["--effort", effort]
 
     # Resume when there is a session, else name the new one
     if session_ref is not None:
@@ -384,6 +391,7 @@ def run_agent(
     github_token: str | None = None,
     compact_at: float | None = None,
     model: str | None = None,
+    effort: str | None = None,
     account: Account | None = None,
     environment: Mapping[str, str] | None = None,
 ) -> AgentRunResult:
@@ -391,11 +399,11 @@ def run_agent(
     (accounts.hold_account_slot; the Claude subscription has no cap)."""
     if account is None:
         return _run_agent(folder, prompt, session_ref, timeout_seconds, unrestricted=unrestricted,
-                          github_token=github_token, compact_at=compact_at, model=model,
+                          github_token=github_token, compact_at=compact_at, model=model, effort=effort,
                           environment=environment)
     with hold_account_slot(account):
         return _run_agent(folder, prompt, session_ref, timeout_seconds, unrestricted=unrestricted,
-                          github_token=github_token, compact_at=compact_at, model=model,
+                          github_token=github_token, compact_at=compact_at, model=model, effort=effort,
                           account=account, environment=environment)
 
 
@@ -410,6 +418,7 @@ def _run_agent(
     github_token: str | None = None,
     compact_at: float | None = None,
     model: str | None = None,
+    effort: str | None = None,
     account: Account | None = None,
     environment: Mapping[str, str] | None = None,
 ) -> AgentRunResult:
@@ -435,6 +444,8 @@ def _run_agent(
         Claude Code's own default (managers).
     model
         The model to run on, or None for Claude Code's default.
+    effort
+        How hard to think, or None for Claude Code's default.
     account
         The account to bill; None (or a subscription) means the Claude login.
     --- Returns ---
@@ -456,7 +467,7 @@ def _run_agent(
     try:
         completed = subprocess.run(
             build_command(session_ref=session_ref, folder=folder, unrestricted=unrestricted,
-                          new_session_ref=session_used, model=model),
+                          new_session_ref=session_used, model=model, effort=effort),
             cwd=folder,
             input=prompt,
             capture_output=True,
@@ -579,6 +590,16 @@ def test_file() -> None:
     assert command_model[command_model.index("--model") + 1] == "sonnet"
     assert command_model[-2:] == ["--resume", "abc"]
     assert "--model" not in build_command(session_ref="abc", folder=folder)
+
+    # The effort is passed on new and resumed sessions alike, and only when set
+    command_effort = build_command(session_ref=None, folder=folder, model="fable", effort="high",
+                                   new_session_ref="s-hard")
+    assert command_effort[command_effort.index("--model") + 1] == "fable"
+    assert command_effort[command_effort.index("--effort") + 1] == "high"
+    resumed_effort = build_command(session_ref="abc", folder=folder, effort="max")
+    assert resumed_effort[resumed_effort.index("--resume") + 1] == "abc"
+    assert resumed_effort[resumed_effort.index("--effort") + 1] == "max"
+    assert "--effort" not in build_command(session_ref="abc", folder=folder)
     command_new = build_command(session_ref=None, folder=folder, new_session_ref="s-new")
     assert command_new[-2:] == ["--session-id", "s-new"]
 

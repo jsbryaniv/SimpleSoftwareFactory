@@ -460,6 +460,17 @@ def test_file() -> None:
     # Every project gets a channel, active or not, after needs-you and the top agents'
     assert get_wanted_channels(registry=registry) == [
         "needs-you", "overseer", "animal-facts", "weekly-newsletter", "garden"]
+
+    # An advisor gets its own channel, after the overseer's and the secretary's
+    with_advisor = Registry(
+        dispatcher=dispatcher,
+        entries=entries,
+        overseer=Member(name="Overseer", agent=AGENT_CLAUDE_CODE),
+        secretary=Member(name="Secretary", agent=AGENT_CLAUDE_CODE),
+        advisor=Member(name="Advisor", agent=AGENT_CLAUDE_CODE, model="fable", effort="high"),
+        owner="Ada",
+    )
+    assert get_wanted_channels(registry=with_advisor)[:4] == ["needs-you", "overseer", "secretary", "advisor"]
     found = find_project_for_channel(registry=registry, channel_name="weekly-newsletter")
     assert found is not None and not found.active
     assert find_project_for_channel(registry=registry, channel_name="needs-you") is None

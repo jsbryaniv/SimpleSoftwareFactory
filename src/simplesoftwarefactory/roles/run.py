@@ -181,7 +181,8 @@ def run_member(
         trigger_kind=trigger_kind,
     )
 
-    # Run the agent tool
+    # Run the agent tool; a member's effort is passed only when it sets one, since only Claude Code takes it
+    effort_options = {"effort": member.effort} if member.effort is not None else {}
     agent = run(
         folder,
         prompt,
@@ -195,6 +196,7 @@ def run_member(
         forge_token=forge_token,
         timezone=timezone,
         environment=environment,
+        **effort_options,
     )
 
     # A full session is never resumed, so it is not kept; a lost one is retired; a new one is saved

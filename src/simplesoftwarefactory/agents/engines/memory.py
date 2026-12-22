@@ -67,6 +67,7 @@ class MemoryCall:
     model        : str | None
     is_sandboxed : bool
     environment  : Dict[str, str] = field(default_factory=dict)
+    effort       : str | None = None
 
 
 # A scripted agent
@@ -101,6 +102,7 @@ def run_agent_memory(
         timezone: str,
         environment: Mapping[str, str] | None,
         store: MemoryAgent,
+        effort: str | None = None,
     ) -> AgentRun:
     """
     Play the next step of a memory agent's script.
@@ -142,6 +144,7 @@ def run_agent_memory(
         model=model,
         is_sandboxed=is_sandboxed,
         environment=dict(environment or {}),
+        effort=effort,
     ))
     step = store.steps.pop(0) if len(store.steps) > 0 else MemoryStep()
 

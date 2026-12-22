@@ -88,6 +88,7 @@ ROLE_WORKER    = "Worker"
 ROLE_SHARED    = "Shared worker"
 ROLE_OVERSEER  = "Overseer"
 ROLE_SECRETARY = "Secretary"
+ROLE_ADVISOR = "Advisor"
 
 
 # ------------------------------------
@@ -251,7 +252,8 @@ def load_site(
     # Who serves every project, what ran, and what happened
     staff = [
         build_member_view(connection, member, role)
-        for member, role in ((registry.overseer, ROLE_OVERSEER), (registry.secretary, ROLE_SECRETARY))
+        for member, role in ((registry.overseer, ROLE_OVERSEER), (registry.secretary, ROLE_SECRETARY),
+                             (registry.advisor, ROLE_ADVISOR))
         if member is not None
     ]
     events = [

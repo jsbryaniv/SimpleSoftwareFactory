@@ -19,6 +19,10 @@ overseer = { name = "Overseer" }
 # unless it sets model. Needs an overseer.
 # secretary = { name = "Secretary" }
 
+# Optional: an advisor, a copy of the overseer on Fable with high effort (effort = "low" to "max"), in #advisor,
+# for the hardest decisions. It answers what you send it and hands nothing over. Needs an overseer.
+# advisor = { name = "Advisor" }
+
 # Optional: workers defined once and on every project's team
 # shared_workers = [{ name = "Reviewer", scope = "Reviews code style." }]
 
