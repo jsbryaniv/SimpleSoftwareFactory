@@ -300,10 +300,13 @@ def build_service_path() -> str:
         raise SystemExit("Cannot find `claude`. Install Claude Code and log in first.")
     qwen_path = shutil.which("qwen") or str(Path.home() / ".local" / "bin" / "qwen")
 
-    # Assemble PATH
+    # Assemble PATH, with uv's folder too, so a reinstall without pip can find uv (self_update.py)
     folders = [str(Path(claude_path).parent)]
     if Path(qwen_path).exists():
         folders.append(str(Path(qwen_path).parent))
+    uv_path = shutil.which("uv")
+    if uv_path is not None:
+        folders.append(str(Path(uv_path).parent))
     folders += ["/usr/local/bin", "/usr/bin", "/bin"]
     path = ":".join(dict.fromkeys(folders))
 
