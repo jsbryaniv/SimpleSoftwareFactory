@@ -69,6 +69,10 @@ ENGINE_WEB = "web"
 # How often the copies of the boards the home pages show are read again, in seconds
 REFRESH_SECONDS = 300.0
 
+# How soon a board that has never been read is tried again, in seconds: a boot can start the pages before the network
+# is up, so the first reads fail, and the next one should not wait for REFRESH_SECONDS. Kept under a minute.
+RETRY_SECONDS = 45.0
+
 # How long reading a charter from a project's folder may take, in seconds
 CHARTER_SECONDS = 10.0
 
@@ -237,6 +241,7 @@ def load_site(
             cards=copy.cards,
             board_note=note,
             board_problem=copy.problem,
+            is_read=copy.taken_at is not None,
             board_url=get_board_url(settings.board),
             repo_url=f"https://{get_forge_host(settings)}/{repo}" if has_page else None,
             members=members,
@@ -292,6 +297,14 @@ def load_cards(settings: Settings, registry: Registry) -> Dict[str, List[Card]]:
     return cards
 
 
+# How long to wait before reading the boards again: RETRY_SECONDS while any of the projects' boards has never been read
+# (or none are known yet), else REFRESH_SECONDS
+def get_wait_seconds(shelf: BoardShelf, names: Sequence[str]) -> float:
+    """Return how long to wait before the next reading, given which boards have never been read."""
+    is_waiting = len(names) == 0 or len(shelf.unread(names)) > 0
+    return RETRY_SECONDS if is_waiting else REFRESH_SECONDS
+
+
 # Keep the boards' copies fresh from a thread of its own
 def keep_boards_fresh(
         settings: Settings,
@@ -316,6 +329,7 @@ def keep_boards_fresh(
 
     # Read every board, then wait, for as long as the process runs
     def run() -> None:
+        names: List[str] = []
         while True:
             try:
                 registry = load()
@@ -326,7 +340,7 @@ def keep_boards_fresh(
                     print(line, flush=True)
             except Exception as error:  # noqa: BLE001 (a round that fails must not end the rounds)
                 print(f"The boards could not be read: {error}", flush=True)
-            time.sleep(REFRESH_SECONDS)
+            time.sleep(get_wait_seconds(shelf, names))
     thread = threading.Thread(target=run, name="boards", daemon=True)
     thread.start()
 
@@ -562,6 +576,10 @@ def test_file() -> None:
         site = load_site(settings_memory, registry, connection, shelf, reviews_dir=reviews_dir, now=moment)
         connection.close()
         assert [view.name for view in site.projects] == ["Garden", "Shed"] and site.now.hour == 19
+        assert [view.is_read for view in site.projects] == [True, False]
+        assert RETRY_SECONDS < 60 and get_wait_seconds(shelf, ["Garden"]) == REFRESH_SECONDS
+        assert get_wait_seconds(shelf, ["Garden", "Shed"]) == RETRY_SECONDS
+        assert get_wait_seconds(shelf, []) == RETRY_SECONDS
         assert [(member.name, member.role, member.tool) for member in site.projects[0].members] == [
             ("Gardener", "Manager", "Claude Code"),
         ]

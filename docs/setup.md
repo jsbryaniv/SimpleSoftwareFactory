@@ -118,8 +118,8 @@ board quickly), the Discord bridge, the platform's own pages (`simplesf-pages`, 
 SearXNG search server for local workers, the checks proxy, and the local model server if
 `config.toml` has one. Their names start with `simplesf-`. Check them with
 `systemctl --user list-timers`, `journalctl --user -u simplesf-discord` and
-`simplesf dispatch status`. The bot makes its Discord channels on its first
-connection.
+`simplesf dispatch status`, which also lists what is paused, since when and why. The bot makes its Discord
+channels on its first connection.
 
 ## 6. A first project
 

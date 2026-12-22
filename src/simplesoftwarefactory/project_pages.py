@@ -117,7 +117,14 @@ def render_card_row(view: ProjectView, card: Card) -> str:
 
 # Write a project's board
 def render_board(view: ProjectView) -> str:
-    """Return a project's open cards as columns, each card linked to its page. A column without cards is left out."""
+    """
+    Return a project's open cards as columns, each card linked to its page. A column without cards is left out. A
+    board that has never been read says so, rather than showing no cards.
+    """
+
+    # A board not read yet has no cards to show, so it is not called empty
+    if not view.is_read:
+        return '<p class="empty">The board has not been read yet.</p>'
 
     # One column per status that has cards
     columns: List[str] = []
@@ -644,6 +651,10 @@ def test_file() -> None:
     assert '<span class="meta">Rake · PR #7 · blocked by #3</span>' in board
     assert "<h3><span>Done</span><span>1</span></h3>" in board and "Old idea" not in board
     assert get(f"{PROJECT_PATH}the-shed", tab=TAB_BOARD).count("No cards.") == 1  # type: ignore[union-attr]
+
+    # A board never read says so, and does not claim to be empty
+    unread_board = render_board(ProjectView(name="The Shed", is_read=False))
+    assert "The board has not been read yet." in unread_board and "No cards" not in unread_board
 
     # The team, the charter (read only for its tab), the activity and the reviews
     team = get(f"{PROJECT_PATH}garden/", tab=TAB_TEAM)
