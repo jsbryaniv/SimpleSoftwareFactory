@@ -1133,6 +1133,12 @@ def finish_job(work: WorkPass, job: CardJob, report: RunReport) -> str:
     outcome_name = outcome.outcome if outcome is not None else OUTCOME_FAILED
     is_done = outcome_name == OUTCOME_DONE
     status = OUTCOME_TO_STATUS[outcome_name]
+
+    # An approved card, one the owner approved and so in Merge when its worker ran, stays in Merge through its fixes:
+    # a progress run keeps it there, and a done run goes back to Merge below
+    is_approved = card.status == Status.MERGE
+    if is_approved and outcome_name == OUTCOME_PROGRESS:
+        status = Status.MERGE
     notes: List[str] = [job.prepared.saved] if job.prepared.saved is not None else []
     warnings = outcome.warnings if outcome is not None else []
     if len(warnings) > 0:
@@ -1200,8 +1206,14 @@ def finish_job(work: WorkPass, job: CardJob, report: RunReport) -> str:
     # Finished work with nothing left to review is Done; the rest waits for the manager, or for the owner
     if is_done and status == Status.REVIEW:
         status = get_done_status(has_own_pull=pull is not None, is_own_merged=is_merged, n_cross_pulls=len(pulls_other))
-    status_finished = get_finished_status(status, outcome_name, is_owner_review=is_owners, merge_error=merge_error)
-    if status_finished == Status.MERGE and status != Status.MERGE:
+    status_finished = get_finished_status(
+        status,
+        outcome_name,
+        is_owner_review=is_owners,
+        merge_error=merge_error,
+        is_approved=is_approved,
+    )
+    if status_finished == Status.MERGE and outcome_name == OUTCOME_DONE:
         add_message(
             connection=connection,
             project=project_name,
@@ -1211,18 +1223,30 @@ def finish_job(work: WorkPass, job: CardJob, report: RunReport) -> str:
             ),
             source_ref=f"merge-ready-run-{report.run_id}",
         )
+    elif is_approved and outcome_name == OUTCOME_PROGRESS:
+        # Still in Merge with work left: no worker picks it up on its own, so the manager is told to hand it on
+        add_message(
+            connection=connection,
+            project=project_name,
+            text=(
+                f"{card.title!r} is in Merge, and its worker has not finished the fix: it has more to do. Tell its "
+                f"worker to continue with `tell-worker`, or merge it once it is clean."
+            ),
+            source_ref=f"merge-unfinished-run-{report.run_id}",
+        )
     status = status_finished
 
     # Reply where the owner wrote, or leave the summary on the pull request
     post_run_reply(work, job, report, pull, is_pull_opened=is_pull_opened)
 
-    # Move the card and ping the owner when needed
-    if status != Status.IN_PROGRESS:
+    # Move the card and ping the owner when needed: from In Progress, where its start left it, or from Merge if approved
+    status_from = card.status if is_approved else Status.IN_PROGRESS
+    if status != status_from:
         move_card_and_post(
             connection,
             project_name,
             job.board,
-            replace(card, status=Status.IN_PROGRESS),
+            replace(card, status=status_from),
             status=status,
             pull=pull,
             speaker=work.member.name,
@@ -1742,6 +1766,32 @@ def test_file() -> None:
             scenario = Scenario(outcome=done, status=Status.IN_PROGRESS, has_pull=True, message=message)
             record = check(scenario, Status.MERGE, [moved], "-> done, card Merge")
             assert (record.n_pulls, record.n_comments) == (0, 1)
+
+        # An approved card woken to fix a conflict is worked in Merge, never moved to In Progress, and goes back to
+        # Merge when the fix is done, even when the owner reviews it; a failed merge still comes to the owner
+        approved = Scenario(
+            status=Status.MERGE,
+            has_pull=True,
+            message="Your PR conflicts.",
+            message_ref=f"{CONFLICT_REF_PREFIX}1:abc",
+        )
+        record = check(replace(approved, outcome=done), Status.MERGE, [], "-> done, card Merge")
+        assert (record.n_pulls, record.n_comments, record.n_starts, record.n_manager) == (0, 1, 0, 1)
+        owned = replace(approved, outcome=done, labels=(Label.OWNER_REVIEW,))
+        record = check(owned, Status.MERGE, [], "-> done, card Merge")
+        assert (record.n_comments, record.n_starts, record.n_manager) == (1, 0, 1)
+        failed = replace(approved, outcome=done, labels=(Label.AUTO_MERGE,), merge_error="not mergeable")
+        record = check(failed, Status.REVIEW, [moved, "review"], "-> done, card Review")
+        assert (record.n_manager, record.n_starts) == (1, 1)
+
+        # A fix run that makes progress keeps the card in Merge and asks the manager to hand the fix on
+        record = check(replace(approved, outcome=make_outcome("progress")), Status.MERGE, [], "-> progress, card Merge")
+        assert (record.n_comments, record.n_starts, record.n_manager) == (1, 0, 1) and record.is_pushed
+
+        # A fix run that ends blocked still blocks the card: a stuck fix is for the manager to look at
+        blocked = replace(approved, outcome=make_outcome("blocked"))
+        record = check(blocked, Status.BLOCKED, [moved, "blocked"], "woke Mgr")
+        assert (record.n_starts, record.n_manager) == (1, 1)
 
         # Follow-ups are noted for the manager and listed in the pull request
         follow_ups = [FollowUp(title="Add en passant", why="Not covered.")]
