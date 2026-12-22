@@ -293,3 +293,10 @@ them itself before testing, so a missing pytest doesn't stop deploys. If the tes
 all (no runner after that, a timeout, or a failed install), the new commit is not deployed, the
 running commit stays, the problem is raised once as an alert with its reason, and the commit is
 retried each cycle. Only a commit whose tests run and fail is marked as failed and skipped.
+
+When `pyproject.toml` changed, the cycle also reinstalls the package. It uses the venv's pip, or
+uv when the venv has no pip (a venv made by uv), and it keeps the extras the install has: `dev`,
+and `voice` when the speech packages are there. A reinstall that the installer rejects is a
+failing commit: it is rolled back and marked failed, like a failing test. A reinstall that cannot
+run at all (no pip and no uv on the service's PATH, or the installer cannot start) is reported as
+a problem, and the commit is retried each cycle.

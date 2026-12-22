@@ -9,8 +9,10 @@ At the start of each timer cycle, update_platform:
 1. Fetches, and stops if main has not moved.
 2. Hard-resets the checkout to origin/main and removes untracked files. Ignored files (.venv,
    .env, caches) are kept. That copy is never edited by hand, so nothing is lost.
-3. Reinstalls the package, with its dev extras, if pyproject.toml changed. If pytest is
-   missing (an environment built without the dev extras), it installs them first.
+3. Reinstalls the package, with the extras it has (dev, and voice when its speech packages are
+   there), if pyproject.toml changed. The reinstall uses the venv's pip, or uv when the venv has
+   no pip (a venv made by uv). If pytest is missing (an environment built without the dev
+   extras), it installs them first. A reinstall that cannot run at all is reported, not raised.
 4. Runs the platform's tests. If they fail, it resets back to the previous commit (and
    reinstalls again if needed), so a bad merge never stops the dispatcher, and reports the
    failure once per commit. If the tests could not run at all (no test runner, a timeout, a
@@ -34,7 +36,9 @@ if TYPE_CHECKING:
 
 # Regular imports
 import sys
+import shutil
 import subprocess
+import importlib.util
 from pathlib import Path
 from dataclasses import dataclass
 
@@ -126,18 +130,83 @@ def _reset(commit: str) -> None:
     _run(["git", "clean", "-q", "-fd"])
 
 
-# Reinstall the package, with its dev extras (pytest and ruff, which the tests need)
-def _install() -> str | None:
-    """Run the editable install with the dev extras. Return error text, or None."""
-    pip = Path(sys.executable).parent / "pip"
-    try:
-        installed = _run([str(pip), "install", "-q", "-e", ".[dev]"],
-                         timeout=INSTALL_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        return f"pip install timed out after {INSTALL_TIMEOUT_SECONDS} seconds"
-    if installed.returncode != 0:
-        return f"pip install failed: {installed.stderr.strip()[-500:]}"
+# The extras a reinstall keeps: dev (pytest and ruff, which the tests need), and voice when the install has
+# its speech packages, found by importing one of them in this environment (the voice extra always has faster-whisper)
+VOICE_MODULE = "faster_whisper"
+
+
+# Say whether this environment has the voice extra
+def has_voice_extra() -> bool:
+    """Return True if the speech packages of the voice extra can be found in this environment."""
+    return importlib.util.find_spec(VOICE_MODULE) is not None
+
+
+# The environment's pip, if its venv has one
+def find_pip() -> str | None:
+    """Return the path of the platform's own pip, or None when its venv has none."""
+    pip_path = Path(sys.executable).parent / "pip"
+    return str(pip_path) if pip_path.exists() else None
+
+
+# uv, if this machine has it on the PATH
+def find_uv() -> str | None:
+    """Return the path of uv, or None when it is not on the PATH."""
+    return shutil.which("uv")
+
+
+# Choose the command that reinstalls the package, from what this environment has
+def get_installer_command(python: str, *, pip: str | None, uv: str | None, extras: str) -> List[str] | None:
+    """
+    Return the command for an editable reinstall of the package with the given extras: the environment's pip when it
+    has one, else uv (which installs into the environment named by python), else None when neither exists.
+
+    --- Arguments ---
+    python
+        The environment's Python, which the reinstall is for.
+    pip
+        The environment's pip, if it has one, else None.
+    uv
+        The path of uv, if this machine has it, else None.
+    extras
+        The extras to install, as the bracketed list, such as "[dev,voice]".
+    --- Returns ---
+        The command to run in the platform's folder, or None.
+    """
+
+    # Prefer the environment's own pip, then uv
+    spec = f".{extras}"
+    if pip is not None:
+        return [pip, "install", "-q", "-e", spec]
+    if uv is not None:
+        return [uv, "pip", "install", "--python", python, "-q", "-e", spec]
     return None
+
+
+# Reinstall the package with the extras it has
+def _install() -> tuple[bool, str | None]:
+    """
+    Run the editable install with the extras this environment has. Return (ran, error): ran is True when the installer
+    ran to a verdict, so a failure is the new pyproject's, and False when there was no installer or it could not run.
+    """
+
+    # Choose the installer and the extras this environment has
+    extras = "[dev,voice]" if has_voice_extra() else "[dev]"
+    pip = find_pip()
+    command = get_installer_command(sys.executable, pip=pip, uv=find_uv(), extras=extras)
+    if command is None:
+        return False, f"this environment has neither pip nor uv to reinstall with ({sys.executable})"
+
+    # Run it, and say why if it could not run or failed
+    name = "pip install" if pip is not None else "uv pip install"
+    try:
+        installed = _run(command, timeout=INSTALL_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return False, f"{name} timed out after {INSTALL_TIMEOUT_SECONDS} seconds"
+    except OSError as error:
+        return False, f"{name} could not run: {error}"
+    if installed.returncode != 0:
+        return True, f"{name} failed: {installed.stderr.strip()[-500:]}"
+    return True, None
 
 
 # Whether this environment can import pytest (the dev extras are installed)
@@ -206,12 +275,12 @@ def update_platform() -> UpdateResult:
     # Switch to it, reinstalling if the dependencies changed
     changed = _run(["git", "diff", "--name-only", old, new]).stdout.split()
     _reset(commit=new)
-    error = _install() if PYPROJECT in changed else None
+    ran, error = _install() if PYPROJECT in changed else (False, None)
 
-    # An environment built without the dev extras has no test runner: install them (once), then test
+    # An environment built without the dev extras has no test runner: install them (once), then test.
+    # That install is the environment's problem, so a failure there is never the commit's
     if error is None and not _has_pytest():
-        error = _install()
-    ran = False
+        ran, error = False, _install()[1]
     if error is None:
         ran, error = _test()
 
@@ -267,7 +336,7 @@ def test_file() -> None:
     # problem is reported once
     import tempfile
     world: dict = {"present": False, "install_ok": True, "tests": "pass", "changed": "",
-                   "calls": []}
+                   "calls": [], "pip": True, "uv": False, "voice": False, "install_raises": False}
 
     def finished(code: int = 0, out: str = "", err: str = "") -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(args=[], returncode=code, stdout=out, stderr=err)
@@ -278,7 +347,9 @@ def test_file() -> None:
             return finished(out=("old" if arguments[2] == "HEAD" else "new") + "\n")
         if arguments[:3] == ["git", "diff", "--name-only"]:
             return finished(out=world["changed"])
-        if arguments[1:2] == ["install"]:
+        if "install" in arguments[:3]:
+            if world["install_raises"]:
+                raise FileNotFoundError(arguments[0])
             world["present"] = world["install_ok"]
             return finished() if world["install_ok"] else finished(1, err="no index")
         if arguments[1:] == ["-c", "import pytest"]:
@@ -292,6 +363,15 @@ def test_file() -> None:
                 return finished(3, err="internal error")
             return finished()
         return finished()
+
+    def stub_pip() -> str | None:
+        return "/venv/bin/pip" if world["pip"] else None
+
+    def stub_uv() -> str | None:
+        return "/usr/bin/uv" if world["uv"] else None
+
+    def stub_voice() -> bool:
+        return bool(world["voice"])
 
     def update(**settings: object) -> UpdateResult:
         world.update(settings)
@@ -307,9 +387,13 @@ def test_file() -> None:
     def restarted() -> List[str]:
         return [call[3] for call in world["calls"] if call[:3] == ["systemctl", "--user", "try-restart"]]
 
-    saved = {name: globals()[name] for name in ("_run", "FAILED_PATH", "PROBLEM_PATH")}
+    saved = {name: globals()[name] for name in ("_run", "FAILED_PATH", "PROBLEM_PATH",
+                                                "find_pip", "find_uv", "has_voice_extra")}
     with tempfile.TemporaryDirectory() as folder_update:
         globals()["_run"] = fake_run
+        globals()["find_pip"] = stub_pip
+        globals()["find_uv"] = stub_uv
+        globals()["has_voice_extra"] = stub_voice
         globals()["FAILED_PATH"] = Path(folder_update) / "failed"
         globals()["PROBLEM_PATH"] = Path(folder_update) / "problem"
         failed, problem = Path(folder_update) / "failed", Path(folder_update) / "problem"
@@ -352,6 +436,55 @@ def test_file() -> None:
             assert result == UpdateResult(old="old", new="new", error=None)
             assert not problem.exists()
 
+            # A reinstall with no pip in the venv goes through uv, into this venv, with the extras it has
+            failed.unlink(missing_ok=True)
+            result = update(pip=False, uv=True, voice=True, present=True, install_ok=True, tests="pass",
+                            changed=PYPROJECT + "\n")
+            assert result == UpdateResult(old="old", new="new", error=None)
+            uv_calls = [call for call in world["calls"] if call[:1] == ["/usr/bin/uv"]]
+            assert uv_calls == [["/usr/bin/uv", "pip", "install", "--python", sys.executable, "-q", "-e",
+                                 ".[dev,voice]"]]
+            assert not failed.exists() and not problem.exists()
+
+            # The install keeps only the extras it has: voice is left out without its packages
+            update(pip=True, uv=False, voice=False, present=True, install_ok=True, tests="pass",
+                   changed=PYPROJECT + "\n")
+            assert any(call[:1] == ["/venv/bin/pip"] and call[-1] == ".[dev]" for call in world["calls"])
+
+            # Neither pip nor uv: the commit is not blamed, the problem is reported once, and nothing raises
+            result = update(pip=False, uv=False, present=True, install_ok=True, tests="pass",
+                            changed=PYPROJECT + "\n")
+            assert result.new == "old" and result.error and result.error.startswith(
+                "this environment has neither pip nor uv")
+            assert not failed.exists() and problem.read_text() == "new\n"
+            result = update(pip=False, uv=False, present=True, install_ok=True, tests="pass",
+                            changed=PYPROJECT + "\n")
+            assert result.error is None and result.new == "old"
+            problem.unlink(missing_ok=True)
+
+            # An installer that cannot start (the file is gone) is reported the same way, not raised
+            result = update(pip=True, install_raises=True, present=True, install_ok=True, tests="pass",
+                            changed=PYPROJECT + "\n")
+            assert result.new == "old" and result.error and result.error.startswith("pip install could not run")
+            assert not failed.exists() and problem.read_text() == "new\n"
+            world["install_raises"] = False
+            problem.unlink(missing_ok=True)
+
+            # A pyproject that the installer rejects is a failing commit: rolled back and marked failed,
+            # like a failing test, and the old install is put back
+            result = update(install_ok=False, present=True, tests="pass", changed=PYPROJECT + "\n")
+            assert result.new == "old" and result.error and result.error.startswith("pip install failed")
+            assert failed.read_text() == "new\n" and not problem.exists()
+            assert ["git", "reset", "-q", "--hard", "old"] in world["calls"]
+            assert sum(1 for call in world["calls"] if "install" in call[:3]) == 2
+            result = update(install_ok=False, present=True, tests="pass", changed=PYPROJECT + "\n")
+            assert result.error is None  # skipped while main is the same
+            failed.unlink(missing_ok=True)
+
+            # The extras are chosen from what the environment has, for the pip path too
+            result = update(voice=True, present=True, install_ok=True, tests="pass", changed=PYPROJECT + "\n")
+            assert result.new == "new" and any(call[-1] == ".[dev,voice]" for call in world["calls"])
+
             # Tests that time out, or a pytest that crashes, are not a failing commit either
             for tests, prefix in (("timeout", "the tests timed out"),
                                   ("crash", "pytest could not run")):
@@ -363,6 +496,13 @@ def test_file() -> None:
         finally:
             for name, value in saved.items():
                 globals()[name] = value
+
+    # The installer and its extras: the environment's pip first, then uv, else nothing
+    assert get_installer_command("py", pip="/v/pip", uv="/u/uv", extras="[dev]") == [
+        "/v/pip", "install", "-q", "-e", ".[dev]"]
+    assert get_installer_command("py", pip=None, uv="/u/uv", extras="[dev,voice]") == [
+        "/u/uv", "pip", "install", "--python", "py", "-q", "-e", ".[dev,voice]"]
+    assert get_installer_command("py", pip=None, uv=None, extras="[dev]") is None
 
     # Done
     print(f"All tests passed for {__file__}")
