@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 from dataclasses import dataclass, field
 
@@ -416,7 +417,9 @@ def prepare_branch(
     # Check out the branch as GitHub has it, or start it from the default branch
     branch_exists = _has_ref(folder=folder, ref=f"origin/{branch}")
     start = f"origin/{branch}" if branch_exists else f"origin/{base}"
-    for arguments in (["checkout", "-q", "-f", "-B", branch, start], ["clean", "-q", "-fd"]):
+    # --no-track: a tracking branch writes its upstream into .git/config, which a protected sandbox path can leave
+    # locked (see clear_stale_locks). Every push names its branch, so nothing needs the upstream
+    for arguments in (["checkout", "-q", "-f", "--no-track", "-B", branch, start], ["clean", "-q", "-fd"]):
         finished = _git(folder=folder, arguments=arguments)
         if finished.returncode != 0:
             error = f"git {arguments[0]} failed: {finished.stderr.strip()}"
@@ -549,6 +552,63 @@ def ensure_clone(folder: Path, source: Path, login: GitLogin | None = None) -> s
 
     # Done
     return None
+
+
+# Remove the empty lock files a run left in a checkout
+def clear_stale_locks(folder: Path) -> List[str]:
+    """
+    Remove each empty *.lock file in the .git of a checkout and of its cross-repo copies (.repos/<owner>/<name>),
+    when no process is working in that checkout. A git process holds its lock with content in it, so an empty one is
+    left behind by a run that ended before git wrote it (the sandbox can leave one for a protected path). A lock with
+    content, or one a process may hold, is left alone.
+
+    --- Arguments ---
+    folder
+        The worker's checkout.
+    --- Returns ---
+        One line per lock removed, with its path and how long since it was last changed, for logs.
+    """
+
+    # Look at each .git in the checkout
+    lines = []
+    git_dirs = [folder / ".git", *sorted((folder / ".repos").glob("*/*/.git"))]
+    for git_dir in git_dirs:
+        if not git_dir.is_dir():
+            continue
+        for lock in sorted(git_dir.glob("*.lock")):
+            if not lock.is_file() or lock.stat().st_size > 0:
+                continue
+            if _checkout_in_use(folder=git_dir.parent):
+                continue
+            age_hours = (time.time() - lock.stat().st_mtime) / 3600
+            lock.unlink()
+            lines.append(f"removed empty lock {lock} (last changed {age_hours:.1f} h ago)")
+
+    # Return output
+    return lines
+
+
+# Check whether a process is working in a checkout
+def _checkout_in_use(folder: Path) -> bool:
+    """
+    Return True if a process has the folder as its working directory, or names it on its command line. Without /proc
+    (not Linux) it cannot tell, so it answers True and nothing is removed.
+    """
+    proc = Path("/proc")
+    if not proc.is_dir():
+        return True
+    target = str(folder.resolve())
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            cwd = os.readlink(entry / "cwd")
+            cmdline = (entry / "cmdline").read_bytes().decode(errors="replace").replace("\0", " ")
+        except OSError:
+            continue
+        if cwd == target or cwd.startswith(target + os.sep) or target in cmdline:
+            return True
+    return False
 
 
 # List the files a checkout changed relative to a remote branch
@@ -942,6 +1002,45 @@ def test_file() -> None:
             assert exclude_text.count("/.cache/") == 1
             prepare_branch(folder=work, branch="card/3-cache", author=author)
             assert (work / ".cache" / "checks" / "home" / "npm.txt").exists()
+
+            # A card's branch is checked out with no upstream, so an empty read-only .git/config.lock (what a
+            # sandboxed run can leave behind) does not stop the start
+            _git(folder=seed, arguments=["push", "-q", "origin", "HEAD:refs/heads/card/4-locked"])
+            locked = root / "locked"
+            _git(folder=root, arguments=["clone", "-q", str(root / "remote.git"), "locked"])
+            (locked / ".git" / "config.lock").write_text("")
+            (locked / ".git" / "config.lock").chmod(0o444)
+            prepared = prepare_branch(folder=locked, branch="card/4-locked", author=author)
+            assert prepared.error is None and prepared.base == "main"
+            upstream = _git(folder=locked, arguments=["rev-parse", "--abbrev-ref", "card/4-locked@{u}"])
+            assert upstream.returncode != 0
+
+            # Empty locks a run left are removed, and each removal is logged; a lock with content is kept, and so is
+            # one in a checkout a process is working in (here a sleep whose folder is the checkout)
+            stale = root / "stale"
+            _git(folder=root, arguments=["clone", "-q", str(root / "remote.git"), "stale"])
+            (stale / ".git" / "config.lock").write_text("")
+            (stale / ".git" / "config.lock").chmod(0o444)
+            (stale / ".git" / "index.lock").write_text("held\n")
+            cross = stale / ".repos" / "ada" / "other" / ".git"
+            cross.mkdir(parents=True)
+            (cross / "HEAD.lock").write_text("")
+            if Path("/proc").is_dir():  # Without /proc nothing is removed, by design
+                lines = clear_stale_locks(folder=stale)
+                assert len(lines) == 2 and ".git/config.lock" in lines[0] and "HEAD.lock" in lines[1]
+                assert not (stale / ".git" / "config.lock").exists() and (stale / ".git" / "index.lock").exists()
+                assert not (cross / "HEAD.lock").exists()
+
+            busy = root / "busy"
+            _git(folder=root, arguments=["clone", "-q", str(root / "remote.git"), "busy"])
+            (busy / ".git" / "config.lock").write_text("")
+            sleeper = subprocess.Popen(["sleep", "30"], cwd=busy)
+            try:
+                assert clear_stale_locks(folder=busy) == []
+            finally:
+                sleeper.kill()
+                sleeper.wait()
+            assert (busy / ".git" / "config.lock").exists()
 
     finally:
         os.environ.update(environment_saved)
