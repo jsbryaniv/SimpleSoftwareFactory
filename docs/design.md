@@ -33,7 +33,12 @@ Discord only when something needs you. There is no agent deciding when to work: 
    for a new card), but never throws away work GitHub doesn't have: unpushed commits or changes are
    first pushed to the branch they are on (or, if that is the default branch, to a new `rescue/`
    branch, with a ping). If they can't be pushed, nothing is reset and the run is skipped with an
-   alert. Then it resumes the worker's session there and hands it the card.
+   alert. Before any of this, a start removes each empty `.git/*.lock` file in the worker's checkout
+   and its cross-repo copies, when no process works there, and logs it: a run that ends before git
+   writes a lock can leave one behind. A card's branch is checked out without an upstream, so the
+   checkout never writes `.git/config`. A start that fails the same way three times in a row sends
+   the manager one message with the error and when it began; nothing more until the error changes
+   or a start works. Then it resumes the worker's session there and hands it the card.
 5. **Work.** The worker works the card and ends the run with one outcome: done, progress (more to
    do), blocked with a reason, or needs_owner with a question. It may also suggest follow-ups:
    out-of-scope work worth doing later.
