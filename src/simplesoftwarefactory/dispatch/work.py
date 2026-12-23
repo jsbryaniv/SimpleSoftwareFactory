@@ -48,6 +48,7 @@ from simplesoftwarefactory.state.holds import is_paused
 from simplesoftwarefactory.state.messages import add_message, list_pending_messages, mark_messages_consumed
 from simplesoftwarefactory.state.runs import OUTCOME_CONTEXT_FULL, OUTCOME_FAILED, OUTCOME_LIMITED, OUTCOME_TIMED_OUT
 from simplesoftwarefactory.state.runs import count_runs_since, count_trailing_outcomes, get_last_run_for_card
+from simplesoftwarefactory.state.starts import clear_start_failures, record_start_failure
 from simplesoftwarefactory.state.waiting import clear_waiting, list_waiting_ahead, mark_waiting
 from simplesoftwarefactory.dispatch.access import AccessNeed, request_access
 from simplesoftwarefactory.dispatch.decide import decide_work, filter_member_board, get_due_soon, get_start_of_day
@@ -61,7 +62,7 @@ from simplesoftwarefactory.dispatch.review import CONFLICT_REF_PREFIX
 from simplesoftwarefactory.dispatch.slots import LOCK_DIR, ROUTINE_MAX_WAIT, WAITING_STALE, WORKERS_DIR
 from simplesoftwarefactory.dispatch.slots import count_free_run_slots, get_worker_folder, try_lock_worker
 from simplesoftwarefactory.dispatch.slots import try_take_run_slot
-from simplesoftwarefactory.git_sync import ensure_clone, has_diff, prepare_branch
+from simplesoftwarefactory.git_sync import clear_stale_locks, ensure_clone, has_diff, prepare_branch
 from simplesoftwarefactory.outcome import OUTCOME_BLOCKED, OUTCOME_DONE, OUTCOME_NEEDS_OWNER, OUTCOME_PROGRESS
 from simplesoftwarefactory.projects import get_project_repo
 from simplesoftwarefactory.posts import KIND_BLOCKED, KIND_QUESTION, KIND_REPLY, KIND_STOPPED, KIND_SYNC
@@ -83,6 +84,9 @@ CONTEXT_FULLS_BEFORE_BLOCKED = 2
 
 # How long before the same card's "could not get ready" alert is raised again
 SYNC_ALERT_EVERY = timedelta(hours=1)
+
+# A worker whose start fails this many times in a row, with the same error, gets one message to its manager
+STARTS_FAILED_TELL_AFTER = 3
 
 # Where a card goes for each way a run can end
 OUTCOME_TO_STATUS = {
@@ -421,6 +425,49 @@ def alert_not_ready(work: WorkPass, card: Card, text: str) -> None:
         )
 
 
+# Count a failed start of a worker, and tell its manager once it has gone on for a while
+def skip_start(work: WorkPass, error: str, line: str, notes: List[str]) -> str:
+    """
+    Count one failed start of the worker with this error. When the same error has come STARTS_FAILED_TELL_AFTER times
+    in a row, the manager is sent one message, and nothing more until the error changes or a start works. Writes to
+    the state store.
+
+    --- Arguments ---
+    work
+        The pass.
+    error
+        The error the start failed with.
+    line
+        The line for logs saying the start was skipped.
+    notes
+        Lines for logs said before the skip, such as locks removed.
+    --- Returns ---
+        The lines for logs, joined.
+    """
+
+    # Count it, and tell the manager at the mark
+    failures, since = record_start_failure(
+        connection=work.connection,
+        project=work.project_name,
+        worker=work.member.name,
+        error=error,
+        now=work.now,
+    )
+    if failures == STARTS_FAILED_TELL_AFTER:
+        add_message(
+            connection=work.connection,
+            project=work.project_name,
+            text=(
+                f"{work.member.name} has failed to start {failures} runs in a row, since {since}, so its cards are not "
+                f"running. The error: {error}. Its cards wait until a start works; the platform retries each run."
+            ),
+            source_ref=f"start-failed-{work.member.name}-{since}",
+        )
+
+    # Return output
+    return "\n".join([*notes, line])
+
+
 # Make the worker's copy of the repo ready for the card
 def prepare_job(work: WorkPass, board: Board, decision: Decision, repo: str) -> Tuple[CardJob | None, str]:
     """
@@ -447,9 +494,13 @@ def prepare_job(work: WorkPass, board: Board, decision: Decision, repo: str) -> 
     author = get_identity(work.settings.forge)
     login = get_git_login(work.settings)
     folder = get_worker_folder(project.name, work.member.name, workers_dir=work.workers_dir)
+
+    # Clear the empty locks an earlier run left in the checkout, which would stop git from working in it
+    notes = [f"{work.label}: {line}" for line in clear_stale_locks(folder=folder)]
     problem = ensure_clone(folder=folder, source=project.folder, login=login)
     if problem is not None:
-        return None, f"{work.label}: skipped, could not make its copy of the repo: {problem}"
+        line = f"{work.label}: skipped, could not make its copy of the repo: {problem}"
+        return None, skip_start(work, error=problem, line=line, notes=notes)
 
     # Match the card's branch with the forge before working
     branch = get_card_branch(card=card)
@@ -457,7 +508,8 @@ def prepare_job(work: WorkPass, board: Board, decision: Decision, repo: str) -> 
     prepared = prepare_branch(folder=folder, branch=branch, author=author, login=login, base=base)
     if prepared.error is not None:
         alert_not_ready(work, card, f"Could not get {branch!r} from the forge, run skipped: {prepared.error}")
-        return None, f"{work.label}: skipped, branch not ready: {prepared.error}"
+        line = f"{work.label}: skipped, branch not ready: {prepared.error}"
+        return None, skip_start(work, error=prepared.error, line=line, notes=notes)
 
     # Check out the card's other repos
     others: List[OtherRepo] = []
@@ -472,7 +524,8 @@ def prepare_job(work: WorkPass, board: Board, decision: Decision, repo: str) -> 
         )
         if problem is not None:
             alert_not_ready(work, card, f"Could not get {card.title!r}'s other repo ready, run skipped: {problem}")
-            return None, f"{work.label}: skipped, other repo not ready: {problem}"
+            line = f"{work.label}: skipped, other repo not ready: {problem}"
+            return None, skip_start(work, error=problem, line=line, notes=notes)
 
     # Say so when work outside any card's branch was found and saved
     if prepared.rescued and prepared.saved is not None:
@@ -487,6 +540,9 @@ def prepare_job(work: WorkPass, board: Board, decision: Decision, repo: str) -> 
             ),
             card_item_id=card.card_id,
         )
+
+    # The start worked: the count of failed starts begins again
+    clear_start_failures(connection=work.connection, project=work.project_name, worker=work.member.name)
 
     # Assemble the job
     job = CardJob(
@@ -503,7 +559,7 @@ def prepare_job(work: WorkPass, board: Board, decision: Decision, repo: str) -> 
     )
 
     # Return output
-    return job, ""
+    return job, "\n".join(notes)
 
 
 # Run the worker's agent on the card
@@ -1370,9 +1426,9 @@ def work_next_card(work: WorkPass, slot_files: List[IO[str]]) -> str:
     slot_files.append(slot_file)
 
     # Get the card's branch ready, then start the card
-    job, line_skipped = prepare_job(work, board, decision, repo)
+    job, line_prepared = prepare_job(work, board, decision, repo)
     if job is None:
-        return line_skipped
+        return line_prepared
     if decision.should_start:
         move_card_and_post(
             connection,
@@ -1388,7 +1444,7 @@ def work_next_card(work: WorkPass, slot_files: List[IO[str]]) -> str:
 
     # A usage limit is not a failure: keep the work and the messages, and hold the account
     if report.is_limited:
-        return hold_for_limit(work, job, report)
+        return "\n".join(filter(None, [line_prepared, hold_for_limit(work, job, report)]))
     clear_limit(connection=connection, account=account)
 
     # The messages were handed over; record how the run ended
@@ -1401,7 +1457,7 @@ def work_next_card(work: WorkPass, slot_files: List[IO[str]]) -> str:
         line = finish_job(work, job, report)
 
     # Return output
-    return line
+    return "\n".join(filter(None, [line_prepared, line]))
 
 
 # Run one worker's next card and record the result
@@ -1865,6 +1921,29 @@ def test_file() -> None:
         assert not record.is_agent_run
     finally:
         os.environ.update(saved)
+
+    # A start that fails the same way three times in a row tells the manager once, and a different error starts the
+    # count again. Only the fields skip_start uses are stood in for
+    from types import SimpleNamespace
+    with tempfile.TemporaryDirectory() as folder:
+        connection = open_state(db_path=Path(folder) / "state.db")
+        when = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
+        stand_in: Any = SimpleNamespace(connection=connection, project_name="Animal Facts",
+                                        member=SimpleNamespace(name="Ada"), now=when)
+        def pending_about_starts() -> List[str]:
+            messages = list_pending_messages(connection=connection, project="Animal Facts")
+            return [message.text for message in messages if "failed to start" in message.text]
+        for _ in range(2):
+            assert skip_start(stand_in, error="could not lock", line="skipped", notes=[]) == "skipped"
+        assert pending_about_starts() == []
+        skip_start(stand_in, error="could not lock", line="skipped", notes=["Ada: removed empty lock"])
+        assert len(pending_about_starts()) == 1 and "failed to start 3 runs in a row" in pending_about_starts()[0]
+        skip_start(stand_in, error="could not lock", line="skipped", notes=[])
+        assert len(pending_about_starts()) == 1
+        skip_start(stand_in, error="other error", line="skipped", notes=[])
+        assert len(pending_about_starts()) == 1
+        clear_start_failures(connection=connection, project="Animal Facts", worker="Ada")
+        connection.close()
 
     # Done
     print(f"All tests passed for {__file__}")
