@@ -159,7 +159,9 @@ once in a worker file and reused. The board's **Worker** field names who works e
 first worker takes cards nobody is assigned to.
 
 - **Workers** are dispatched to work the cards assigned to them, one at a time each. Each works in
-  its own copy of the repo, so workers never touch each other's files or your checkout. A
+  its own copy of the repo, so workers never touch each other's files or your checkout. On a card
+  whose repo is public, a worker is told not to name you, the machines or other projects in
+  anything it writes there (code, commits, pull request text), since anyone can read it. A
   worker's context stays devoted to its card: the card, the charter and the plans.
 - **The manager** is who you talk to, in the project's Discord channel, at any hour. It plans with
   you, runs the board so every worker always has the right next card, gives each card to the

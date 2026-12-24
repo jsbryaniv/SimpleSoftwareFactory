@@ -168,6 +168,7 @@ def run_card(
         base: str | None = None,
         has_conflict: bool = False,
         is_auto_merge: bool = False,
+        is_public: bool = False,
         max_checks: int = DEFAULT_MAX_CHECKS,
         other_repos: List[OtherRepo] | None = None,
         is_context_full: bool = False,
@@ -207,6 +208,8 @@ def run_card(
         True if the agent must first merge the base branch in.
     is_auto_merge
         True if the card's pull request is merged without the owner's review.
+    is_public
+        True if the card's repo or one of its other repos is public, so the task message says so.
     max_checks
         Checks allowed at once across the platform.
     other_repos
@@ -253,6 +256,7 @@ def run_card(
         base=base,
         has_conflict=has_conflict,
         is_auto_merge=is_auto_merge,
+        is_public=is_public,
         checks=list(specs.values()),
         check_problems=problems,
         other_repos=other_repos,

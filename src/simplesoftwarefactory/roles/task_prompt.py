@@ -76,7 +76,7 @@ answer questions until the run ends.
      now. Anything {owner} must do goes in "summary" or "question", not here. Each follow-up is
      an object with "title" and "why", never a plain string.{known_follow_ups}
 
-{branch_section}# Boundaries
+{branch_section}{public_section}# Boundaries
 
 - Stay inside this project folder. Settings files that appear in it during a run (such as
   `.bashrc`, `.gitconfig`, `.mcp.json`, `.idea`, `.vscode` or your own tool's folder) belong to
@@ -140,6 +140,17 @@ You are on the git branch `{branch}`, made for this card from `{base}`. When you
 the platform pushes the branch and opens a pull request into `{base}`. {review_text} You may
 commit as you go; anything left uncommitted is committed for you. Do not push or switch
 branches.{conflict}
+
+"""
+
+# Extra section for a card whose repo, or one of its other repos, is public: anyone can read what is written there
+PUBLIC_TEMPLATE = """# Public repo
+
+A repo this card changes is public, so anyone can read what is written in it. Do not name the owner, the
+machines, the other projects or workers, or anything else from this install in the code, comments, commit
+messages, pull request text, or the progress note. Your outcome's summary and headline become that pull request
+text, so keep them to the work itself. Say "the owner", "the machine" or "another project" instead, and use
+made-up examples in tests and docs.
 
 """
 
@@ -231,6 +242,7 @@ def build_task_prompt(
         other_repos: List[OtherRepo] | None = None,
         folder: Path | None = None,
         is_context_full: bool = False,
+        is_public: bool = False,
     ) -> str:
     """
     Build the message that starts an agent's run on a card.
@@ -268,6 +280,9 @@ def build_task_prompt(
     is_context_full
         True if the previous run's session outgrew the model's context, so the agent starts
         from the progress note and keeps what it reads small.
+    is_public
+        True if the card's repo or one of its other repos is public, so the agent is told not to
+        name the install's people, machines or projects in what it writes there.
     --- Returns ---
         The task message.
     """
@@ -319,6 +334,7 @@ def build_task_prompt(
     known = ""
     if len(known_follow_ups) > 0:
         known = KNOWN_FOLLOW_UPS_TEMPLATE.format(titles=known_lines)
+    public_section = PUBLIC_TEMPLATE if is_public else ""
 
     # Fill template
     prompt = TASK_TEMPLATE.format(
@@ -338,6 +354,7 @@ def build_task_prompt(
         known_follow_ups=known,
         message=message_section,
         branch_section=branch_section,
+        public_section=public_section,
     )
 
     # Return output
@@ -444,6 +461,15 @@ def test_file() -> None:
     # An automatically merged card is told how to ask for review anyway
     prompt_auto = build_task_prompt(project=project, card=card, branch="card/1-x", base="main", is_auto_merge=True)
     assert "merged automatically" in prompt_auto and '"review": true' in prompt_auto
+
+    # A card on a public repo is told not to name the install's people, machines or projects, and a private one is not
+    prompt_private = build_task_prompt(project=project, card=card, branch="card/1-x", base="main")
+    prompt_public = build_task_prompt(project=project, card=card, branch="card/1-x", base="main", is_public=True)
+    assert "# Public repo" not in prompt_private and "name the owner" not in prompt_private
+    assert "# Public repo" in prompt_public and "Do not name the owner" in prompt_public
+    assert "machines," in prompt_public and "made-up examples" in prompt_public
+    assert prompt_public.index("# Public repo") < prompt_public.index("# Boundaries")
+    assert "Ada" not in prompt_public.split("# Public repo")[1].split("# Boundaries")[0]
 
     # Runs are never told to stop early
     assert "minutes" not in prompt and "checkpoint" not in prompt

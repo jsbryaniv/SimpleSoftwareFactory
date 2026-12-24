@@ -22,7 +22,7 @@ from simplesoftwarefactory.utils.github_api import HOST_GITHUB, run_graphql, run
 from simplesoftwarefactory.datatypes.cards import Mergeable, PullRef, PullState
 from simplesoftwarefactory.datatypes.pulls import Feedback, ForgeSource, Identity, Permission, PullReview
 from simplesoftwarefactory.datatypes.pulls import ReviewDecision
-from simplesoftwarefactory.forge.engines.github.access import fetch_permission, grant_write
+from simplesoftwarefactory.forge.engines.github.access import fetch_permission, fetch_visibility, grant_write
 from simplesoftwarefactory.forge.engines.github.repos import ensure_repo, prepare_repo
 from simplesoftwarefactory.forge.engines.github.pulls import fetch_pull_state, fetch_pull_status, open_pull_request
 from simplesoftwarefactory.forge.engines.github.pulls import comment_on_pull as comment_on_pull_api
@@ -137,6 +137,27 @@ def get_permission_github(source: ForgeSource, *, repo: str) -> Permission:
 
     # Return output
     return permission
+
+
+# Ask GitHub whether a repo is public
+def get_visibility_github(source: ForgeSource, *, repo: str) -> bool:
+    """
+    Ask GitHub whether anyone can read a repo.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        True for a public repo, or one whose answer cannot be read.
+    """
+
+    # Ask GitHub
+    is_public = fetch_visibility(_get_settings(source=source), repo)
+
+    # Return output
+    return is_public
 
 
 # Ask whether the platform can give itself write access to a repo
