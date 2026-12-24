@@ -29,7 +29,8 @@ from simplesoftwarefactory.folders import STATE_DIR
 DEFAULT_DB_PATH = STATE_DIR / "state.db"
 
 
-# Table definitions. A table added here also needs a new step in MIGRATIONS, or databases already made never get it
+# Table definitions. open_state applies SCHEMA, ADDED_COLUMNS and INDEXES on every open, so a table, column or index
+# added to them needs no migration step: a database already at the latest version gets it on its next open
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
     id            INTEGER PRIMARY KEY,
@@ -232,6 +233,27 @@ def backfill_own_costs(connection: sqlite3.Connection) -> None:
     return
 
 
+# Create any missing table, column and index, so the database has every one the current code uses
+def apply_schema(connection: sqlite3.Connection) -> None:
+    """
+    Create every table in SCHEMA, add every column in ADDED_COLUMNS that is missing, and create every index in INDEXES
+    that is missing. Safe to run on any database, at any version: each CREATE is IF NOT EXISTS, and a column is added
+    only where the table lacks it. Writes to the database.
+
+    --- Arguments ---
+    connection
+        Open state database.
+    """
+
+    # Create the tables, then the columns added since each was first made, then the indexes on them
+    connection.executescript(SCHEMA)
+    for table, column, column_type in ADDED_COLUMNS:
+        columns = [row["name"] for row in connection.execute(f"PRAGMA table_info({table})")]
+        if column not in columns:
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {column_type}")
+    connection.executescript(INDEXES)
+
+
 # Bring a database made by older code up to the first numbered schema
 def migrate_to_baseline(connection: sqlite3.Connection) -> None:
     """
@@ -242,15 +264,8 @@ def migrate_to_baseline(connection: sqlite3.Connection) -> None:
         Open state database.
     """
 
-    # Create the tables, then the columns added since each was first made
-    connection.executescript(SCHEMA)
-    for table, column, column_type in ADDED_COLUMNS:
-        columns = [row["name"] for row in connection.execute(f"PRAGMA table_info({table})")]
-        if column not in columns:
-            connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {column_type}")
-    connection.executescript(INDEXES)
-
-    # Fill in what older rows lack
+    # Create the tables, columns and indexes, then fill in what older rows lack
+    apply_schema(connection)
     backfill_own_costs(connection)
 
 
@@ -265,8 +280,9 @@ def migrate_add_late_tables(connection: sqlite3.Connection) -> None:
     connection.executescript(SCHEMA)
 
 
-# The steps that bring a database up to date, in order. Step N takes the schema from version N - 1 to N, so a new
-# change to the schema is a new function added at the end, and a step that has shipped is never edited
+# The steps that bring a database up to date, in order. Step N takes the schema from version N - 1 to N. Additions
+# (tables, columns, indexes) need no step: apply_schema makes them on every open. A step is only for a change that
+# is not an addition, such as moving data, and a step that has shipped is never edited
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     migrate_to_baseline,
     migrate_add_late_tables,
@@ -305,6 +321,11 @@ def open_state(db_path: Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
             migrate(connection)
             connection.execute(f"PRAGMA user_version = {number}")
             connection.commit()
+
+    # Every open brings the tables, columns and indexes up to date, whatever the version (a table added later must
+    # reach a database already at the latest version, which the loop above skips)
+    apply_schema(connection)
+    connection.commit()
 
     # Return output
     return connection
@@ -388,6 +409,59 @@ def test_file() -> None:
         connection = open_state(db_path=old_path)
         tables = {row["name"] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert {"manager_runs", "start_failures"} <= tables
+        connection.close()
+
+    # Every open applies the schema, so a database already at the latest version that lacks a table, a column or an
+    # index gets it. The loops take every one the code declares, so one added later is checked too
+    import re
+    from simplesoftwarefactory.state.starts import clear_start_failures, record_start_failure
+    tables = re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA)
+    indexes = re.findall(r"CREATE UNIQUE INDEX IF NOT EXISTS (\w+)", INDEXES)
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "latest.db"
+        open_state(db_path=path).close()
+
+        # Run SQL on the database directly, as an older database would be
+        def run_sql(*statements: str) -> None:
+            raw = sqlite3.connect(path)
+            for statement in statements:
+                raw.execute(statement)
+            raw.commit()
+            raw.close()
+
+        # Open the database and return the names of its objects of one kind
+        def names_of(kind: str) -> set[str]:
+            connection = open_state(db_path=path)
+            rows = connection.execute("SELECT name FROM sqlite_master WHERE type = ?", (kind,))
+            found = {row["name"] for row in rows}
+            connection.close()
+            return found
+
+        # A missing table comes back on open
+        for table in tables:
+            run_sql(f"DROP TABLE {table}")
+            assert table in names_of("table"), table
+
+        # A missing column comes back on open (its index is dropped first, since SQLite will not drop an indexed column)
+        for table, column, _ in ADDED_COLUMNS:
+            run_sql(*[f"DROP INDEX IF EXISTS {name}" for name in indexes], f"ALTER TABLE {table} DROP COLUMN {column}")
+            connection = open_state(db_path=path)
+            columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+            connection.close()
+            assert column in columns, f"{table}.{column}"
+
+        # A missing index comes back on open
+        for name in indexes:
+            run_sql(f"DROP INDEX {name}")
+            assert name in names_of("index"), name
+
+        # The case that crashed workers: start_failures missing from a database at the latest version. Opening it
+        # restores the table, the version stays put, and counting and clearing failed starts work on it
+        run_sql("DROP TABLE start_failures")
+        connection = open_state(db_path=path)
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
+        assert record_start_failure(connection, "Animal Facts", "Ada", "no lock", datetime.now(UTC))[0] == 1
+        clear_start_failures(connection, "Animal Facts", "Ada")
         connection.close()
 
     # A new database is at the latest schema version, and one from newer code is refused
