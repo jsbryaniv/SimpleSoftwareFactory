@@ -39,7 +39,8 @@ from simplesoftwarefactory.datatypes.pulls import Permission
 from simplesoftwarefactory.datatypes.errors import ToolError
 from simplesoftwarefactory.board.core import get_closing_text, load_board
 from simplesoftwarefactory.board.rules import get_card_branch, is_auto_merge, is_owner_review
-from simplesoftwarefactory.forge.core import comment_on_pull, find_pull, get_identity, get_permission, merge_pull
+from simplesoftwarefactory.forge.core import comment_on_pull, find_pull, get_identity, get_permission, is_repo_public
+from simplesoftwarefactory.forge.core import merge_pull
 from simplesoftwarefactory.forge.core import open_pull
 from simplesoftwarefactory.state.alerts import add_alert, has_alert_since
 from simplesoftwarefactory.state.cards import add_card_pull
@@ -583,6 +584,10 @@ def run_job(work: WorkPass, job: CardJob) -> RunReport:
     outcome_last = run_last.outcome if run_last is not None else None
     stopped_after = dispatcher.run_time_limit_minutes if outcome_last == OUTCOME_TIMED_OUT else None
 
+    # Tell the worker if a repo it changes is public, so it keeps the install's names out of what it writes there
+    is_public = any(is_repo_public(source=work.settings.forge, repo=repo)
+                    for repo in [job.repo, *(other.repo for other in job.others)])
+
     # Run it
     report = work.run_card(
         work.connection,
@@ -597,6 +602,7 @@ def run_job(work: WorkPass, job: CardJob) -> RunReport:
         base=job.base,
         has_conflict=job.prepared.conflict,
         is_auto_merge=is_auto_merge(card=card),
+        is_public=is_public,
         max_checks=dispatcher.max_concurrent_checks,
         other_repos=job.others,
         is_context_full=outcome_last == OUTCOME_CONTEXT_FULL,
@@ -1545,6 +1551,7 @@ def test_file() -> None:
         has_review    : bool = False
         n_runs_before : int = 0
         is_paused     : bool = False
+        is_public_repo: bool = False
 
     @dataclass(kw_only=True)
     class Record:
@@ -1557,6 +1564,7 @@ def test_file() -> None:
         n_manager     : int = 0
         n_starts      : int = 0
         is_agent_run  : bool = False
+        is_public_prompt: bool = False
         is_pushed     : bool = False
         is_card_open  : bool = True
         pull_body     : str = ""
@@ -1613,7 +1621,8 @@ def test_file() -> None:
                 labels=scenario.labels,
             )
             board_store = MemoryBoard(cards=[card])
-            forge_store = MemoryForge(merge_error=scenario.merge_error)
+            forge_store = MemoryForge(merge_error=scenario.merge_error,
+                                      public_repos={repo} if scenario.is_public_repo else set())
             settings = Settings(
                 board=BoardSource(engine="memory", options={OPTION_STORE: board_store}),
                 forge=ForgeSource(engine="memory", options={OPTION_FORGE_STORE: forge_store}),
@@ -1680,6 +1689,7 @@ def test_file() -> None:
                     **options: object,
                 ) -> RunReport:
                 record.is_agent_run = True
+                record.is_public_prompt = bool(options.get("is_public"))
                 assert author.name == "bot" and branch == get_card_branch(card=card_run)
                 assert message == scenario.message
                 if scenario.is_changed:
@@ -1767,6 +1777,11 @@ def test_file() -> None:
         record = check(Scenario(outcome=done), Status.MERGE, [moved, moved], "-> done, card Merge")
         assert (record.n_pulls, record.n_merged, record.n_manager) == (1, 0, 1) and record.is_pushed
         assert "opened pull request #1" in record.line and "What the run did." in record.pull_body
+
+        # The worker is told about the public-repo rule only when its repo is public
+        assert not record.is_public_prompt
+        record = check(Scenario(outcome=done, is_public_repo=True), Status.MERGE, [moved, moved], "-> done, card Merge")
+        assert record.is_public_prompt
 
         # An auto-merge card is merged at once and goes straight to Done
         record = check(

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
 
 # Regular imports
-from typing import Dict, List
+from typing import Dict, List, Set
 from dataclasses import dataclass, field, replace
 
 # Local imports
@@ -80,6 +80,8 @@ class MemoryForge:
         The repos that were prepared, in order, once per time.
     merge_error
         What every merge fails with, or None for merges that succeed.
+    public_repos
+        The repos anyone can read. A repo not listed is private.
     """
 
     identity           : Identity = field(default_factory=lambda: Identity(name="bot", email="bot@example.test"))
@@ -89,6 +91,7 @@ class MemoryForge:
     repos              : Dict[str, str] = field(default_factory=dict)
     prepared           : List[str] = field(default_factory=list)
     merge_error        : str | None = None
+    public_repos       : Set[str] = field(default_factory=set)
 
 
 # Find the memory forge a source points at
@@ -168,6 +171,24 @@ def get_permission_memory(source: ForgeSource, *, repo: str) -> Permission:
 
     # Return output
     return permission
+
+
+# Tell whether a repo is public on the memory forge
+def get_visibility_memory(source: ForgeSource, *, repo: str) -> bool:
+    """
+    Return True if the repo is public on the memory forge: listed in its public_repos. A repo not listed is private.
+
+    --- Arguments ---
+    source
+        The forge source.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        True for a public repo.
+    """
+
+    # Return output
+    return repo in _get_store(source=source).public_repos
 
 
 # Ask whether the platform can give itself write access to a repo
@@ -476,6 +497,11 @@ def test_file() -> None:
     assert get_permission_memory(source, repo="grace/chess") == Permission.WRITE
     assert get_permission_memory(source, repo="grace/site") == Permission.READ
     assert get_identity_memory(source).name == "bot"
+
+    # Repos are private unless listed as public
+    assert get_visibility_memory(source, repo="grace/chess") is False
+    store.public_repos.add("grace/chess")
+    assert get_visibility_memory(source, repo="grace/chess") is True
 
     # Done
     print(f"All tests passed for {__file__}")

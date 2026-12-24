@@ -77,6 +77,33 @@ def fetch_permission(settings: GithubSettings, repo: str, *, rest: Callable[...,
     return permission
 
 
+# Ask GitHub whether a repo is public
+def fetch_visibility(settings: GithubSettings, repo: str, *, rest: Callable[..., Any] = run_rest) -> bool:
+    """
+    Ask GitHub whether anyone can read a repo. A repo GitHub says is private is not public; a repo whose answer cannot
+    be read is treated as public, so the worker is still told what a public repo needs.
+
+    --- Arguments ---
+    settings
+        The account's token and the host.
+    repo
+        The repo, as "owner/name".
+    rest
+        Sends the request. Replaced in tests.
+    --- Returns ---
+        True for a public repo (or one whose answer cannot be read).
+    """
+
+    # Ask GitHub; a failed answer counts as public
+    try:
+        payload = rest(method="GET", path=f"/repos/{repo}", token=settings.github_token, host=settings.github_host)
+    except GitHubApiError:
+        return True
+
+    # Return output
+    return (payload or {}).get("private") is not True
+
+
 # Run gh as the owner, never as the platform's account
 def run_owner_gh(
         arguments: List[str],
@@ -210,6 +237,12 @@ def test_file() -> None:
     assert fetch_permission(settings, "a/b", rest=hidden) == PERMISSION_NONE
     with pytest.raises(GitHubApiError):
         fetch_permission(settings, "a/b", rest=make_rest(GitHubApiError("GitHub returned HTTP 502")))
+
+    # Visibility: GitHub's private flag says a repo is private; a missing or unreadable answer counts as public
+    assert fetch_visibility(settings, "a/b", rest=make_rest({"private": True})) is False
+    assert fetch_visibility(settings, "a/b", rest=make_rest({"private": False})) is True
+    assert fetch_visibility(settings, "a/b", rest=make_rest({})) is True
+    assert fetch_visibility(settings, "a/b", rest=make_rest(GitHubApiError("GitHub returned HTTP 502"))) is True
 
     # Granting: the owner's gh invites, the account accepts, and the result is checked
     calls: List[str] = []

@@ -54,6 +54,20 @@ class GetPermissionRouter(FunctionRouterBase[Permission]):
         return get_permission_github
 
 
+class GetVisibilityRouter(FunctionRouterBase[bool]):
+    """The forge engines for this operation, each loaded only when it runs."""
+
+    # Load the memory engine
+    def memory(self) -> Callable[..., bool]:
+        from simplesoftwarefactory.forge.engines.memory import get_visibility_memory
+        return get_visibility_memory
+
+    # Load the github engine
+    def github(self) -> Callable[..., bool]:
+        from simplesoftwarefactory.forge.engines.github.core import get_visibility_github
+        return get_visibility_github
+
+
 # Route "ask whether the platform can give itself write access to a repo" to its engine
 class CanGrantWriteRouter(FunctionRouterBase[bool]):
     """The forge engines for this operation, each loaded only when it runs."""
@@ -207,6 +221,7 @@ class CommentOnPullRouter(FunctionRouterBase[None]):
 # The routers every forge call goes through
 _ROUTER_GET_IDENTITY    = GetIdentityRouter()
 _ROUTER_GET_PERMISSION  = GetPermissionRouter()
+_ROUTER_GET_VISIBILITY  = GetVisibilityRouter()
 _ROUTER_CAN_GRANT_WRITE = CanGrantWriteRouter()
 _ROUTER_GRANT_WRITE     = GrantWriteRouter()
 _ROUTER_CREATE_REPO     = CreateRepoRouter()
@@ -257,6 +272,28 @@ def get_permission(source: ForgeSource, *, repo: str) -> Permission:
 
     # Return output
     return permission
+
+
+# Ask whether anyone can read a repo
+def is_repo_public(source: ForgeSource, *, repo: str) -> bool:
+    """
+    Tell whether a repo is public, so what is written in it is read by anyone. A repo whose answer cannot be read
+    counts as public.
+
+    --- Arguments ---
+    source
+        Which forge, and how to reach it.
+    repo
+        The repo, as "owner/name".
+    --- Returns ---
+        True for a public repo.
+    """
+
+    # Run the forge's engine
+    is_public = _ROUTER_GET_VISIBILITY(source=source, repo=repo, engine=source.engine)
+
+    # Return output
+    return is_public
 
 
 # Ask whether the platform can give itself write access to a repo
