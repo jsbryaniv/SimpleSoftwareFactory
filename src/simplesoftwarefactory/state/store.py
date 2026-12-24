@@ -29,7 +29,7 @@ from simplesoftwarefactory.folders import STATE_DIR
 DEFAULT_DB_PATH = STATE_DIR / "state.db"
 
 
-# Table definitions
+# Table definitions. A table added here also needs a new step in MIGRATIONS, or databases already made never get it
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
     id            INTEGER PRIMARY KEY,
@@ -254,10 +254,22 @@ def migrate_to_baseline(connection: sqlite3.Connection) -> None:
     backfill_own_costs(connection)
 
 
+# Create the tables added to SCHEMA after the baseline had shipped
+def migrate_add_late_tables(connection: sqlite3.Connection) -> None:
+    """
+    Create manager_runs and start_failures on a database already at version 1. They were added to SCHEMA after
+    migrate_to_baseline had run on live databases, so it never made them there. Every CREATE is IF NOT EXISTS,
+    so running all of SCHEMA again only adds what is missing.
+    """
+
+    connection.executescript(SCHEMA)
+
+
 # The steps that bring a database up to date, in order. Step N takes the schema from version N - 1 to N, so a new
 # change to the schema is a new function added at the end, and a step that has shipped is never edited
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     migrate_to_baseline,
+    migrate_add_late_tables,
 ]
 
 
@@ -363,6 +375,19 @@ def test_file() -> None:
         connection = open_state(db_path=old_path)
         costs = [row[0] for row in connection.execute("SELECT own_cost_usd FROM runs ORDER BY id")]
         assert costs == [1.0, 3.0, 2.0, 0.5]
+        connection.close()
+
+    # A database at version 1 made before manager_runs and start_failures gets them
+    with tempfile.TemporaryDirectory() as folder:
+        old_path = Path(folder) / "v1.db"
+        old = sqlite3.connect(old_path)
+        old.execute("CREATE TABLE runs (id INTEGER PRIMARY KEY)")
+        old.execute("PRAGMA user_version = 1")
+        old.commit()
+        old.close()
+        connection = open_state(db_path=old_path)
+        tables = {row["name"] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        assert {"manager_runs", "start_failures"} <= tables
         connection.close()
 
     # A new database is at the latest schema version, and one from newer code is refused
