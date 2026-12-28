@@ -178,7 +178,7 @@ def test_file() -> None:
     from pathlib import Path
 
     # Names become plain file names
-    assert get_lock_name(name="Bird Notes worker Code Monkey!") == "bird-notes-worker-code-monkey"
+    assert get_lock_name(name="Bird Notes worker Quill Pen!") == "bird-notes-worker-quill-pen"
 
     # Take and release locks in a scratch folder
     with tempfile.TemporaryDirectory() as folder_text:
@@ -211,9 +211,9 @@ def test_file() -> None:
         slot_two.close()
 
     # A worker's folder is its own, per project
-    folder = get_worker_folder("Bird Notes", "CodeMonkey", workers_dir=Path("/w"))
-    assert folder == Path("/w/bird-notes/codemonkey")
-    assert get_worker_folder("Garden Planner", "CodeMonkey", workers_dir=Path("/w")) != folder
+    folder = get_worker_folder("Bird Notes", "Scribbler", workers_dir=Path("/w"))
+    assert folder == Path("/w/bird-notes/scribbler")
+    assert get_worker_folder("Garden Planner", "Scribbler", workers_dir=Path("/w")) != folder
 
     # Done
     print(f"All tests passed for {__file__}")

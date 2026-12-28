@@ -311,7 +311,7 @@ def test_file() -> None:
         assert "absolute" in str(error)
 
     # A member needs a known agent
-    assert Member(name="CodeMonkey", agent=AGENT_QWEN_CODE).scope == ""
+    assert Member(name="Scribbler", agent=AGENT_QWEN_CODE).scope == ""
     try:
         Member(name="X", agent="codex")
         raise AssertionError("Expected an unknown agent to raise")

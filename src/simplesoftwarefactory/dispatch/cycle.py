@@ -432,8 +432,8 @@ def test_file() -> None:
             project=Project(name=name, folder=Path("/tmp") / name, board_number=1, owner="Ada", repo=repo),
             active=is_active,
             daily_cap=10,
-            manager=Member(name="Zookeeper", agent=AGENT_CLAUDE_CODE),
-            workers=[Member(name="CodeMonkey", agent=AGENT_QWEN_CODE)],
+            manager=Member(name="Birdwatcher", agent=AGENT_CLAUDE_CODE),
+            workers=[Member(name="Scribbler", agent=AGENT_QWEN_CODE)],
         )
         return entry
     dispatcher = DispatcherSettings(
@@ -455,9 +455,9 @@ def test_file() -> None:
     )
 
     # Team members are listed once, and the README names every project and nothing tool-specific
-    assert get_team_roles(registry) == {"Zookeeper": ROLE_MANAGER, "CodeMonkey": ROLE_WORKER}
+    assert get_team_roles(registry) == {"Birdwatcher": ROLE_MANAGER, "Scribbler": ROLE_WORKER}
     readme = build_board_readme(registry, host="git.example.com")
-    assert "| Bird Notes | active | Zookeeper (manager), CodeMonkey (qwen_code on " in readme
+    assert "| Bird Notes | active | Birdwatcher (manager), Scribbler (qwen_code on " in readme
     assert "[repo](https://git.example.com/grace/facts)" in readme and "| Old Site | paused |" in readme
     assert "**Overseer** (#overseer)" in readme and "Discord" not in readme and "GitHub" not in readme
 
@@ -500,7 +500,7 @@ def test_file() -> None:
         assert workers == ["Bird Notes", "Chess"] and managers == []
         assert any(line.startswith("board: ") for line in lines)
         assert "Bird Notes: morning summary stored" in lines and "Chess: workers started" in lines
-        assert board_store.workers == {"Zookeeper": ROLE_MANAGER, "CodeMonkey": ROLE_WORKER}
+        assert board_store.workers == {"Birdwatcher": ROLE_MANAGER, "Scribbler": ROLE_WORKER}
         assert "Bird Notes" in board_store.readme
 
         # A second cycle changes nothing on the board and stores no second summary

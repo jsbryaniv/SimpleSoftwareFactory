@@ -1042,8 +1042,8 @@ def test_file() -> None:
         project=Project(name="Bird Notes", folder=Path("/tmp/x"), board_number=7, owner="Ada", repo="ada/facts"),
         active=True,
         daily_cap=1,
-        manager=Member(name="Zookeeper", agent=AGENT_CLAUDE_CODE),
-        workers=[Member(name="CodeMonkey", agent=AGENT_QWEN_CODE)],
+        manager=Member(name="Birdwatcher", agent=AGENT_CLAUDE_CODE),
+        workers=[Member(name="Scribbler", agent=AGENT_QWEN_CODE)],
     )
     cards = [
         Card(
@@ -1066,8 +1066,8 @@ def test_file() -> None:
     board = Board(source=BoardSource(engine="memory"), title="Facts", cards=cards)
     text = format_project(entry, board, manager_posts=["**Weekly standup**\nAll good."])
     assert text.startswith("## Bird Notes · active")
-    assert "Team: Zookeeper (manager), CodeMonkey (qwen_code on local)" in text
-    assert "**Review:** #13 December 8, 2026 (CodeMonkey, PR #14 u14)" in text
+    assert "Team: Birdwatcher (manager), Scribbler (qwen_code on local)" in text
+    assert "**Review:** #13 December 8, 2026 (Scribbler, PR #14 u14)" in text
     assert "starts 2026-12-01T07:00:00-07:00, every 1d" in text
     assert "> **Weekly standup**\n> All good." in text and "- **Backlog:** 0 cards" in text
     assert "(its board could not be read)" in format_project(entry, None)
@@ -1096,9 +1096,9 @@ def test_file() -> None:
         assert product not in MONTHLY_REVIEW_TEXT + DAILY_UPDATE_TEXT, product
 
     # Answers to pass on get their own section; with only answers there are no messages
-    prompt_answers = build_overseer_prompt("Overseer", "Ada", answers=["Zookeeper (Bird Notes) answers: Yes."])
+    prompt_answers = build_overseer_prompt("Overseer", "Ada", answers=["Birdwatcher (Bird Notes) answers: Yes."])
     assert "# Answers from the managers" in prompt_answers and "# Messages" not in prompt_answers
-    assert "Zookeeper (Bird Notes) answers: Yes." in prompt_answers
+    assert "Birdwatcher (Bird Notes) answers: Yes." in prompt_answers
 
     # The handing-over section is in the secretary's prompt, and not the overseer's
     prompt_secretary = build_overseer_prompt("Secretary", "Ada", messages=["Hi"], handoff_to="Overseer")
@@ -1262,8 +1262,8 @@ def test_file() -> None:
         assert (run_first.outcome, run_first.summary, run_first.worker) == (OUTCOME_REPLIED, "All moving.", "Overseer")
 
         # A run with only answers to pass on resumes the session, and may not ask a manager
-        add_message(connection, "Overseer", "Zookeeper (Bird Notes) answers: Yes.", kind=MESSAGE_ANSWER, reply_to=3)
-        script.steps.append(make_step({"reply": "Zookeeper says yes.", "escalate": None}))
+        add_message(connection, "Overseer", "Birdwatcher (Bird Notes) answers: Yes.", kind=MESSAGE_ANSWER, reply_to=3)
+        script.steps.append(make_step({"reply": "Birdwatcher says yes.", "escalate": None}))
         assert run_overseer(make_pass(registry)) == "Overseer: run #2 replied"
         call = script.calls[-1]
         assert call.session_ref is not None and call.environment is not None

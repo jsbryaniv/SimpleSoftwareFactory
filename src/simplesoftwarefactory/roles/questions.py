@@ -249,10 +249,10 @@ def test_file() -> None:
             active=True,
             daily_cap=1,
             manager=Member(name=manager_name, agent=AGENT_CLAUDE_CODE),
-            workers=[Member(name="CodeMonkey", agent=AGENT_QWEN_CODE)],
+            workers=[Member(name="Scribbler", agent=AGENT_QWEN_CODE)],
         )
         return entry
-    entry = make_entry("Bird Notes", "Zookeeper")
+    entry = make_entry("Bird Notes", "Birdwatcher")
     other = make_entry("Kids Books", "Librarian")
     dispatcher = DispatcherSettings(
         timezone="America/Hermosillo",
@@ -285,7 +285,7 @@ def test_file() -> None:
         ]
         alerts = list_unsent_alerts(connection=connection)
         assert [(row["kind"], row["speaker"], row["text"]) for row in alerts] == [
-            (KIND_ASKED, "Overseer", f"Question for Zookeeper (#{question_id}): Is the tip ready?"),
+            (KIND_ASKED, "Overseer", f"Question for Birdwatcher (#{question_id}): Is the tip ready?"),
         ]
 
         # Loop guards: a manager can't ask, nor can a run that only passes on answers

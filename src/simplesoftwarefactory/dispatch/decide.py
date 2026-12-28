@@ -341,17 +341,17 @@ def test_file() -> None:
         project=Project(name="Bird Notes", folder=Path("/tmp/x"), board_number=7, owner="Ada"),
         active=True,
         daily_cap=1,
-        manager=Member(name="Zookeeper", agent=AGENT_CLAUDE_CODE),
-        workers=[Member(name="CodeMonkey", agent=AGENT_QWEN_CODE), Member(name="Researcher", agent=AGENT_QWEN_CODE)],
+        manager=Member(name="Birdwatcher", agent=AGENT_CLAUDE_CODE),
+        workers=[Member(name="Scribbler", agent=AGENT_QWEN_CODE), Member(name="Researcher", agent=AGENT_QWEN_CODE)],
     )
     board_team = make_board([(title, Status.TODO) for title in ("Fact", "Sources", "Plan week", "Stray")])
-    workers = (None, "researcher", "Zookeeper", "Someone Else")
+    workers = (None, "researcher", "Birdwatcher", "Someone Else")
     board_team = replace(
         board_team,
         cards=[replace(card, worker=worker) for card, worker in zip(board_team.cards, workers, strict=True)],
     )
     names = {card.title: get_card_member(entry=entry, card=card).name for card in board_team.cards}
-    assert names == {"Fact": "CodeMonkey", "Sources": "Researcher", "Plan week": "Zookeeper", "Stray": "CodeMonkey"}
+    assert names == {"Fact": "Scribbler", "Sources": "Researcher", "Plan week": "Birdwatcher", "Stray": "Scribbler"}
 
     # The manager's cards are kept apart from the workers'
     board_monkey = filter_member_board(board=board_team, entry=entry, member=entry.workers[0])
@@ -364,7 +364,7 @@ def test_file() -> None:
     soup = Member(name="SoupCoder", agent=AGENT_QWEN_CODE)
     card_shared = replace(board_team.cards[0], worker="SoupCoder")
     assert get_card_member(entry=replace(entry, shared=[soup]), card=card_shared) == soup
-    assert get_card_member(entry=entry, card=card_shared).name == "CodeMonkey"
+    assert get_card_member(entry=entry, card=card_shared).name == "Scribbler"
 
     # Working hours follow the dispatcher's time zone (Hermosillo is UTC-7, with no daylight saving)
     dispatcher = DispatcherSettings(

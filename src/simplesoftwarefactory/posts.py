@@ -442,12 +442,12 @@ def test_file() -> None:
     # a stalled or sync-failed card go to the project's channel (its manager handles them first);
     # the platform-wide "running again" notices go to the overseer's
     for quiet_kind in (KIND_FAILED, KIND_BLOCKED, KIND_CLOSED, KIND_STALLED, KIND_SYNC):
-        assert route_post(project_name="Color of Music", kind=quiet_kind, text="x")[0] == "color-of-music"
+        assert route_post(project_name="Sound of Rain", kind=quiet_kind, text="x")[0] == "sound-of-rain"
     for owner_kind in (KIND_NEEDS_OWNER, KIND_REVIEW, KIND_ACCESS, KIND_DUE, KIND_USAGE_LIMIT,
                        KIND_MODEL_DOWN):
-        assert route_post(project_name="Color of Music", kind=owner_kind, text="x")[0] == NEEDS_YOU_CHANNEL
+        assert route_post(project_name="Sound of Rain", kind=owner_kind, text="x")[0] == NEEDS_YOU_CHANNEL
     for platform_kind in (KIND_USAGE_BACK, KIND_MODEL_BACK):
-        assert route_post(project_name="Color of Music", kind=platform_kind, text="x")[0] == OVERSEER_CHANNEL
+        assert route_post(project_name="Sound of Rain", kind=platform_kind, text="x")[0] == OVERSEER_CHANNEL
 
     # Speakers follow the kind
     assert get_speaker(kind=KIND_MANAGER_REPLY) == SPEAKER_MANAGER
@@ -539,9 +539,9 @@ def test_file() -> None:
         project_name="Bird Notes",
         board=board,
         day_label="Thursday, November 19",
-        runs_yesterday=[replace(run, worker="CodeMonkey"), replace(run, worker="CodeMonkey")],
+        runs_yesterday=[replace(run, worker="Scribbler"), replace(run, worker="Scribbler")],
     )
-    assert "**Done yesterday** (2 runs: CodeMonkey 2)" in summary_team
+    assert "**Done yesterday** (2 runs: Scribbler 2)" in summary_team
 
     # Next names the card the dispatcher would start; when none can start, it says what the top To Do waits on
     from datetime import UTC, datetime, timedelta

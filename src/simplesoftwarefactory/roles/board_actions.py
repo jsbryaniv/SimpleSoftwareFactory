@@ -449,7 +449,7 @@ def test_file() -> None:
         Card(card_id="c2", title="Owl fact", status=Status.TODO, number=2, done_when="x"),
     ])
     source = BoardSource(engine="memory", options={OPTION_STORE: store})
-    roles = {"Zookeeper": ROLE_MANAGER, "CodeMonkey": ROLE_WORKER}
+    roles = {"Birdwatcher": ROLE_MANAGER, "Scribbler": ROLE_WORKER}
     with tempfile.TemporaryDirectory() as folder:
         connection = open_state(db_path=Path(folder) / "state.db")
         def apply(*actions: Dict[str, Any]) -> Tuple[List[str], bool]:
@@ -465,7 +465,7 @@ def test_file() -> None:
             "title": "Bat fact",
             "body": "Write one.",
             "done_when": "A fact is written.",
-            "worker": "codemonkey",
+            "worker": "scribbler",
             "blocked_by": [1],
             "auto_merge": True,
             "after": "top",
@@ -473,14 +473,14 @@ def test_file() -> None:
             "repos": ["grace/site"],
         })
         new = store.cards[0]
-        assert lines == [f"Added #{new.number} 'Bat fact' to To Do for CodeMonkey; Repeat 1d, Repos grace/site"]
-        assert not should_wake and new.worker == "CodeMonkey" and new.labels == (Label.AUTO_MERGE,)
+        assert lines == [f"Added #{new.number} 'Bat fact' to To Do for Scribbler; Repeat 1d, Repos grace/site"]
+        assert not should_wake and new.worker == "Scribbler" and new.labels == (Label.AUTO_MERGE,)
         assert new.blockers == (1,) and new.repeat == "1d" and new.repos == ("grace/site",)
 
         # Editing changes only what is named; an empty value clears a field
-        lines, _ = apply({"do": "edit_card", "card": 2, "title": "Barn owl fact", "worker": "Zookeeper", "due": ""})
-        assert lines == ["Edited #2, now Zookeeper's; Due (cleared)"]
-        assert (get_card(2).title, get_card(2).worker, get_card(2).due) == ("Barn owl fact", "Zookeeper", None)
+        lines, _ = apply({"do": "edit_card", "card": 2, "title": "Barn owl fact", "worker": "Birdwatcher", "due": ""})
+        assert lines == ["Edited #2, now Birdwatcher's; Due (cleared)"]
+        assert (get_card(2).title, get_card(2).worker, get_card(2).due) == ("Barn owl fact", "Birdwatcher", None)
 
         # Moving, linking, labeling and closing
         lines, _ = apply(
@@ -499,7 +499,7 @@ def test_file() -> None:
         # A message for a card's worker is queued, and wakes the workers; so does a plain dispatch
         lines, should_wake = apply({"do": "tell_worker", "card": 2, "text": "Use metric."})
         messages = list_pending_messages(connection=connection, project="Bird Notes")
-        assert should_wake and messages[0].text == "From Zookeeper: Use metric." and messages[0].card_item_id == "c2"
+        assert should_wake and messages[0].text == "From Birdwatcher: Use metric." and messages[0].card_item_id == "c2"
         assert apply({"do": "dispatch"}) == (["Woke the workers"], True)
 
         # A failed action is reported, and the rest still run

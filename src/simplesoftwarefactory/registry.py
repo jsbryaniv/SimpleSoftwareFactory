@@ -1170,18 +1170,18 @@ def test_file() -> None:
         (folder / "workers" / "researcher.md").write_text("Check every source is current.\n")
         document_team = {**document, "projects": [{
             **document["projects"][0],
-            "manager": {"name": "Zookeeper"},
-            "workers": [{"name": "CodeMonkey", "agent": "claude_code"},
+            "manager": {"name": "Birdwatcher"},
+            "workers": [{"name": "Scribbler", "agent": "claude_code"},
                         {"file": "workers/researcher.toml"}],
         }]}
         entry_team = parse_registry(document=document_team, base=folder).entries[0]
         researcher = entry_team.workers[1]
-        assert entry_team.manager.name == "Zookeeper"
+        assert entry_team.manager.name == "Birdwatcher"
         assert entry_team.workers[0].agent == AGENT_CLAUDE_CODE
         assert (researcher.name, researcher.agent) == ("Researcher", AGENT_CLAUDE_CODE)
         assert researcher.scope == "Finds sources."
         assert researcher.instructions == "Check every source is current."
-        assert find_member(entry=entry_team, name="codemonkey") == entry_team.workers[0]
+        assert find_member(entry=entry_team, name="scribbler") == entry_team.workers[0]
         assert find_member(entry=entry_team, name="Nobody") is None
 
     # The platform's overseer and shared workers
@@ -1221,7 +1221,7 @@ def test_file() -> None:
     assert command_model(model=overseer_default.model) == "claude-opus-5-5"
     assert command_model(model=entry_models.workers[1].model) == "claude-sonnet-5-5"
     document_manager = {**document, "projects": [{
-        **document["projects"][0], "manager": {"name": "Zookeeper", "model": "sonnet"}}]}
+        **document["projects"][0], "manager": {"name": "Birdwatcher", "model": "sonnet"}}]}
     assert parse_registry(document=document_manager).entries[0].manager.model == "sonnet"
     document_bad_model = {**document, "projects": [{
         **document["projects"][0], "workers": [{"name": "Claude", "agent": "claude_code",

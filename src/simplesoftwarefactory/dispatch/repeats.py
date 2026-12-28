@@ -155,7 +155,7 @@ def test_file() -> None:
             start="2026-03-02 09:00",
             repeat="1d",
             done_when="A fact is posted.",
-            worker="CodeMonkey",
+            worker="Scribbler",
             labels=("auto-merge",),
             base_branch="develop",
         ),
@@ -181,7 +181,7 @@ def test_file() -> None:
         assert len(store.cards) == 5
         copy = store.cards[-1]
         assert (copy.title, copy.body, copy.status) == ("Daily fact", "Write one.", Status.TODO)
-        assert (copy.done_when, copy.worker, copy.labels) == ("A fact is posted.", "CodeMonkey", ("auto-merge",))
+        assert (copy.done_when, copy.worker, copy.labels) == ("A fact is posted.", "Scribbler", ("auto-merge",))
         assert (copy.start, copy.repeat, copy.base_branch) == ("2026-03-03T09:00:00+00:00", "1d", "develop")
         assert copy.repeat_until is None
         assert lines[0] == f"Bird Notes: next 'Daily fact' is #{copy.number} at 2026-03-03T09:00:00+00:00"

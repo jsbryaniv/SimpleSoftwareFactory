@@ -618,8 +618,8 @@ def test_file() -> None:
         project=Project(name="Bird Notes", folder=Path("/tmp/facts"), board_number=9, owner="Ada"),
         active=True,
         daily_cap=10,
-        manager=Member(name="Zookeeper", agent=AGENT_CLAUDE_CODE),
-        workers=[Member(name="CodeMonkey", agent=AGENT_QWEN_CODE)],
+        manager=Member(name="Birdwatcher", agent=AGENT_CLAUDE_CODE),
+        workers=[Member(name="Scribbler", agent=AGENT_QWEN_CODE)],
     )
 
     # Pull requests are named by number, with their repo when it is another one
@@ -661,12 +661,12 @@ def test_file() -> None:
 
         # Three conflict: only the top one is queued, and the manager hears which wait
         cards = [make_card(1, conflicting), make_card(2, conflicting), make_card(3, conflicting)]
-        assert queue(*cards) == ["Bird Notes: PR #31 conflicts, CodeMonkey queued (#32, #33 waiting)"]
+        assert queue(*cards) == ["Bird Notes: PR #31 conflicts, Scribbler queued (#32, #33 waiting)"]
         messages = list_pending()
         assert [message.card_item_id for message in messages] == ["I_1"]
         assert messages[0].text.startswith("Your PR #31 conflicts with the base branch: merge it in")
         alerts = [row for row in list_unsent_alerts(connection=connection) if row["kind"] == KIND_CONFLICT]
-        assert len(alerts) == 1 and "Zookeeper" in alerts[0]["text"]
+        assert len(alerts) == 1 and "Birdwatcher" in alerts[0]["text"]
         assert "waiting their turn: #32, #33" in alerts[0]["text"]
 
         # Already queued: nothing more, while unread and after its worker has taken it
@@ -682,7 +682,7 @@ def test_file() -> None:
 
         # #31 is fixed: the next one is queued
         lines = queue(make_card(1, clean, head="b"), cards[1], cards[2])
-        assert lines == ["Bird Notes: PR #32 conflicts, CodeMonkey queued (#33 waiting)"]
+        assert lines == ["Bird Notes: PR #32 conflicts, Scribbler queued (#33 waiting)"]
         assert [message.card_item_id for message in list_pending()] == ["I_2"]
         consume()
         assert queue(cards[1], cards[2]) == []
@@ -694,7 +694,7 @@ def test_file() -> None:
         # Cards outside Review, and the manager's own cards, are left alone
         consume()
         stray = replace(make_card(4, conflicting), status=Status.IN_PROGRESS)
-        planning = replace(make_card(5, conflicting), worker="Zookeeper")
+        planning = replace(make_card(5, conflicting), worker="Birdwatcher")
         assert queue(stray, planning) == []
         connection.close()
 

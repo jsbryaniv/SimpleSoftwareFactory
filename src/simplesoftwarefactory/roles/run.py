@@ -440,7 +440,7 @@ def test_file() -> None:
     def run_scripted(folder_run: Path, prompt: str, *, engine: str, **options: object) -> AgentRun:
         assert engine == AGENT_CLAUDE_CODE
         return run_agent(folder_run, prompt, engine="memory", store=script, **options)  # type: ignore[arg-type]
-    member = Member(name="Zookeeper", agent=AGENT_CLAUDE_CODE)
+    member = Member(name="Birdwatcher", agent=AGENT_CLAUDE_CODE)
     with tempfile.TemporaryDirectory() as folder_text:
         folder = Path(folder_text)
         connection = open_state(db_path=folder / "state.db")
@@ -469,7 +469,7 @@ def test_file() -> None:
         assert script.calls[0].environment == environment and not script.calls[0].is_sandboxed
         assert finish_member_run(connection, first, outcome_name="replied", summary="x" * 900) == "replied"
         logged = list_runs(connection=connection, project="Bird Notes")[0]
-        assert (logged.outcome, logged.worker, logged.input_tokens) == ("replied", "Zookeeper", 100)
+        assert (logged.outcome, logged.worker, logged.input_tokens) == ("replied", "Birdwatcher", 100)
         assert logged.summary is not None and len(logged.summary) == SUMMARY_CHARS
 
         # The next run resumes it

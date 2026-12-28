@@ -492,13 +492,13 @@ def test_file() -> None:
 
     # A worker is addressed by name, with its scope and instructions
     member = Member(
-        name="CodeMonkey",
+        name="Scribbler",
         agent=AGENT_QWEN_CODE,
         scope="Daily fact entries.",
         instructions="Check every source is current.",
     )
     prompt_member = build_task_prompt(project=project, card=card, member=member)
-    assert prompt_member.startswith("You are CodeMonkey, a worker")
+    assert prompt_member.startswith("You are Scribbler, a worker")
     assert "# Your role" in prompt_member and "Check every source is current." in prompt_member
     assert "# Your role" not in prompt
 

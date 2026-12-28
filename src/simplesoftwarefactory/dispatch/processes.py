@@ -176,8 +176,8 @@ def test_file() -> None:
         project=Project(name="Bird Notes", folder=Path("/tmp/facts"), board_number=1, owner="Ada"),
         active=True,
         daily_cap=10,
-        manager=Member(name="Zookeeper", agent=AGENT_CLAUDE_CODE),
-        workers=[Member(name="CodeMonkey", agent=AGENT_CLAUDE_CODE), Member(name="Owl", agent=AGENT_CLAUDE_CODE)],
+        manager=Member(name="Birdwatcher", agent=AGENT_CLAUDE_CODE),
+        workers=[Member(name="Scribbler", agent=AGENT_CLAUDE_CODE), Member(name="Owl", agent=AGENT_CLAUDE_CODE)],
         shared=[Member(name="Scribe", agent=AGENT_CLAUDE_CODE)],
     )
     registry = Registry(dispatcher=dispatcher, entries=[entry])
@@ -185,9 +185,9 @@ def test_file() -> None:
 
     # Each worker gets its own process, logging to the project's file
     names = start_worker_processes("Bird Notes", load=lambda: registry, log_dir=log_dir, start=start)
-    assert names == ["CodeMonkey", "Owl", "Scribe"] and len(started) == 3
+    assert names == ["Scribbler", "Owl", "Scribe"] and len(started) == 3
     command, log_path = started[0]
-    assert command == ["-m", COMMAND_MODULE, "work", "--project", "Bird Notes", "--worker", "CodeMonkey"]
+    assert command == ["-m", COMMAND_MODULE, "work", "--project", "Bird Notes", "--worker", "Scribbler"]
     assert log_path == log_dir / "bird-notes.log"
 
     # The manager and the top-level agents
