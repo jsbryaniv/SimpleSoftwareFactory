@@ -193,12 +193,12 @@ def test_file() -> None:
     with tempfile.TemporaryDirectory() as folder:
         connection = open_state(db_path=Path(folder) / "state.db")
 
-        project = "Animal Facts"
+        project = "Bird Notes"
 
         # A run is logged from start to finish, with its follow-ups
         run_id = start_run(
             connection=connection,
-            project="Animal Facts",
+            project="Bird Notes",
             agent="claude_code",
             card_item_id="I_1",
             card_title="December 1, 2026",
@@ -218,7 +218,7 @@ def test_file() -> None:
         add_follow_ups(
             connection=connection,
             run_id=run_id,
-            project="Animal Facts",
+            project="Bird Notes",
             follow_ups=[FollowUp(title="Add images", why="Out of scope for text entries.")],
         )
         assert connection.execute("SELECT COUNT(*) FROM follow_ups").fetchone()[0] == 1

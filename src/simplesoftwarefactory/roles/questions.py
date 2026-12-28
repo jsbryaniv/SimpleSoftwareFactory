@@ -249,10 +249,10 @@ def test_file() -> None:
             active=True,
             daily_cap=1,
             manager=Member(name=manager_name, agent=AGENT_CLAUDE_CODE),
-            workers=[Member(name="CodeMonkey", agent=AGENT_QWEN_CODE)],
+            workers=[Member(name="Scribbler", agent=AGENT_QWEN_CODE)],
         )
         return entry
-    entry = make_entry("Animal Facts", "Zookeeper")
+    entry = make_entry("Bird Notes", "Birdwatcher")
     other = make_entry("Kids Books", "Librarian")
     dispatcher = DispatcherSettings(
         timezone="America/Hermosillo",
@@ -279,13 +279,13 @@ def test_file() -> None:
             ) -> int:
             return ask_manager(connection, platform, asked, text, now=now, role=role, is_answers_only=is_answers_only)
         question_id = ask(entry, " Is the tip ready? ", role=ROLE_OVERSEER)
-        pending = list_pending_messages(connection=connection, project="Animal Facts")
+        pending = list_pending_messages(connection=connection, project="Bird Notes")
         assert [(each.message_id, each.text, each.kind) for each in pending] == [
             (question_id, "Is the tip ready?", MESSAGE_QUESTION),
         ]
         alerts = list_unsent_alerts(connection=connection)
         assert [(row["kind"], row["speaker"], row["text"]) for row in alerts] == [
-            (KIND_ASKED, "Overseer", f"Question for Zookeeper (#{question_id}): Is the tip ready?"),
+            (KIND_ASKED, "Overseer", f"Question for Birdwatcher (#{question_id}): Is the tip ready?"),
         ]
 
         # Loop guards: a manager can't ask, nor can a run that only passes on answers
@@ -305,7 +305,7 @@ def test_file() -> None:
 
         # Once answered, the next question may be asked, up to five a day
         def answer_all() -> None:
-            waiting = list_open_questions(connection=connection, project="Animal Facts")
+            waiting = list_open_questions(connection=connection, project="Bird Notes")
             mark_messages_consumed(connection=connection, message_ids=[each.message_id for each in waiting])
             return
         for _ in range(QUESTIONS_PER_DAY - 1):

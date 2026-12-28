@@ -155,7 +155,7 @@ def test_file() -> None:
             start="2026-03-02 09:00",
             repeat="1d",
             done_when="A fact is posted.",
-            worker="CodeMonkey",
+            worker="Scribbler",
             labels=("auto-merge",),
             base_branch="develop",
         ),
@@ -176,20 +176,20 @@ def test_file() -> None:
     # The picked-up card gets its next copy; the ended series is noted; the others are left alone
     with tempfile.TemporaryDirectory() as folder:
         connection = open_state(db_path=Path(folder) / "state.db")
-        lines = schedule_repeats(connection, "Animal Facts", load_board(source), now=now, timezone="UTC")
+        lines = schedule_repeats(connection, "Bird Notes", load_board(source), now=now, timezone="UTC")
         assert len(lines) == 2 and "doesn't repeat again" in lines[1]
         assert len(store.cards) == 5
         copy = store.cards[-1]
         assert (copy.title, copy.body, copy.status) == ("Daily fact", "Write one.", Status.TODO)
-        assert (copy.done_when, copy.worker, copy.labels) == ("A fact is posted.", "CodeMonkey", ("auto-merge",))
+        assert (copy.done_when, copy.worker, copy.labels) == ("A fact is posted.", "Scribbler", ("auto-merge",))
         assert (copy.start, copy.repeat, copy.base_branch) == ("2026-03-03T09:00:00+00:00", "1d", "develop")
         assert copy.repeat_until is None
-        assert lines[0] == f"Animal Facts: next 'Daily fact' is #{copy.number} at 2026-03-03T09:00:00+00:00"
+        assert lines[0] == f"Bird Notes: next 'Daily fact' is #{copy.number} at 2026-03-03T09:00:00+00:00"
         assert [row["kind"] for row in list_unsent_alerts(connection=connection)] == [KIND_SCHEDULED]
 
         # Each card is copied once, however many passes run
         later = now + timedelta(days=3)
-        assert schedule_repeats(connection, "Animal Facts", load_board(source), now=later, timezone="UTC") == []
+        assert schedule_repeats(connection, "Bird Notes", load_board(source), now=later, timezone="UTC") == []
         assert len(store.cards) == 5
         connection.close()
 

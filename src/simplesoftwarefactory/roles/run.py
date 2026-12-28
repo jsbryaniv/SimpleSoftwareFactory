@@ -440,7 +440,7 @@ def test_file() -> None:
     def run_scripted(folder_run: Path, prompt: str, *, engine: str, **options: object) -> AgentRun:
         assert engine == AGENT_CLAUDE_CODE
         return run_agent(folder_run, prompt, engine="memory", store=script, **options)  # type: ignore[arg-type]
-    member = Member(name="Zookeeper", agent=AGENT_CLAUDE_CODE)
+    member = Member(name="Birdwatcher", agent=AGENT_CLAUDE_CODE)
     with tempfile.TemporaryDirectory() as folder_text:
         folder = Path(folder_text)
         connection = open_state(db_path=folder / "state.db")
@@ -450,9 +450,9 @@ def test_file() -> None:
                 member,
                 folder,
                 "Answer the owner.",
-                project_name="Animal Facts",
+                project_name="Bird Notes",
                 session_key="claude_code:manager",
-                session=get_live_session(connection, "Animal Facts", "claude_code:manager"),
+                session=get_live_session(connection, "Bird Notes", "claude_code:manager"),
                 card_id="manager",
                 card_title="Manager",
                 trigger_kind=TRIGGER_MESSAGE,
@@ -468,8 +468,8 @@ def test_file() -> None:
         assert not first.is_resumed and first.agent.session_ref is not None
         assert script.calls[0].environment == environment and not script.calls[0].is_sandboxed
         assert finish_member_run(connection, first, outcome_name="replied", summary="x" * 900) == "replied"
-        logged = list_runs(connection=connection, project="Animal Facts")[0]
-        assert (logged.outcome, logged.worker, logged.input_tokens) == ("replied", "Zookeeper", 100)
+        logged = list_runs(connection=connection, project="Bird Notes")[0]
+        assert (logged.outcome, logged.worker, logged.input_tokens) == ("replied", "Birdwatcher", 100)
         assert logged.summary is not None and len(logged.summary) == SUMMARY_CHARS
 
         # The next run resumes it
@@ -478,20 +478,20 @@ def test_file() -> None:
 
         # A session the tool cannot resume is retired, and so is one whose context is full
         run_once()
-        assert get_live_session(connection, "Animal Facts", "claude_code:manager") is None
+        assert get_live_session(connection, "Bird Notes", "claude_code:manager") is None
         run_once()
         fourth = run_once()
         assert finish_member_run(connection, fourth, outcome_name="failed") == OUTCOME_LIMITED
 
         # A limited run holds the account and tells the owner once that their message waits
-        add_message(connection=connection, project="Animal Facts", text="How is it going?")
-        messages = list_pending_messages(connection=connection, project="Animal Facts")
+        add_message(connection=connection, project="Bird Notes", text="How is it going?")
+        messages = list_pending_messages(connection=connection, project="Bird Notes")
         for _ in range(2):
             hold_limited_run(
                 connection,
                 fourth,
                 member.get_account(),
-                project_name="Animal Facts",
+                project_name="Bird Notes",
                 timezone="UTC",
                 messages=messages,
             )

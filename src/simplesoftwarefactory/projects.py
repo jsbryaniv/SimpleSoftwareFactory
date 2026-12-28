@@ -299,7 +299,7 @@ def test_file() -> None:
     """Module-level smoke test."""
 
     # Standard files live at fixed places in a folder
-    folder = Path("/home/ada/Code/AnimalFacts")
+    folder = Path("/home/ada/Code/BirdNotes")
     assert get_charter_path(folder=folder) == folder / "project/charter.md"
     assert get_outcome_path(folder=folder).name == "outcome.json"
 
@@ -311,7 +311,7 @@ def test_file() -> None:
         assert "absolute" in str(error)
 
     # A member needs a known agent
-    assert Member(name="CodeMonkey", agent=AGENT_QWEN_CODE).scope == ""
+    assert Member(name="Scribbler", agent=AGENT_QWEN_CODE).scope == ""
     try:
         Member(name="X", agent="codex")
         raise AssertionError("Expected an unknown agent to raise")

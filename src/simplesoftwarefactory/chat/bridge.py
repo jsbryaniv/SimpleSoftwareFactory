@@ -449,7 +449,7 @@ def test_file() -> None:
         stall_hours=6,
         max_concurrent_runs=1,
     )
-    entries = [make_entry("Animal Facts", True), make_entry("Weekly Newsletter", False), make_entry("Garden", True)]
+    entries = [make_entry("Bird Notes", True), make_entry("Weekly Newsletter", False), make_entry("Garden", True)]
     registry = Registry(
         dispatcher=dispatcher,
         entries=entries,
@@ -459,7 +459,7 @@ def test_file() -> None:
 
     # Every project gets a channel, active or not, after needs-you and the top agents'
     assert get_wanted_channels(registry=registry) == [
-        "needs-you", "overseer", "animal-facts", "weekly-newsletter", "garden"]
+        "needs-you", "overseer", "bird-notes", "weekly-newsletter", "garden"]
 
     # An advisor gets its own channel, after the overseer's and the secretary's
     with_advisor = Registry(
@@ -476,15 +476,15 @@ def test_file() -> None:
     assert find_project_for_channel(registry=registry, channel_name="needs-you") is None
 
     # The pin links the board, the repo and the files that exist, without previews
-    pin = build_pin_text("Animal Facts", "https://x/projects/6", "s/AnimalFacts", "master",
+    pin = build_pin_text("Bird Notes", "https://x/projects/6", "s/BirdNotes", "master",
                          [("Charter", "project/charter.md")])
-    assert pin.startswith(PIN_MARKER + "**Animal Facts**")
+    assert pin.startswith(PIN_MARKER + "**Bird Notes**")
     assert "Team: Manager (manager), Worker." in pin and "Reply to a worker's message" in pin
-    assert "Charter: <https://github.com/s/AnimalFacts/blob/master/project/charter.md>" in pin
+    assert "Charter: <https://github.com/s/BirdNotes/blob/master/project/charter.md>" in pin
     assert build_pin_text("X", "u", None, None, []).count("\n") == 3
 
     # The delivery note names the managers reached
-    assert build_delivery_note(managers=["Manager (Animal Facts)"]) == "Sent to 1 manager: Manager (Animal Facts)."
+    assert build_delivery_note(managers=["Manager (Bird Notes)"]) == "Sent to 1 manager: Manager (Bird Notes)."
     assert build_delivery_note(managers=["A (X)", "B (Y)"]) == "Sent to 2 managers: A (X), B (Y)."
     assert build_delivery_note(managers=[]).startswith("Sent to no managers")
 
@@ -495,8 +495,8 @@ def test_file() -> None:
         # The owner's message in #general reaches each active project's manager, once
         broadcast = ChatMessage(ref="1", channel="general", text="Style guide v2 is out.")
         receipt = take_message(connection, registry, broadcast)
-        assert receipt.is_taken and receipt.wakes == [("manager", "Animal Facts"), ("manager", "Garden")]
-        assert receipt.note == "Sent to 2 managers: Manager (Animal Facts), Manager (Garden)."
+        assert receipt.is_taken and receipt.wakes == [("manager", "Bird Notes"), ("manager", "Garden")]
+        assert receipt.note == "Sent to 2 managers: Manager (Bird Notes), Manager (Garden)."
         pending = list_pending_messages(connection=connection, project="Garden")
         assert [(item.text, item.kind) for item in pending] == [
             (f"{BROADCAST_START} Style guide v2 is out.", MESSAGE_RELAYED)]

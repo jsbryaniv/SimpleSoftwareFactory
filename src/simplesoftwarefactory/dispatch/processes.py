@@ -173,26 +173,26 @@ def test_file() -> None:
         max_concurrent_runs=1,
     )
     entry = ProjectEntry(
-        project=Project(name="Animal Facts", folder=Path("/tmp/facts"), board_number=1, owner="Ada"),
+        project=Project(name="Bird Notes", folder=Path("/tmp/facts"), board_number=1, owner="Ada"),
         active=True,
         daily_cap=10,
-        manager=Member(name="Zookeeper", agent=AGENT_CLAUDE_CODE),
-        workers=[Member(name="CodeMonkey", agent=AGENT_CLAUDE_CODE), Member(name="Owl", agent=AGENT_CLAUDE_CODE)],
+        manager=Member(name="Birdwatcher", agent=AGENT_CLAUDE_CODE),
+        workers=[Member(name="Scribbler", agent=AGENT_CLAUDE_CODE), Member(name="Owl", agent=AGENT_CLAUDE_CODE)],
         shared=[Member(name="Scribe", agent=AGENT_CLAUDE_CODE)],
     )
     registry = Registry(dispatcher=dispatcher, entries=[entry])
     log_dir = Path("/tmp/logs")
 
     # Each worker gets its own process, logging to the project's file
-    names = start_worker_processes("Animal Facts", load=lambda: registry, log_dir=log_dir, start=start)
-    assert names == ["CodeMonkey", "Owl", "Scribe"] and len(started) == 3
+    names = start_worker_processes("Bird Notes", load=lambda: registry, log_dir=log_dir, start=start)
+    assert names == ["Scribbler", "Owl", "Scribe"] and len(started) == 3
     command, log_path = started[0]
-    assert command == ["-m", COMMAND_MODULE, "work", "--project", "Animal Facts", "--worker", "CodeMonkey"]
-    assert log_path == log_dir / "animal-facts.log"
+    assert command == ["-m", COMMAND_MODULE, "work", "--project", "Bird Notes", "--worker", "Scribbler"]
+    assert log_path == log_dir / "bird-notes.log"
 
     # The manager and the top-level agents
-    start_manager_process("Animal Facts", log_dir=log_dir, start=start)
-    assert started[-1] == (["-m", COMMAND_MODULE, "manage", "--project", "Animal Facts"], log_dir / "animal-facts.log")
+    start_manager_process("Bird Notes", log_dir=log_dir, start=start)
+    assert started[-1] == (["-m", COMMAND_MODULE, "manage", "--project", "Bird Notes"], log_dir / "bird-notes.log")
     start_top_agent_process(log_dir=log_dir, start=start)
     assert started[-1] == (["-m", COMMAND_MODULE, "oversee"], log_dir / "overseer.log")
     start_top_agent_process("Secretary", log_dir=log_dir, start=start)

@@ -484,8 +484,8 @@ def test_file() -> None:
     assert render_time("2026-12-15T07:00:00-07:00") == "2026-12-15 07:00" and render_time("Friday") == "Friday"
 
     # A slug is safe in an address, and a card's page is under its project's
-    assert get_slug("Mouse Cat Dog Game") == "mouse-cat-dog-game" and get_slug("  A/B & c ") == "a-b-c"
-    assert get_card_path("Mouse Cat Dog Game", "12") == "/project/mouse-cat-dog-game/card/12"
+    assert get_slug("River Crossing Game") == "river-crossing-game" and get_slug("  A/B & c ") == "a-b-c"
+    assert get_card_path("River Crossing Game", "12") == "/project/river-crossing-game/card/12"
 
     # Markdown becomes HTML, and markup written in it is shown, not obeyed
     text = (

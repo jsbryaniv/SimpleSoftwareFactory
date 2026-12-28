@@ -395,8 +395,8 @@ def test_file() -> None:
     with tempfile.TemporaryDirectory() as folder_text:
         folder = Path(folder_text)
         connection = open_state(db_path=folder / "state.db")
-        project = Project(name="Animal Facts", folder=folder, board_number=1, owner="Ada")
-        long_worker = Member(name="CodeMonkey", agent=AGENT_CLAUDE_CODE)
+        project = Project(name="Bird Notes", folder=folder, board_number=1, owner="Ada")
+        long_worker = Member(name="Scribbler", agent=AGENT_CLAUDE_CODE)
         card_worker = Member(name="Owl", agent=AGENT_CLAUDE_CODE, session=SESSION_PER_CARD, model="haiku")
         card_a = Card(card_id="I_1", title="Otter fact", status=Status.TODO, done_when="A fact is written.")
         card_b = Card(card_id="I_2", title="Owl fact", status=Status.TODO, done_when="A fact is written.")
@@ -429,8 +429,8 @@ def test_file() -> None:
         report = run(card_a, long_worker, make_step("progress"))
         assert report.outcome is not None and report.outcome.outcome == "progress" and not report.is_resumed
         assert script.calls[-1].environment["GIT_AUTHOR_NAME"] == "bot" and script.calls[-1].is_sandboxed
-        logged = list_runs(connection=connection, project="Animal Facts")[0]
-        assert (logged.worker, logged.agent, logged.outcome) == ("CodeMonkey", AGENT_CLAUDE_CODE, "progress")
+        logged = list_runs(connection=connection, project="Bird Notes")[0]
+        assert (logged.worker, logged.agent, logged.outcome) == ("Scribbler", AGENT_CLAUDE_CODE, "progress")
 
         # The next run resumes it, on another card too: a long session carries across cards
         assert run(card_a, long_worker, make_step("done")).is_resumed
@@ -439,7 +439,7 @@ def test_file() -> None:
         # A clean exit without an outcome file is a failure, logged as such
         report = run(card_a, long_worker, make_step(None))
         assert report.outcome is None and report.error is not None and "outcome" in report.error
-        assert list_runs(connection=connection, project="Animal Facts")[0].outcome == OUTCOME_FAILED
+        assert list_runs(connection=connection, project="Bird Notes")[0].outcome == OUTCOME_FAILED
 
         # A fresh start retires the live session
         assert not run(card_a, long_worker, make_step("progress"), is_fresh=True).is_resumed
@@ -454,7 +454,7 @@ def test_file() -> None:
         # A full context retires the session; the retry starts fresh and is told to read less
         report = run(card_a, long_worker, make_step(None, is_context_full=True))
         assert report.is_resumed and report.is_context_full and report.outcome is None
-        assert list_runs(connection=connection, project="Animal Facts")[0].outcome == OUTCOME_CONTEXT_FULL
+        assert list_runs(connection=connection, project="Bird Notes")[0].outcome == OUTCOME_CONTEXT_FULL
         report = run(card_a, long_worker, make_step("progress"), is_context_full=True)
         assert not report.is_resumed and "ran out of context" in script.calls[-1].prompt
         assert "ran out of context" not in script.calls[0].prompt

@@ -1618,7 +1618,7 @@ def test_file() -> None:
                     item_id="I_3",
                     title="Draft post one",
                     status=STATUS_TODO,
-                    worker="CodeMonkey",
+                    worker="Scribbler",
                 ),
                 _make_item_node(
                     item_id="I_4",
@@ -1668,7 +1668,7 @@ def test_file() -> None:
     assert card_outline.status == STATUS_DONE
     assert card_outline.done_when == "Draft saved"
     assert card_outline.worker is None
-    assert find_card(board=board, item_id="I_3").worker == "CodeMonkey"
+    assert find_card(board=board, item_id="I_3").worker == "Scribbler"
     assert board.schema.worker_field_id == "" and board.schema.worker_options == []
 
     # The next card is the top To Do card, skipping the Backlog card above it
@@ -1701,13 +1701,13 @@ def test_file() -> None:
 
     # The README lists every project with links built from its repo
     readme = build_board_readme(projects=[
-        {"name": "Animal Facts", "status": "active", "team": "Zookeeper, CodeMonkey",
-         "repo": "s/AnimalFacts", "channel": "animal-facts"},
+        {"name": "Bird Notes", "status": "active", "team": "Birdwatcher, Scribbler",
+         "repo": "s/BirdNotes", "channel": "bird-notes"},
         {"name": "Notes", "status": "paused", "team": "Manager, Worker", "repo": "",
          "channel": "notes"},
     ], overseer="Overseer")
-    assert ("| Animal Facts | active | Zookeeper, CodeMonkey | "
-            "[Charter](https://github.com/s/AnimalFacts/blob/HEAD/project/charter.md)") in readme
+    assert ("| Bird Notes | active | Birdwatcher, Scribbler | "
+            "[Charter](https://github.com/s/BirdNotes/blob/HEAD/project/charter.md)") in readme
     assert "| Notes | paused | Manager, Worker | - | - | #notes |" in readme
     assert "**Overseer** (#overseer)" in readme
     with_secretary = build_board_readme(projects=[], overseer="Overseer", secretary="Secretary")

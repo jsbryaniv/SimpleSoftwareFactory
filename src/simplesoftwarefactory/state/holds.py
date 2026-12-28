@@ -191,15 +191,15 @@ def test_file() -> None:
     # Pauses: every project, or one; lifted one at a time
     with tempfile.TemporaryDirectory() as folder:
         connection = open_state(db_path=Path(folder) / "state.db")
-        assert not is_paused(connection=connection, project="Animal Facts")
-        assert set_pause(connection=connection, scope="Animal Facts", reason="pruning")
-        assert not set_pause(connection=connection, scope="Animal Facts")
-        assert is_paused(connection=connection, project="Animal Facts")
+        assert not is_paused(connection=connection, project="Bird Notes")
+        assert set_pause(connection=connection, scope="Bird Notes", reason="pruning")
+        assert not set_pause(connection=connection, scope="Bird Notes")
+        assert is_paused(connection=connection, project="Bird Notes")
         assert not is_paused(connection=connection, project="Recipe Box")
         assert set_pause(connection=connection, scope=PAUSE_ALL)
         assert is_paused(connection=connection, project="Recipe Box")
         assert {row["scope"] for row in list_pauses(connection=connection)} == {
-            "Animal Facts", PAUSE_ALL}
+            "Bird Notes", PAUSE_ALL}
         assert clear_pause(connection=connection, scope=PAUSE_ALL)
         assert not clear_pause(connection=connection, scope=PAUSE_ALL)
         assert not is_paused(connection=connection, project="Recipe Box")

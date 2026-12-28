@@ -615,11 +615,11 @@ def test_file() -> None:
     # Build a project and its team
     repo = "grace/facts"
     entry = ProjectEntry(
-        project=Project(name="Animal Facts", folder=Path("/tmp/facts"), board_number=9, owner="Ada"),
+        project=Project(name="Bird Notes", folder=Path("/tmp/facts"), board_number=9, owner="Ada"),
         active=True,
         daily_cap=10,
-        manager=Member(name="Zookeeper", agent=AGENT_CLAUDE_CODE),
-        workers=[Member(name="CodeMonkey", agent=AGENT_QWEN_CODE)],
+        manager=Member(name="Birdwatcher", agent=AGENT_CLAUDE_CODE),
+        workers=[Member(name="Scribbler", agent=AGENT_QWEN_CODE)],
     )
 
     # Pull requests are named by number, with their repo when it is another one
@@ -650,7 +650,7 @@ def test_file() -> None:
         def queue(*cards: Card) -> List[str]:
             return queue_conflict_fix(connection, entry, replace(board_empty, cards=list(cards)))
         def list_pending() -> List[Any]:
-            return list_pending_messages(connection=connection, project="Animal Facts")
+            return list_pending_messages(connection=connection, project="Bird Notes")
         def consume() -> None:
             mark_messages_consumed(connection=connection, message_ids=[each.message_id for each in list_pending()])
 
@@ -661,12 +661,12 @@ def test_file() -> None:
 
         # Three conflict: only the top one is queued, and the manager hears which wait
         cards = [make_card(1, conflicting), make_card(2, conflicting), make_card(3, conflicting)]
-        assert queue(*cards) == ["Animal Facts: PR #31 conflicts, CodeMonkey queued (#32, #33 waiting)"]
+        assert queue(*cards) == ["Bird Notes: PR #31 conflicts, Scribbler queued (#32, #33 waiting)"]
         messages = list_pending()
         assert [message.card_item_id for message in messages] == ["I_1"]
         assert messages[0].text.startswith("Your PR #31 conflicts with the base branch: merge it in")
         alerts = [row for row in list_unsent_alerts(connection=connection) if row["kind"] == KIND_CONFLICT]
-        assert len(alerts) == 1 and "Zookeeper" in alerts[0]["text"]
+        assert len(alerts) == 1 and "Birdwatcher" in alerts[0]["text"]
         assert "waiting their turn: #32, #33" in alerts[0]["text"]
 
         # Already queued: nothing more, while unread and after its worker has taken it
@@ -682,19 +682,19 @@ def test_file() -> None:
 
         # #31 is fixed: the next one is queued
         lines = queue(make_card(1, clean, head="b"), cards[1], cards[2])
-        assert lines == ["Animal Facts: PR #32 conflicts, CodeMonkey queued (#33 waiting)"]
+        assert lines == ["Bird Notes: PR #32 conflicts, Scribbler queued (#33 waiting)"]
         assert [message.card_item_id for message in list_pending()] == ["I_2"]
         consume()
         assert queue(cards[1], cards[2]) == []
 
         # A fixed branch that conflicts again, its base having moved on, is queued again
         lines = queue(make_card(2, conflicting, head="b"), cards[2])
-        assert lines[0].startswith("Animal Facts: PR #32 conflicts")
+        assert lines[0].startswith("Bird Notes: PR #32 conflicts")
 
         # Cards outside Review, and the manager's own cards, are left alone
         consume()
         stray = replace(make_card(4, conflicting), status=Status.IN_PROGRESS)
-        planning = replace(make_card(5, conflicting), worker="Zookeeper")
+        planning = replace(make_card(5, conflicting), worker="Birdwatcher")
         assert queue(stray, planning) == []
         connection.close()
 
@@ -705,7 +705,7 @@ def test_file() -> None:
         forge_store = MemoryForge()
         forge = ForgeSource(engine="memory", options={OPTION_FORGE_STORE: forge_store})
         pull = open_pull(forge, repo=repo, head="card/5-review-me", base="main", title="Review me", body="")
-        add_card_pull(connection, "Animal Facts", card_item_id="I_5", repo=repo, number=pull.number, url=pull.url)
+        add_card_pull(connection, "Bird Notes", card_item_id="I_5", repo=repo, number=pull.number, url=pull.url)
         stored = find_stored_pull(forge_store, repo=repo, number=pull.number)
         woken: List[str] = []
 
@@ -731,21 +731,21 @@ def test_file() -> None:
         approved = PullReview(decision=ReviewDecision.APPROVED)
         waiting = PullReview()
         assert run(Status.REVIEW, approved) == Status.MERGE
-        texts = [message.text for message in list_pending_messages(connection=connection, project="Animal Facts")]
+        texts = [message.text for message in list_pending_messages(connection=connection, project="Bird Notes")]
         assert any("is in Merge" in text for text in texts)
 
         # A change request the worker has not seen sends it to In Progress, once, with the comments queued
         feedback = (Feedback(ref="c1", author="Ada", text="Use metric."), Feedback(ref="c2", author="bot", text="x"))
         changes = PullReview(feedback=feedback, decision=ReviewDecision.CHANGES, changes_ref="R9")
         assert run(Status.REVIEW, changes) == Status.IN_PROGRESS
-        texts = [message.text for message in list_pending_messages(connection=connection, project="Animal Facts")]
+        texts = [message.text for message in list_pending_messages(connection=connection, project="Bird Notes")]
         assert "Ada on pull request #1: Use metric." in texts and not any(": x" in text for text in texts)
         assert run(Status.REVIEW, changes) is None
 
         # The approval above was dismissed by a fix: the card is in Merge with no review on a new commit, and it stays
         # with nothing new said to the manager, even though it is owner-reviewed
         def count_ready() -> int:
-            messages = list_pending_messages(connection=connection, project="Animal Facts")
+            messages = list_pending_messages(connection=connection, project="Bird Notes")
             return sum("It is in Merge" in message.text for message in messages)
         stored.pull = replace(stored.pull, head_ref="newer-commit")
         ready = count_ready()
@@ -761,7 +761,7 @@ def test_file() -> None:
         stored.pull = replace(stored.pull, state=PullState.CLOSED)
         assert run(Status.REVIEW, waiting) == Status.BLOCKED
         kinds = [row["kind"] for row in list_unsent_alerts(connection=connection)]
-        assert KIND_CLOSED in kinds and woken == ["Animal Facts"]
+        assert KIND_CLOSED in kinds and woken == ["Bird Notes"]
         assert run(Status.IN_PROGRESS, waiting) is None
 
         # Merged: the card is Done, from any status
@@ -777,7 +777,7 @@ def test_file() -> None:
         forge_store = MemoryForge()
         forge = ForgeSource(engine="memory", options={OPTION_FORGE_STORE: forge_store})
         pull = open_pull(forge, repo=repo, head="card/5-review-me", base="main", title="Review me", body="")
-        add_card_pull(connection, "Animal Facts", card_item_id="I_5", repo=repo, number=pull.number, url=pull.url)
+        add_card_pull(connection, "Bird Notes", card_item_id="I_5", repo=repo, number=pull.number, url=pull.url)
         stored = find_stored_pull(forge_store, repo=repo, number=pull.number)
         board_store = MemoryBoard(cards=[Card(card_id="I_5", title="Review me", status=Status.MERGE, number=5,
                                               url="https://b/5", labels=(Label.OWNER_REVIEW,))])
@@ -797,7 +797,7 @@ def test_file() -> None:
             )
             check_reviews(review_pass)
             assert board_store.cards[0].status == Status.MERGE
-            texts = [message.text for message in list_pending_messages(connection=connection, project="Animal Facts")]
+            texts = [message.text for message in list_pending_messages(connection=connection, project="Bird Notes")]
             return (sum("moved the card to Merge, approving" in text for text in texts),
                     sum(" approved " in text for text in texts))
 

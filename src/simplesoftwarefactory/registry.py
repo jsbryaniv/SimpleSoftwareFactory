@@ -1023,8 +1023,8 @@ def test_file() -> None:
         max_concurrent_runs = 1
 
         [[projects]]
-        name = "Animal Facts"
-        folder = "~/Code/AnimalFacts"
+        name = "Bird Notes"
+        folder = "~/Code/BirdNotes"
         active = true
         daily_cap = 10
     """)
@@ -1032,7 +1032,7 @@ def test_file() -> None:
     assert registry.dispatcher.due_window_hours == 48
     document_due = {**document, "dispatcher": {**document["dispatcher"], "due_window_hours": 24}}
     assert parse_registry(document=document_due).dispatcher.due_window_hours == 24
-    entry = find_entry(registry=registry, name="Animal Facts")
+    entry = find_entry(registry=registry, name="Bird Notes")
     assert entry.project.folder.is_absolute() and entry.daily_cap == 10
 
     # A platform on another board needs no GitHub board number, and may carry the engines' own tables
@@ -1140,7 +1140,7 @@ def test_file() -> None:
 
         # A command that names no project means the one it is run in, else the only one there is
         assert get_default_project(registry_own, folder=shed) == "Shed Builder"
-        assert get_default_project(registry_own, "Animal Facts", folder=shed) == "Animal Facts"
+        assert get_default_project(registry_own, "Bird Notes", folder=shed) == "Bird Notes"
         assert get_default_project(registry_one, folder=root) == "Shed Builder"
         try:
             get_default_project(registry_own, folder=root)
@@ -1170,18 +1170,18 @@ def test_file() -> None:
         (folder / "workers" / "researcher.md").write_text("Check every source is current.\n")
         document_team = {**document, "projects": [{
             **document["projects"][0],
-            "manager": {"name": "Zookeeper"},
-            "workers": [{"name": "CodeMonkey", "agent": "claude_code"},
+            "manager": {"name": "Birdwatcher"},
+            "workers": [{"name": "Scribbler", "agent": "claude_code"},
                         {"file": "workers/researcher.toml"}],
         }]}
         entry_team = parse_registry(document=document_team, base=folder).entries[0]
         researcher = entry_team.workers[1]
-        assert entry_team.manager.name == "Zookeeper"
+        assert entry_team.manager.name == "Birdwatcher"
         assert entry_team.workers[0].agent == AGENT_CLAUDE_CODE
         assert (researcher.name, researcher.agent) == ("Researcher", AGENT_CLAUDE_CODE)
         assert researcher.scope == "Finds sources."
         assert researcher.instructions == "Check every source is current."
-        assert find_member(entry=entry_team, name="codemonkey") == entry_team.workers[0]
+        assert find_member(entry=entry_team, name="scribbler") == entry_team.workers[0]
         assert find_member(entry=entry_team, name="Nobody") is None
 
     # The platform's overseer and shared workers
@@ -1221,7 +1221,7 @@ def test_file() -> None:
     assert command_model(model=overseer_default.model) == "claude-opus-5-5"
     assert command_model(model=entry_models.workers[1].model) == "claude-sonnet-5-5"
     document_manager = {**document, "projects": [{
-        **document["projects"][0], "manager": {"name": "Zookeeper", "model": "sonnet"}}]}
+        **document["projects"][0], "manager": {"name": "Birdwatcher", "model": "sonnet"}}]}
     assert parse_registry(document=document_manager).entries[0].manager.model == "sonnet"
     document_bad_model = {**document, "projects": [{
         **document["projects"][0], "workers": [{"name": "Claude", "agent": "claude_code",
