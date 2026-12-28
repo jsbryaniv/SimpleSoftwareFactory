@@ -177,6 +177,15 @@ def _git(
     )
 
 
+# Say why a git command failed
+def _failure_text(completed: subprocess.CompletedProcess[str]) -> str:
+    """
+    Return git's message for a failed command: stderr, or stdout when stderr is empty. A merge conflict is written to
+    stdout (and a pull that stops on one leaves stderr empty), so reading stderr alone gave an empty reason.
+    """
+    return completed.stderr.strip() or completed.stdout.strip()
+
+
 # Build the git settings that sign in to one host with the platform's token
 def get_credential_arguments(host: str) -> List[str]:
     """
@@ -509,11 +518,11 @@ def sync_branch(
         pulled = _git(folder=folder, arguments=pull, login=login)
         if pulled.returncode != 0:
             _git(folder=folder, arguments=["merge", "--abort"])
-            error = f"git push failed and the branch could not be updated: {pulled.stderr.strip()}"
+            error = f"git push failed and the branch could not be updated: {_failure_text(pulled)}"
             return SyncResult(commit=commit, pushed=False, ahead=ahead, error=error)
         pushed = _git(folder=folder, arguments=push, login=login)
         if pushed.returncode != 0:
-            error = f"git push failed: {pushed.stderr.strip()}"
+            error = f"git push failed: {_failure_text(pushed)}"
             return SyncResult(commit=commit, pushed=False, ahead=ahead, error=error)
 
     # Return output
