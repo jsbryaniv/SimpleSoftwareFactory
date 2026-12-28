@@ -49,6 +49,7 @@ if TYPE_CHECKING:
 
 # Regular imports
 import json
+import secrets
 import sys
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -730,7 +731,9 @@ def rescue_manager_work(
     """
     if len(list_changed_files(folder=folder, base=base)) == 0:
         return None
-    branch = f"{RESCUE_PREFIX}manager-run-{run_id}-{datetime.now(UTC):%Y%m%d-%H%M%S}"
+    # The random suffix makes the name unique even for two rescues of the same run in the same second, which a
+    # second-resolution time alone does not: the second push to such a name is rejected and the rescue is lost
+    branch = f"{RESCUE_PREFIX}manager-run-{run_id}-{datetime.now(UTC):%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
     start_branch(folder=folder, branch=branch)
     reason = (error or "unknown").strip().splitlines()[0][:150]
     sync = sync_branch(
