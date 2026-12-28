@@ -377,8 +377,8 @@ def test_file() -> None:
 
     # A sample project and card
     project = Project(
-        name="Animal Facts",
-        folder=Path("/home/ada/Code/AnimalFacts"),
+        name="Bird Notes",
+        folder=Path("/home/ada/Code/BirdNotes"),
         board_number=6,
         owner="Ada",
     )

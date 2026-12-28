@@ -331,7 +331,7 @@ def test_file() -> None:
     with tempfile.TemporaryDirectory() as folder:
         connection = open_state(db_path=Path(folder) / "state.db")
 
-        project = "Animal Facts"
+        project = "Bird Notes"
 
         # Messages wait until a run consumes them
         message_id = add_message(connection=connection, project=project, text="Use NOAA too.")

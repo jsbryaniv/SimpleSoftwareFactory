@@ -455,7 +455,7 @@ def test_file() -> None:
         def apply(*actions: Dict[str, Any]) -> Tuple[List[str], bool]:
             for action in actions:
                 validate_action(action)
-            return apply_actions(connection, "Animal Facts", source, list(actions), roles=roles)
+            return apply_actions(connection, "Bird Notes", source, list(actions), roles=roles)
         def get_card(number: int) -> Card:
             return [card for card in store.cards if card.number == number][0]
 
@@ -498,7 +498,7 @@ def test_file() -> None:
 
         # A message for a card's worker is queued, and wakes the workers; so does a plain dispatch
         lines, should_wake = apply({"do": "tell_worker", "card": 2, "text": "Use metric."})
-        messages = list_pending_messages(connection=connection, project="Animal Facts")
+        messages = list_pending_messages(connection=connection, project="Bird Notes")
         assert should_wake and messages[0].text == "From Zookeeper: Use metric." and messages[0].card_item_id == "c2"
         assert apply({"do": "dispatch"}) == (["Woke the workers"], True)
 

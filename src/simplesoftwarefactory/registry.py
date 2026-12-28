@@ -1023,8 +1023,8 @@ def test_file() -> None:
         max_concurrent_runs = 1
 
         [[projects]]
-        name = "Animal Facts"
-        folder = "~/Code/AnimalFacts"
+        name = "Bird Notes"
+        folder = "~/Code/BirdNotes"
         active = true
         daily_cap = 10
     """)
@@ -1032,7 +1032,7 @@ def test_file() -> None:
     assert registry.dispatcher.due_window_hours == 48
     document_due = {**document, "dispatcher": {**document["dispatcher"], "due_window_hours": 24}}
     assert parse_registry(document=document_due).dispatcher.due_window_hours == 24
-    entry = find_entry(registry=registry, name="Animal Facts")
+    entry = find_entry(registry=registry, name="Bird Notes")
     assert entry.project.folder.is_absolute() and entry.daily_cap == 10
 
     # A platform on another board needs no GitHub board number, and may carry the engines' own tables
@@ -1140,7 +1140,7 @@ def test_file() -> None:
 
         # A command that names no project means the one it is run in, else the only one there is
         assert get_default_project(registry_own, folder=shed) == "Shed Builder"
-        assert get_default_project(registry_own, "Animal Facts", folder=shed) == "Animal Facts"
+        assert get_default_project(registry_own, "Bird Notes", folder=shed) == "Bird Notes"
         assert get_default_project(registry_one, folder=root) == "Shed Builder"
         try:
             get_default_project(registry_own, folder=root)

@@ -460,8 +460,8 @@ def test_file() -> None:
         run_sql("DROP TABLE start_failures")
         connection = open_state(db_path=path)
         assert connection.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
-        assert record_start_failure(connection, "Animal Facts", "Ada", "no lock", datetime.now(UTC))[0] == 1
-        clear_start_failures(connection, "Animal Facts", "Ada")
+        assert record_start_failure(connection, "Bird Notes", "Ada", "no lock", datetime.now(UTC))[0] == 1
+        clear_start_failures(connection, "Bird Notes", "Ada")
         connection.close()
 
     # A new database is at the latest schema version, and one from newer code is refused

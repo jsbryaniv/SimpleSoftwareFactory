@@ -178,20 +178,20 @@ def test_file() -> None:
     from pathlib import Path
 
     # Names become plain file names
-    assert get_lock_name(name="Animal Facts worker Code Monkey!") == "animal-facts-worker-code-monkey"
+    assert get_lock_name(name="Bird Notes worker Code Monkey!") == "bird-notes-worker-code-monkey"
 
     # Take and release locks in a scratch folder
     with tempfile.TemporaryDirectory() as folder_text:
         lock_dir = Path(folder_text)
 
         # A worker's lock is held by one run at a time; another worker's is separate
-        held = try_lock_worker("Animal Facts", "Sprout", lock_dir=lock_dir)
-        assert held is not None and try_lock_worker("Animal Facts", "Sprout", lock_dir=lock_dir) is None
-        other = try_lock_worker("Animal Facts", "Scribe", lock_dir=lock_dir)
+        held = try_lock_worker("Bird Notes", "Sprout", lock_dir=lock_dir)
+        assert held is not None and try_lock_worker("Bird Notes", "Sprout", lock_dir=lock_dir) is None
+        other = try_lock_worker("Bird Notes", "Scribe", lock_dir=lock_dir)
         assert other is not None
         held.close()
         other.close()
-        again = try_lock_worker("Animal Facts", "Sprout", lock_dir=lock_dir)
+        again = try_lock_worker("Bird Notes", "Sprout", lock_dir=lock_dir)
         assert again is not None
         again.close()
 
@@ -211,8 +211,8 @@ def test_file() -> None:
         slot_two.close()
 
     # A worker's folder is its own, per project
-    folder = get_worker_folder("Animal Facts", "CodeMonkey", workers_dir=Path("/w"))
-    assert folder == Path("/w/animal-facts/codemonkey")
+    folder = get_worker_folder("Bird Notes", "CodeMonkey", workers_dir=Path("/w"))
+    assert folder == Path("/w/bird-notes/codemonkey")
     assert get_worker_folder("Garden Planner", "CodeMonkey", workers_dir=Path("/w")) != folder
 
     # Done

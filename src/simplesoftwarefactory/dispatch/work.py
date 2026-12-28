@@ -1943,10 +1943,10 @@ def test_file() -> None:
     with tempfile.TemporaryDirectory() as folder:
         connection = open_state(db_path=Path(folder) / "state.db")
         when = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
-        stand_in: Any = SimpleNamespace(connection=connection, project_name="Animal Facts",
+        stand_in: Any = SimpleNamespace(connection=connection, project_name="Bird Notes",
                                         member=SimpleNamespace(name="Ada"), now=when)
         def pending_about_starts() -> List[str]:
-            messages = list_pending_messages(connection=connection, project="Animal Facts")
+            messages = list_pending_messages(connection=connection, project="Bird Notes")
             return [message.text for message in messages if "failed to start" in message.text]
         for _ in range(2):
             assert skip_start(stand_in, error="could not lock", line="skipped", notes=[]) == "skipped"
@@ -1957,7 +1957,7 @@ def test_file() -> None:
         assert len(pending_about_starts()) == 1
         skip_start(stand_in, error="other error", line="skipped", notes=[])
         assert len(pending_about_starts()) == 1
-        clear_start_failures(connection=connection, project="Animal Facts", worker="Ada")
+        clear_start_failures(connection=connection, project="Bird Notes", worker="Ada")
         connection.close()
 
     # Done

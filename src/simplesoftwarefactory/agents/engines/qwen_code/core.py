@@ -724,9 +724,9 @@ def test_file() -> None:
         assert command[command.index("--network") + 1] == NETWORK
 
     # Workers of different projects never share a home or a container
-    folder_a = Path("/state/workers/animal-facts/worker")
+    folder_a = Path("/state/workers/bird-notes/worker")
     folder_b = Path("/state/workers/garden-planner/worker")
-    assert get_folder_slug(folder=folder_a) == "animal-facts-worker"
+    assert get_folder_slug(folder=folder_a) == "bird-notes-worker"
     assert get_container_name(folder=folder_a) != get_container_name(folder=folder_b)
 
     # The settings point at the local model with its real context, from the container or host

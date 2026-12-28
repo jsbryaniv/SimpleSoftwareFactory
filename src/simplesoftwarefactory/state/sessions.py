@@ -188,7 +188,7 @@ def test_file() -> None:
         connection = open_state(db_path=Path(folder) / "state.db")
 
         # A new project has no live session
-        project = "Animal Facts"
+        project = "Bird Notes"
         agent   = "claude_code"
         assert get_live_session(connection=connection, project=project, agent=agent) is None
 

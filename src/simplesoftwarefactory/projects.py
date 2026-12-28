@@ -299,7 +299,7 @@ def test_file() -> None:
     """Module-level smoke test."""
 
     # Standard files live at fixed places in a folder
-    folder = Path("/home/ada/Code/AnimalFacts")
+    folder = Path("/home/ada/Code/BirdNotes")
     assert get_charter_path(folder=folder) == folder / "project/charter.md"
     assert get_outcome_path(folder=folder).name == "outcome.json"
 

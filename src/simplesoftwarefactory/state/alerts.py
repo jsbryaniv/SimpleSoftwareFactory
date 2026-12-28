@@ -230,7 +230,7 @@ def test_file() -> None:
     with tempfile.TemporaryDirectory() as folder:
         connection = open_state(db_path=Path(folder) / "state.db")
 
-        project = "Animal Facts"
+        project = "Bird Notes"
         midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
 
         # Alerts are stored, and repeat checks can see one was already raised

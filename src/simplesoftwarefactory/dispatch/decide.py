@@ -289,7 +289,7 @@ def test_file() -> None:
     source = BoardSource(engine="memory")
     def make_board(cards: List[Tuple[str, Status]]) -> Board:
         built = [Card(card_id=f"I_{index}", title=title, status=status) for index, (title, status) in enumerate(cards)]
-        return Board(source=source, title="Animal Facts", cards=built)
+        return Board(source=source, title="Bird Notes", cards=built)
 
     # The In Progress card is continued before starting a new one
     board = make_board([("Dec 1", Status.DONE), ("Dec 2", Status.TODO), ("Dec 3", Status.IN_PROGRESS)])
@@ -338,7 +338,7 @@ def test_file() -> None:
 
     # Cards belong to their named worker; nobody, or a name not on the team, means the first worker
     entry = ProjectEntry(
-        project=Project(name="Animal Facts", folder=Path("/tmp/x"), board_number=7, owner="Ada"),
+        project=Project(name="Bird Notes", folder=Path("/tmp/x"), board_number=7, owner="Ada"),
         active=True,
         daily_cap=1,
         manager=Member(name="Zookeeper", agent=AGENT_CLAUDE_CODE),

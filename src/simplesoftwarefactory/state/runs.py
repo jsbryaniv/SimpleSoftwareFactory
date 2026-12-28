@@ -529,12 +529,12 @@ def test_file() -> None:
     with tempfile.TemporaryDirectory() as folder:
         connection = open_state(db_path=Path(folder) / "state.db")
 
-        project = "Animal Facts"
+        project = "Bird Notes"
 
         # A run is logged from start to finish, with its follow-ups
         run_id = start_run(
             connection=connection,
-            project="Animal Facts",
+            project="Bird Notes",
             agent="claude_code",
             card_item_id="I_1",
             card_title="December 1, 2026",
@@ -551,7 +551,7 @@ def test_file() -> None:
             model="claude-haiku-5-5",
         )
         finish_run(connection=connection, run_id=run_id, finish=finish)
-        runs = list_runs(connection=connection, project="Animal Facts")
+        runs = list_runs(connection=connection, project="Bird Notes")
         assert len(runs) == 1 and runs[0].outcome == "progress" and runs[0].finished_at is not None
         assert runs[0].model == "claude-haiku-5-5"
 

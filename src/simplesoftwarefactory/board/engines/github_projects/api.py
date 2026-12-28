@@ -1701,13 +1701,13 @@ def test_file() -> None:
 
     # The README lists every project with links built from its repo
     readme = build_board_readme(projects=[
-        {"name": "Animal Facts", "status": "active", "team": "Zookeeper, CodeMonkey",
-         "repo": "s/AnimalFacts", "channel": "animal-facts"},
+        {"name": "Bird Notes", "status": "active", "team": "Zookeeper, CodeMonkey",
+         "repo": "s/BirdNotes", "channel": "bird-notes"},
         {"name": "Notes", "status": "paused", "team": "Manager, Worker", "repo": "",
          "channel": "notes"},
     ], overseer="Overseer")
-    assert ("| Animal Facts | active | Zookeeper, CodeMonkey | "
-            "[Charter](https://github.com/s/AnimalFacts/blob/HEAD/project/charter.md)") in readme
+    assert ("| Bird Notes | active | Zookeeper, CodeMonkey | "
+            "[Charter](https://github.com/s/BirdNotes/blob/HEAD/project/charter.md)") in readme
     assert "| Notes | paused | Manager, Worker | - | - | #notes |" in readme
     assert "**Overseer** (#overseer)" in readme
     with_secretary = build_board_readme(projects=[], overseer="Overseer", secretary="Secretary")

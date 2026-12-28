@@ -22,7 +22,7 @@ name their manager and worker in config.toml. A post stored with its own speaker
 overseer's relayed instructions and questions in a project's channel) is sent under that name.
 
 Channels are found by name: each project's channel is its name in lowercase with dashes
-("Animal Facts" -> #animal-facts). The bridge creates missing channels itself.
+("Bird Notes" -> #bird-notes). The bridge creates missing channels itself.
 """
 
 # Annotation imports
@@ -420,23 +420,23 @@ def test_file() -> None:
     from simplesoftwarefactory.datatypes.cards import Board, BoardSource, Card
 
     # Channel names are lowercase and dashed
-    assert get_channel_name(project_name="Animal Facts") == "animal-facts"
+    assert get_channel_name(project_name="Bird Notes") == "bird-notes"
     assert get_channel_name(project_name="SimpleSoftwareFactory") == "simplesoftwarefactory"
 
     # Pings go to needs-you; a question says where to reply
-    channel, message = route_post(project_name="Animal Facts", kind=KIND_NEEDS_OWNER, text="Q?")
+    channel, message = route_post(project_name="Bird Notes", kind=KIND_NEEDS_OWNER, text="Q?")
     assert channel == NEEDS_YOU_CHANNEL
-    assert message.startswith("**Animal Facts** · Needs you") and "#animal-facts" in message
+    assert message.startswith("**Bird Notes** · Needs you") and "#bird-notes" in message
 
     # A long ping is cut to the cap, keeping its heading, its link and the reply line
     long_text = "Headline with a link https://example.invalid/pull/1. " + "Detail. " * 200
-    _, capped = route_post(project_name="Animal Facts", kind=KIND_NEEDS_OWNER, text=long_text)
-    assert len(capped) <= PING_CAP and capped.startswith("**Animal Facts** · Needs you")
-    assert "https://example.invalid/pull/1" in capped and capped.endswith("#animal-facts.")
-    _, capped_review = route_post(project_name="Animal Facts", kind=KIND_REVIEW, text=long_text)
+    _, capped = route_post(project_name="Bird Notes", kind=KIND_NEEDS_OWNER, text=long_text)
+    assert len(capped) <= PING_CAP and capped.startswith("**Bird Notes** · Needs you")
+    assert "https://example.invalid/pull/1" in capped and capped.endswith("#bird-notes.")
+    _, capped_review = route_post(project_name="Bird Notes", kind=KIND_REVIEW, text=long_text)
     assert len(capped_review) <= PING_CAP and capped_review.endswith("…")
-    _, short_review = route_post(project_name="Animal Facts", kind=KIND_REVIEW, text="Done.")
-    assert short_review == "**Animal Facts** · Ready for review\nDone."
+    _, short_review = route_post(project_name="Bird Notes", kind=KIND_REVIEW, text="Done.")
+    assert short_review == "**Bird Notes** · Ready for review\nDone."
 
     # Only what the owner must act on reaches needs-you; a run failure, a blocked or closed card,
     # a stalled or sync-failed card go to the project's channel (its manager handles them first);
@@ -458,11 +458,11 @@ def test_file() -> None:
 
     # The overseer's questions and the managers' answers go quietly to the project's channel
     for kind in (KIND_ASKED, KIND_MANAGER_ANSWER):
-        assert route_post(project_name="Animal Facts", kind=kind, text="Q") == ("animal-facts", "Q")
+        assert route_post(project_name="Bird Notes", kind=kind, text="Q") == ("bird-notes", "Q")
 
     # Moves, summaries and replies go to the project channel; long text is cut to fit
-    channel, message = route_post(project_name="Animal Facts", kind=KIND_REPLY, text="x" * 3000)
-    assert channel == "animal-facts" and len(message) == MESSAGE_LIMIT
+    channel, message = route_post(project_name="Bird Notes", kind=KIND_REPLY, text="x" * 3000)
+    assert channel == "bird-notes" and len(message) == MESSAGE_LIMIT
 
     # The morning summary lists done, next, stuck and the backlog size
     cards = [
@@ -474,7 +474,7 @@ def test_file() -> None:
     board = Board(source=BoardSource(engine="memory"), title="T", cards=cards)
     run = RunRecord(
         run_id=1,
-        project="Animal Facts",
+        project="Bird Notes",
         agent="claude_code",
         card_item_id="I_0",
         card_title="Dec 4",
@@ -490,7 +490,7 @@ def test_file() -> None:
         cost_usd=None,
     )
     summary = build_morning_summary(
-        project_name="Animal Facts",
+        project_name="Bird Notes",
         board=board,
         runs_yesterday=[run],
         day_label="Thursday, November 19",
@@ -512,14 +512,14 @@ def test_file() -> None:
     )
     review_card = Card(card_id="I_8", title="Ship it", body="", status=Status.REVIEW, number=8, url=None, done_when="x")
     report = build_morning_summary(
-        project_name="Animal Facts",
+        project_name="Bird Notes",
         board=Board(source=BoardSource(engine="memory"), title="T", cards=[long_card, review_card]),
         runs_yesterday=[],
         day_label="Thursday, November 19",
     )
     assert "**Blocked**\n- One two three four five six seven eight… · [#7](https://g/7)" in report
     assert "**Needs you**\n- Review: Ship it · #8" in report
-    assert "**Done yesterday**" not in report and report.splitlines()[0].startswith("**Animal Facts**")
+    assert "**Done yesterday**" not in report and report.splitlines()[0].startswith("**Bird Notes**")
     for line in report.splitlines():
         if line.startswith("- "):
             assert len(line.split(" · ")[0].split()) <= REPORT_WORDS + 1, line
@@ -536,7 +536,7 @@ def test_file() -> None:
     # Runs are counted per worker when the run log knows who ran them
     from dataclasses import replace
     summary_team = build_morning_summary(
-        project_name="Animal Facts",
+        project_name="Bird Notes",
         board=board,
         day_label="Thursday, November 19",
         runs_yesterday=[replace(run, worker="CodeMonkey"), replace(run, worker="CodeMonkey")],

@@ -447,7 +447,7 @@ def test_file() -> None:
     registry = Registry(
         dispatcher=dispatcher,
         entries=[
-            make_entry("Animal Facts", "grace/facts"),
+            make_entry("Bird Notes", "grace/facts"),
             make_entry("Chess", "grace/chess"),
             make_entry("Old Site", "grace/site", is_active=False),
         ],
@@ -457,7 +457,7 @@ def test_file() -> None:
     # Team members are listed once, and the README names every project and nothing tool-specific
     assert get_team_roles(registry) == {"Zookeeper": ROLE_MANAGER, "CodeMonkey": ROLE_WORKER}
     readme = build_board_readme(registry, host="git.example.com")
-    assert "| Animal Facts | active | Zookeeper (manager), CodeMonkey (qwen_code on " in readme
+    assert "| Bird Notes | active | Zookeeper (manager), CodeMonkey (qwen_code on " in readme
     assert "[repo](https://git.example.com/grace/facts)" in readme and "| Old Site | paused |" in readme
     assert "**Overseer** (#overseer)" in readme and "Discord" not in readme and "GitHub" not in readme
 
@@ -497,11 +497,11 @@ def test_file() -> None:
 
         # In working hours each active project's workers start; the first cycle makes the board ready
         lines = cycle(noon)
-        assert workers == ["Animal Facts", "Chess"] and managers == []
+        assert workers == ["Bird Notes", "Chess"] and managers == []
         assert any(line.startswith("board: ") for line in lines)
-        assert "Animal Facts: morning summary stored" in lines and "Chess: workers started" in lines
+        assert "Bird Notes: morning summary stored" in lines and "Chess: workers started" in lines
         assert board_store.workers == {"Zookeeper": ROLE_MANAGER, "CodeMonkey": ROLE_WORKER}
-        assert "Animal Facts" in board_store.readme
+        assert "Bird Notes" in board_store.readme
 
         # A second cycle changes nothing on the board and stores no second summary
         lines = cycle(noon)
@@ -521,14 +521,14 @@ def test_file() -> None:
 
         # While the reviews lock is held by a sync, the cycle leaves reviews to it
         lock_file = try_lock_reviews(lock_dir=folder / "locks")
-        assert "Animal Facts: reviews skipped, a sync is running" in cycle(noon)
+        assert "Bird Notes: reviews skipped, a sync is running" in cycle(noon)
         assert lock_file is not None
         lock_file.close()
 
         # A paused project gets no card work
-        set_pause(connection=connection, scope="Animal Facts")
+        set_pause(connection=connection, scope="Bird Notes")
         lines = cycle(noon)
-        assert "Animal Facts: paused, no card work" in lines and workers == ["Chess"]
+        assert "Bird Notes: paused, no card work" in lines and workers == ["Chess"]
         connection.close()
 
     # Done

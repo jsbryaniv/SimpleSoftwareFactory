@@ -630,7 +630,7 @@ def test_file() -> None:
 
     # The top line shows open pull requests, then merged; closed ones only when there is nothing else
     pull_closed, pull_merged, pull_open = make_pull(7, closed), make_pull(6, merged), make_pull(5, opened)
-    record = CardPull(project="Animal Facts", card_item_id="T1", repo="grace/site", number=9, url="https://x/9")
+    record = CardPull(project="Bird Notes", card_item_id="T1", repo="grace/site", number=9, url="https://x/9")
     card_review = Card(
         card_id="T1",
         title="Opened by hand",
@@ -661,10 +661,10 @@ def test_file() -> None:
     # Run the linking against a real state store
     with tempfile.TemporaryDirectory() as folder_text:
         connection = open_state(db_path=Path(folder_text) / "state.db")
-        add_card_pull(connection, "Animal Facts", card_item_id="T1", repo="grace/site", number=9, url="https://x/9")
+        add_card_pull(connection, "Bird Notes", card_item_id="T1", repo="grace/site", number=9, url="https://x/9")
 
         # Every card that needs a line gets one; a card already right, or a note, is not edited
-        lines = link_board_cards(connection, "Animal Facts", load_board(source), owner="Ada")
+        lines = link_board_cards(connection, "Bird Notes", load_board(source), owner="Ada")
         assert len(lines) == 3
         bodies = {card.card_id: card.body for card in store.cards}
         assert bodies["T1"] == "**Pull requests: https://x/5 · https://x/6 · https://x/9**\n\nWrite it."
@@ -673,16 +673,16 @@ def test_file() -> None:
         assert bodies["T4"] == waiting and bodies["T5"] == "Write it." and bodies["T7"] == "Write it."
 
         # A second pass edits nothing
-        assert link_board_cards(connection, "Animal Facts", load_board(source), owner="Ada") == []
+        assert link_board_cards(connection, "Bird Notes", load_board(source), owner="Ada") == []
 
         # One card's own and recorded pull requests are linked once
         board = load_board(source)
         card_working = board.cards[4]
-        add_card_pull(connection, "Animal Facts", card_item_id="T5", repo=site, number=12, url="https://x/12")
-        link_card_pulls(connection, "Animal Facts", board, card_working, own=make_pull(3, opened))
+        add_card_pull(connection, "Bird Notes", card_item_id="T5", repo=site, number=12, url="https://x/12")
+        link_card_pulls(connection, "Bird Notes", board, card_working, own=make_pull(3, opened))
         assert store.cards[4].body == "**Pull requests: https://x/3 · https://x/12**\n\nWrite it."
         n_edits = len(store.cards[4].body)
-        link_card_pulls(connection, "Animal Facts", load_board(source), store.cards[4], own=make_pull(3, opened))
+        link_card_pulls(connection, "Bird Notes", load_board(source), store.cards[4], own=make_pull(3, opened))
         assert len(store.cards[4].body) == n_edits
 
         # A card's pull requests are the board's and the recorded ones, read from the forge, each once
@@ -690,14 +690,14 @@ def test_file() -> None:
         opened_pull = open_pull(forge, repo=site, head="chess-5-working", base="main", title="Working", body="")
         add_card_pull(
             connection,
-            "Animal Facts",
+            "Bird Notes",
             card_item_id="T8",
             repo=site,
             number=opened_pull.number,
             url=opened_pull.url,
         )
         linked = Card(card_id="T8", title="Linked", status=Status.REVIEW, number=8, pulls=(make_pull(3, opened),))
-        pulls = list_card_pull_refs(connection, forge, "Animal Facts", linked, own_repo=own)
+        pulls = list_card_pull_refs(connection, forge, "Bird Notes", linked, own_repo=own)
         assert [(pull.repo, pull.number) for pull in pulls] == [("", 3), (site, opened_pull.number)]
         connection.close()
 

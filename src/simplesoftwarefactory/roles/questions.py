@@ -252,7 +252,7 @@ def test_file() -> None:
             workers=[Member(name="CodeMonkey", agent=AGENT_QWEN_CODE)],
         )
         return entry
-    entry = make_entry("Animal Facts", "Zookeeper")
+    entry = make_entry("Bird Notes", "Zookeeper")
     other = make_entry("Kids Books", "Librarian")
     dispatcher = DispatcherSettings(
         timezone="America/Hermosillo",
@@ -279,7 +279,7 @@ def test_file() -> None:
             ) -> int:
             return ask_manager(connection, platform, asked, text, now=now, role=role, is_answers_only=is_answers_only)
         question_id = ask(entry, " Is the tip ready? ", role=ROLE_OVERSEER)
-        pending = list_pending_messages(connection=connection, project="Animal Facts")
+        pending = list_pending_messages(connection=connection, project="Bird Notes")
         assert [(each.message_id, each.text, each.kind) for each in pending] == [
             (question_id, "Is the tip ready?", MESSAGE_QUESTION),
         ]
@@ -305,7 +305,7 @@ def test_file() -> None:
 
         # Once answered, the next question may be asked, up to five a day
         def answer_all() -> None:
-            waiting = list_open_questions(connection=connection, project="Animal Facts")
+            waiting = list_open_questions(connection=connection, project="Bird Notes")
             mark_messages_consumed(connection=connection, message_ids=[each.message_id for each in waiting])
             return
         for _ in range(QUESTIONS_PER_DAY - 1):

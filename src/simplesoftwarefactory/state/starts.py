@@ -71,13 +71,13 @@ def test_file() -> None:
     now = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
     with tempfile.TemporaryDirectory() as folder:
         connection = open_state(db_path=Path(folder) / "state.db")
-        first = record_start_failure(connection, "Animal Facts", "Ada", "no lock", now)
+        first = record_start_failure(connection, "Bird Notes", "Ada", "no lock", now)
         assert first == (1, "2026-12-23T09:00:00+00:00")
-        assert record_start_failure(connection, "Animal Facts", "Ada", "no lock", now)[0] == 2
-        assert record_start_failure(connection, "Animal Facts", "Ada", "no lock", now)[0] == 3
-        assert record_start_failure(connection, "Animal Facts", "Ada", "other", now)[0] == 1
-        clear_start_failures(connection, "Animal Facts", "Ada")
-        assert record_start_failure(connection, "Animal Facts", "Ada", "other", now)[0] == 1
+        assert record_start_failure(connection, "Bird Notes", "Ada", "no lock", now)[0] == 2
+        assert record_start_failure(connection, "Bird Notes", "Ada", "no lock", now)[0] == 3
+        assert record_start_failure(connection, "Bird Notes", "Ada", "other", now)[0] == 1
+        clear_start_failures(connection, "Bird Notes", "Ada")
+        assert record_start_failure(connection, "Bird Notes", "Ada", "other", now)[0] == 1
         connection.close()
 
     # Done
