@@ -14,11 +14,13 @@ Usage:
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from typing import Any
+    from typing import Any, Sequence
     from pathlib import Path
     from simplesoftwarefactory.registry import Registry
 
 # Regular imports
+import argparse
+import sys
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -51,9 +53,30 @@ def copy_now(registry: Registry, *, db_path: Path, reviews_dir: Path, now: datet
     return copy
 
 
+# Build the command's parser: it takes no options, but --help works and anything else is refused
+def build_parser() -> argparse.ArgumentParser:
+    """Return the parser for `simplesf backup`."""
+    parser = argparse.ArgumentParser(
+        prog="simplesf backup",
+        description="Copy the state and reviews to the [backup] folder in config.toml, if one is set.",
+    )
+    return parser
+
+
 # Run one copy with the platform's config and state
-def main() -> None:
-    """Copy the state and reviews now, if config.toml has a [backup] folder, and say where."""
+def main(arguments_line: Sequence[str] | None = None) -> None:
+    """
+    Entry point for the backup command: copy the state and reviews now, if config.toml has a [backup] folder, and say
+    where. The arguments are parsed first, so --help exits before anything is read or copied.
+
+    --- Arguments ---
+    arguments_line
+        The command line after the program's name. None reads the process's own.
+    """
+
+    # Parse arguments first: --help and bad options stop here, before any config is read
+    line = list(arguments_line) if arguments_line is not None else sys.argv[1:]
+    build_parser().parse_args(line)
 
     # Copy, or say there is nothing to copy
     copy = copy_now(load_registry(), db_path=DEFAULT_DB_PATH, reviews_dir=REVIEWS_DIR, now=datetime.now(UTC))
@@ -79,6 +102,15 @@ def test_file() -> None:
     from pathlib import Path
     from simplesoftwarefactory.backup import BackupSettings
     from simplesoftwarefactory.state.store import open_state
+
+    # The command takes arguments the way every command does: --help exits 0 before anything is read, and a stray
+    # option is refused with an error, not a crash
+    for line, code in [(["--help"], 0), (["--nonsense"], 2)]:
+        try:
+            main(line)
+            raise AssertionError(f"Expected {line!r} to exit")
+        except SystemExit as exit_:
+            assert exit_.code == code, (line, exit_.code)
 
     # Without a folder, nothing is copied and nothing fails
     with tempfile.TemporaryDirectory() as root_text:

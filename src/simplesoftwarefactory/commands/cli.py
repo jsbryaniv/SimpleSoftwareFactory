@@ -201,6 +201,14 @@ def test_file() -> None:
     assert get_module_name("new_project") == f"{COMMANDS_PACKAGE}.new_project"
     assert get_module_name("nothing") is None
 
+    # The real backup command takes its arguments through the entry point, as the others do: --help exits 0 before
+    # any config is read (a main with no parameters once crashed here)
+    try:
+        main(["backup", "--help"])
+        raise AssertionError("Expected backup --help to exit")
+    except SystemExit as exit_:
+        assert exit_.code == 0
+
     # The usage lists every command
     usage = format_usage()
     assert all(f"  {name} " in usage for name in COMMANDS)
