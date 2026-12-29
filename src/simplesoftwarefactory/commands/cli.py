@@ -48,6 +48,7 @@ COMMANDS = {
     "add"              : "Add a repo that has its own project file to this machine's projects.",
     "new-project"      : "Start a new project: its repo, its first files and its place here.",
     "config"           : "Show every setting in effect and the file it came from.",
+    "backup"           : "Copy the state and reviews to the [backup] folder now, if config.toml names one.",
     "serve"            : "Keep the platform running from this terminal.",
     "install-services" : "Keep the platform running as Linux services instead.",
     "dispatch"         : "Run the dispatcher by hand, or ask its status.",
@@ -199,6 +200,14 @@ def test_file() -> None:
         assert module_name is not None and find_spec(module_name) is not None, name
     assert get_module_name("new_project") == f"{COMMANDS_PACKAGE}.new_project"
     assert get_module_name("nothing") is None
+
+    # The real backup command takes its arguments through the entry point, as the others do: --help exits 0 before
+    # any config is read (a main with no parameters once crashed here)
+    try:
+        main(["backup", "--help"])
+        raise AssertionError("Expected backup --help to exit")
+    except SystemExit as exit_:
+        assert exit_.code == 0
 
     # The usage lists every command
     usage = format_usage()

@@ -135,6 +135,7 @@ from simplesoftwarefactory.folders import CLONE_ROOT, CONFIG_DIR, CONFIG_FILE, C
 from simplesoftwarefactory.folders import ConfigError, ConfigMissingError, explain_missing_config
 from simplesoftwarefactory.local_model import ModelServer, parse_model_server
 from simplesoftwarefactory.speech import VoiceSettings, parse_voice
+from simplesoftwarefactory.backup import BackupSettings, parse_backup
 from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE, AGENTS, Member
 from simplesoftwarefactory.projects import Project
 from simplesoftwarefactory.projects import SESSION_LONG, SESSION_PER_CARD
@@ -157,7 +158,7 @@ VERSION     = 1
 # What the config may hold: the platform's own keys, the tables of the engines (settings.py reads those), and the
 # projects
 CONFIG_KEYS = (VERSION_KEY, STATE_KEY, "owner", "overseer", "secretary", "advisor", "shared_workers", "dispatcher",
-               "defaults", "model_server", "voice", "accounts", ENGINES_TABLE, *ENGINE_TABLES, "projects")
+               "defaults", "model_server", "voice", "backup", "accounts", ENGINES_TABLE, *ENGINE_TABLES, "projects")
 
 # What a project's block in the config may hold, and which of those its own file may (the rest belong to the machine)
 PROJECT_KEYS      = ("name", "folder", "repo", "branch", "active", "daily_cap", "manager", "workers", "account")
@@ -292,6 +293,8 @@ class Registry:
         The local model server this machine runs, if any (local_model.py).
     voice
         The local voice service, if config.toml has a [voice] table (speech.py).
+    backup
+        Where the state and reviews are copied, if config.toml has a [backup] table (backup.py).
     worker_agent
         The tool a worker runs when it names none.
     board_number
@@ -307,6 +310,7 @@ class Registry:
     owner        : str = "the owner"
     model_server : ModelServer | None = None
     voice        : VoiceSettings | None = None
+    backup       : BackupSettings | None = None
     worker_agent : str = AGENT_CLAUDE_CODE
     board_number : int = 0
 
@@ -676,6 +680,8 @@ def parse_registry(
         model_server = parse_model_server(section=document["model_server"])
     # Voice notes are off without a [voice] table
     voice = parse_voice(section=document["voice"]) if "voice" in document else None
+    # Copies are off without a [backup] table, and a table without a folder is refused
+    backup = parse_backup(section=document["backup"]) if "backup" in document else None
     accounts = parse_accounts(tables=document.get("accounts", {}), server=model_server)
 
     # Read what spans every project
@@ -765,7 +771,7 @@ def parse_registry(
     # Assemble registry
     registry = Registry(dispatcher=dispatcher, entries=entries, overseer=overseer,
                         secretary=secretary, advisor=advisor, accounts=accounts, owner=owner,
-                        model_server=model_server, voice=voice,
+                        model_server=model_server, voice=voice, backup=backup,
                         worker_agent=worker_agent, board_number=board_number)
 
     # Return output
@@ -1064,6 +1070,16 @@ def test_file() -> None:
     try:
         parse_registry(document={**document, "voice": {"port": 80}})
         raise AssertionError("Expected a bad [voice] port to be refused")
+    except ValueError:
+        pass
+
+    # Backup copies are off without a [backup] table, read from one with a folder, and refused without one
+    assert parse_registry(document=document).backup is None
+    backed = parse_registry(document={**document, "backup": {"folder": "/srv/factory-backups"}})
+    assert backed.backup is not None and backed.backup.keep == 7
+    try:
+        parse_registry(document={**document, "backup": {"keep": 3}})
+        raise AssertionError("Expected a [backup] table without a folder to be refused")
     except ValueError:
         pass
 
