@@ -623,6 +623,8 @@ def _checkout_in_use(folder: Path) -> bool:
 # Read the commit a checkout is on
 def get_head(folder: Path) -> str:
     """Return the full hash of the checkout's HEAD, or "" if the folder is not a repo with a commit."""
+    if not folder.is_dir():
+        return ""
     found = _git(folder=folder, arguments=["rev-parse", "HEAD"])
     return found.stdout.strip() if found.returncode == 0 else ""
 
@@ -633,7 +635,7 @@ def list_commits_since(folder: Path, ref: str) -> List[str]:
     Return the subject line of each commit on HEAD that is not on ref, oldest first. Empty if ref is "" or unknown, so
     nothing is claimed for a checkout that cannot say.
     """
-    if ref == "":
+    if ref == "" or not folder.is_dir():
         return []
     found = _git(folder=folder, arguments=["log", "--reverse", "--format=%s", f"{ref}..HEAD"])
     if found.returncode != 0:

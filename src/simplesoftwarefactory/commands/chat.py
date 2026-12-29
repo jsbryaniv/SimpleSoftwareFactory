@@ -176,7 +176,7 @@ def test_file() -> None:
     source = build_source(settings)
     assert source.engine == "memory" and source.options["guild"] == "garden"
     assert source.options[OPTION_BOARD_URL] == (get_board_url(settings.board) or "")
-    assert len(source.options[OPTION_ROUTES]) == 3
+    assert len(source.options[OPTION_ROUTES]) == 4
 
     # Each waker starts its own kind of agent
     started: List[str] = []

@@ -357,3 +357,15 @@ A hold you leave on is never released by the platform. From a day on, the overse
 The session's transcripts are read from Claude Code's own folder (`~/.claude/projects/`), named after the
 checkout's path with every non-alphanumeric character turned into a dash. Claude Code owns that layout;
 if it changes, the live session stays as it was and nothing else breaks.
+
+You can do the same from the project page: on its Team tab, each Claude Code or Qwen Code worker has
+**Open in VS Code**, which takes the hold and opens the checkout in VS Code on this machine, and, while the
+owner has it, **Hand back**. The resume line is shown under the buttons to copy into a terminal. The buttons
+work only from this machine: on a phone the page still shows the worker's session and the resume line, and the
+buttons say to open the page on the machine itself. A hold past a day is marked on the page and in the digest.
+
+A Qwen Code worker's session lives in its container, not on the host, so its resume line is a `docker run -it`
+command: the same container its runs use (the checkout at `/work`, the same home, network and model key), with
+`qwen --resume <id>`. Run it in VS Code's terminal, from any folder. It is interactive, so Qwen Code asks before
+it runs tools. The line carries no tokens from the platform's environment, since it is printed for you to run.
+Hand back as above; the next Qwen run is shown your commits the same way.

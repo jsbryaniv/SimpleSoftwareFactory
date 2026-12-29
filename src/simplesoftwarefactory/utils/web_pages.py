@@ -82,12 +82,26 @@ class PageRequest:
         The address's query, each name with its first value.
     document
         The JSON object sent as the body, or None when there was none or it was not a JSON object.
+    is_local
+        True when the request comes from this machine itself (a loopback address). Actions that change things
+        on the machine are refused otherwise, so a phone reading the pages cannot start them.
     """
 
     method   : str
     path     : str
     query    : Dict[str, str]
     document : Dict[str, object] | None = None
+    is_local : bool = False
+
+
+# The addresses that mean this machine itself
+LOCAL_ADDRESSES = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+
+# Tell whether a client address is this machine
+def is_local_address(address: str) -> bool:
+    """Return True for a loopback client address (IPv4 127.x, IPv6 ::1, or the IPv4-mapped form)."""
+    return address in LOCAL_ADDRESSES or address.startswith("127.")
 
 
 # One reply from a page
@@ -263,6 +277,7 @@ def start_pages(routes: Sequence[Route], *, host: str, port: int, password: str 
                 path=address.path,
                 query={name: values[0] for name, values in parse_qs(address.query).items()},
                 document=document if isinstance(document, dict) else None,
+                is_local=is_local_address(self.client_address[0]),
             )
             self.send(answer(request, routes))
 
@@ -309,6 +324,10 @@ def test_file() -> None:
     # Routes are tried in order, and a request nobody takes is a 404
     assert answer(PageRequest(method=METHOD_GET, path="/", query={}), routes).body == b"Hello, you."
     assert answer(PageRequest(method=METHOD_GET, path="/nothing", query={}), routes).status == 404
+
+    # A client on this machine is local; a phone on the network is not
+    assert is_local_address("127.0.0.1") and is_local_address("::1") and is_local_address("::ffff:127.0.0.1")
+    assert not is_local_address("192.168.1.20") and not is_local_address("10.0.0.5")
 
     # Links start with the address the owner reaches the pages at, or else with where they listen
     assert get_pages_url({}) == "http://127.0.0.1:8765" and get_pages_url({OPTION_PORT: 9000}) == "http://127.0.0.1:9000"

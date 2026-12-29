@@ -24,12 +24,16 @@ if TYPE_CHECKING:
 
 # Regular imports
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
+from urllib.parse import quote
 
 # Local imports
+from simplesoftwarefactory.agents.engines.qwen_code.core import build_interactive_command, get_home_path
 from simplesoftwarefactory.git_sync import get_head, list_commits_since
+from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE
 from simplesoftwarefactory.state.owner_sessions import add_owner_note, clear_owner_hold, get_owner_hold
 from simplesoftwarefactory.state.owner_sessions import is_owner_held, set_owner_hold
 from simplesoftwarefactory.state.sessions import get_live_session, save_session
@@ -64,6 +68,25 @@ def find_newest_session(folder: Path, *, claude_home: Path = CLAUDE_HOME) -> str
     if len(files) == 0:
         return None
     return max(files, key=lambda path: path.stat().st_mtime).stem
+
+
+# The line that resumes a worker's session by hand, for its tool
+def get_resume_line(agent: str, folder: Path, session_ref: str) -> str:
+    """
+    Return the command that resumes the session in the worker's folder. Claude Code runs on the host; Qwen Code's
+    sessions live in its container, so its line is the `docker run -it` that opens the same container with the session.
+    The agent is its session key, "tool:name".
+    """
+    tool = agent.partition(":")[0]
+    if tool == AGENT_QWEN_CODE:
+        return shlex.join(build_interactive_command(folder, get_home_path(folder), session_ref))
+    return f"cd {folder} && claude --resume {session_ref}"
+
+
+# The link that opens a worker's checkout in VS Code, for the pages
+def get_vscode_link(folder: Path) -> str:
+    """Return the vscode:// link for a folder. On a machine with VS Code it opens the folder."""
+    return "vscode://file" + quote(str(folder.resolve()))
 
 
 # Open a folder in VS Code
@@ -134,7 +157,7 @@ def open_owner_session(
         lines.append("`code` is not on PATH, so open that folder in VS Code yourself.")
     if session_ref is not None:
         lines.append(f"Session: {session_ref}")
-        lines.append(f"Resume it with: cd {folder} && claude --resume {session_ref}")
+        lines.append(f"Resume it with: {get_resume_line(agent, folder, session_ref)}")
     else:
         lines.append("No live session: the worker's next run starts a fresh one.")
     lines.append(f"When you are done, run: simplesf hand-back {worker} --project {project}")
@@ -179,7 +202,9 @@ def hand_back_owner_session(
     # Keep the live session on the newest one in the folder, if the resume gave it a new ID
     lines = [f"{project} {worker}: handed back. {len(commits)} commit(s) noted for its next run."]
     live = get_live_session(connection=connection, project=project, agent=agent)
-    newest = find_newest_session(folder=folder, claude_home=claude_home)
+    # Only Claude Code keeps its transcripts where find_newest_session looks; Qwen Code's live in its own home
+    tool = agent.partition(":")[0]
+    newest = find_newest_session(folder=folder, claude_home=claude_home) if tool == AGENT_CLAUDE_CODE else None
     if live is not None and newest is not None and newest != live.session_ref:
         save_session(connection=connection, project=project, agent=agent, session_ref=newest,
                      card_item_id=live.card_item_id)
@@ -230,6 +255,14 @@ def test_file() -> None:
 
         # Claude Code's transcript folder is the path with every non-alphanumeric character as a dash
         assert get_claude_project_dir(Path("/home/ada/work.repo"), claude_home=root).name == "-home-ada-work-repo"
+
+        # The resume line runs Claude Code in the folder, or Qwen Code's interactive container for that folder; the
+        # link opens the folder in VS Code with spaces escaped
+        claude_line = get_resume_line("claude_code:Ada", Path("/srv/Garden"), "s-9")
+        assert claude_line == "cd /srv/Garden && claude --resume s-9"
+        qwen_line = get_resume_line("qwen_code:Rake", Path("/srv/Garden"), "q-3")
+        assert qwen_line.startswith("docker run -it") and qwen_line.endswith("--resume q-3")
+        assert get_vscode_link(Path("/srv/My Garden")) == "vscode://file/srv/My%20Garden"
 
         # A git checkout for the worker, and a fake Claude Code home with two sessions, the second newer
         checkout = root / "checkout"
