@@ -97,6 +97,22 @@ CREATE TABLE IF NOT EXISTS start_failures (
     since    TEXT NOT NULL,
     PRIMARY KEY (project, worker)
 );
+CREATE TABLE IF NOT EXISTS owner_sessions (
+    project     TEXT NOT NULL,
+    worker      TEXT NOT NULL,
+    since       TEXT NOT NULL,
+    head        TEXT NOT NULL,      -- the checkout's HEAD when the owner took the session
+    session_ref TEXT,               -- the live session when it was taken, if any
+    PRIMARY KEY (project, worker)
+);
+CREATE TABLE IF NOT EXISTS owner_notes (
+    id          INTEGER PRIMARY KEY,
+    project     TEXT NOT NULL,
+    worker      TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    consumed_at TEXT
+);
 CREATE TABLE IF NOT EXISTS manager_runs (
     card_item_id TEXT PRIMARY KEY,
     project      TEXT NOT NULL,

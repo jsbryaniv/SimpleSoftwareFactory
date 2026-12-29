@@ -333,3 +333,27 @@ failure):
 
 A copy holds the store as it was when it was made: anything written after that is missing from
 it, and the next copy includes it.
+
+## Optional: working in a worker's session by hand
+
+To move from factory mode to hands-on coding without losing the thread, take a Claude Code worker's
+live session for yourself, work in its checkout in VS Code, then give it back. The worker carries on
+in the same session and is shown what you did.
+
+1. Open it: `simplesf open WORKER` (add `--project NAME` if two projects have a worker of that name).
+   It refuses while a run of that worker is going, so wait for the run to finish and try again. Otherwise it:
+   - stops the dispatcher starting any run of that worker until you hand it back (its cards stay where they are);
+   - opens the worker's checkout in VS Code with `code`, when `code` is on PATH;
+   - prints the session ID and the resume line, `cd <folder> && claude --resume <id>`, which you can run in
+     the VS Code terminal to carry on the same session. With no live session, the next run starts a fresh one.
+2. Work in the checkout as you would any repo. Commit to the worker's branch; those commits are yours.
+3. Hand it back: `simplesf hand-back WORKER` (with `--project NAME` if needed). The worker's next run gets one
+   note, once: that you worked in its session and the subject lines of your commits. If the resume gave the
+   session a new ID, the live session becomes the newest one in the checkout's Claude Code folder.
+
+A hold you leave on is never released by the platform. From a day on, the overseer's digest flags it, and
+`simplesf hand-back` clears it.
+
+The session's transcripts are read from Claude Code's own folder (`~/.claude/projects/`), named after the
+checkout's path with every non-alphanumeric character turned into a dash. Claude Code owns that layout;
+if it changes, the live session stays as it was and nothing else breaks.

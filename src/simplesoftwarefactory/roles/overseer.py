@@ -54,6 +54,7 @@ from simplesoftwarefactory.board.rules import get_open_pull
 from simplesoftwarefactory.forge.core import get_identity
 from simplesoftwarefactory.state.alerts import add_alert, list_alerts
 from simplesoftwarefactory.state.holds import PAUSE_ALL, list_pauses
+from simplesoftwarefactory.state.owner_sessions import format_owner_holds, list_owner_holds
 from simplesoftwarefactory.state.messages import MESSAGE_ANSWER, MESSAGE_RELAYED, MESSAGE_REMINDER, add_message
 from simplesoftwarefactory.state.messages import list_open_questions, list_pending_messages, mark_messages_consumed
 from simplesoftwarefactory.state.reminders import list_reminders
@@ -481,6 +482,11 @@ def build_digest(settings: Settings, connection: sqlite3.Connection, registry: R
             scope = "Every project" if row["scope"] == PAUSE_ALL else row["scope"]
             reason = f": {row['reason']}" if row["reason"] else ""
             parts.append(f"- {scope}, since {row['since']}{reason}")
+        parts.append("")
+    holds = list_owner_holds(connection=connection)
+    if len(holds) > 0:
+        parts += ["## With the owner", ""]
+        parts += format_owner_holds(holds, now=now)
         parts.append("")
     reminders = list_reminders(connection=connection)
     if len(reminders) > 0:
