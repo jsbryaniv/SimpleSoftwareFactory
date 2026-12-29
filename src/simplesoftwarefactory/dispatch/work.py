@@ -1502,6 +1502,11 @@ def work_project(work: WorkPass) -> str:
     if lock_file is None:
         return f"{work.label}: skipped, a run is already going"
 
+    # The owner may have taken the session between the check above and the lock: check again under the lock
+    if is_held(connection=work.connection, project=work.project_name, worker=work.member.name):
+        lock_file.close()
+        return f"{work.label}: skipped, the owner has its session"
+
     # Work, then let go of the lock and the run slot
     slot_files: List[IO[str]] = []
     try:
