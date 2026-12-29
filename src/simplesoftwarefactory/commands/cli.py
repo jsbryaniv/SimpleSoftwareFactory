@@ -48,6 +48,7 @@ COMMANDS = {
     "add"              : "Add a repo that has its own project file to this machine's projects.",
     "new-project"      : "Start a new project: its repo, its first files and its place here.",
     "config"           : "Show every setting in effect and the file it came from.",
+    "backup"           : "Copy the state and reviews to the [backup] folder now, if config.toml names one.",
     "serve"            : "Keep the platform running from this terminal.",
     "install-services" : "Keep the platform running as Linux services instead.",
     "dispatch"         : "Run the dispatcher by hand, or ask its status.",

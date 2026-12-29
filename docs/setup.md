@@ -300,3 +300,36 @@ and `voice` when the speech packages are there. A reinstall that the installer r
 failing commit: it is rolled back and marked failed, like a failing test. A reinstall that cannot
 run at all (no pip and no uv on the service's PATH, or the installer cannot start) is reported as
 a problem, and the commit is retried each cycle.
+
+## Optional: backups
+
+The state database and the reviews (every decision, every version of every deck) live only in
+the state folder on this machine. A copy made on a timer keeps them safe if that disk fails. With
+a `[backup]` table in config.toml, the install adds a daily timer (`simplesf-backup`):
+
+```toml
+[backup]
+folder = "/path/to/a/folder/on/another/disk"   # required, absolute; each copy is one folder in it
+keep = 7                                       # optional: the newest copies kept (default 7)
+```
+
+Each copy is `simplesf-backup-YYYYMMDD-HHMMSS` in that folder, holding `state.db` (taken with
+SQLite's backup API, so it is consistent while the platform runs) and `reviews/`. Older copies
+beyond `keep` are removed. Without a `[backup]` folder nothing is copied, and the timer is not
+installed. Make a copy now with `simplesf backup`.
+
+Where the folder is (another disk, another machine, a private repo, a bucket) is up to you. A
+copy on the same disk does not protect against that disk failing.
+
+To restore a copy (tried in the test suite on a clean state folder; do it again after a disk
+failure):
+
+1. Stop the platform: `systemctl --user stop simplesf-dispatch.timer simplesf-sync.timer simplesf-discord.service simplesf-pages.service`.
+2. Move the live state aside, rather than deleting it: `mv ~/.local/state/simplesoftwarefactory/state.db ~/.local/state/simplesoftwarefactory/state.db.old`,
+   and the same for `reviews` if it is there.
+3. Copy the backup in: `cp /path/to/folder/simplesf-backup-.../state.db ~/.local/state/simplesoftwarefactory/state.db`, and
+   `cp -r /path/to/folder/simplesf-backup-.../reviews ~/.local/state/simplesoftwarefactory/reviews`.
+4. Start the platform again: `systemctl --user start simplesf-dispatch.timer simplesf-sync.timer simplesf-discord.service simplesf-pages.service`.
+
+A copy holds the store as it was when it was made: anything written after that is missing from
+it, and the next copy includes it.

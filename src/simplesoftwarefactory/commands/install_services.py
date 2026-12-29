@@ -73,6 +73,7 @@ from simplesoftwarefactory.checks.engines.docker import PROXY_IMAGE, write_proxy
 # Unit names and location
 UNIT_NAME = "simplesf-dispatch"
 SYNC_UNIT_NAME = "simplesf-sync"
+BACKUP_UNIT_NAME = "simplesf-backup"
 BRIDGE_UNIT_NAME = "simplesf-discord"
 PAGES_UNIT_NAME = "simplesf-pages"
 LLM_UNIT_NAME = "simplesf-local-model"
@@ -133,6 +134,33 @@ Environment=PATH={path}
 Environment=SIMPLESF_CONFIG={config_dir}
 ExecStart={python} -m simplesoftwarefactory.commands.dispatch sync
 KillMode=process
+"""
+
+# Backup timer: once a day. Persistent catches up a run the machine missed while it was off, so a copy is never more
+# than about a day old. It is installed only when config.toml has a [backup] folder (backup.py).
+BACKUP_TIMER_TEMPLATE = """\
+[Unit]
+Description=SimpleSoftwareFactory state and reviews backup, daily
+
+[Timer]
+OnCalendar=*-*-* 03:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+
+# Backup service unit: one copy of the state database and the reviews into the configured folder
+BACKUP_SERVICE_TEMPLATE = """\
+[Unit]
+Description=SimpleSoftwareFactory state and reviews backup
+
+[Service]
+Type=oneshot
+WorkingDirectory={repo_root}
+Environment=PATH={path}
+Environment=SIMPLESF_CONFIG={config_dir}
+ExecStart={python} -m simplesoftwarefactory.commands.backup
 """
 
 # The line that turns on self-update in the cycle's unit ([dispatcher] self_update)
@@ -366,6 +394,13 @@ def install(*, print_only: bool) -> None:
         config_dir=CONFIG_PATH,
         python=sys.executable,
     )
+    # The backup unit is written only when config.toml names a backup folder: with none, nothing is installed
+    backup_service = None if registry.backup is None else BACKUP_SERVICE_TEMPLATE.format(
+        repo_root=get_working_dir(),
+        path=build_service_path(),
+        config_dir=CONFIG_PATH,
+        python=sys.executable,
+    )
     bridge = BRIDGE_TEMPLATE.format(
         repo_root=get_working_dir(),
         path=build_service_path(),
@@ -409,6 +444,9 @@ def install(*, print_only: bool) -> None:
         print(f"# {UNIT_NAME}.service\n{service}\n# {UNIT_NAME}.timer\n{timer}")
         print(f"# {SYNC_UNIT_NAME}.service\n{sync_service}\n# {SYNC_UNIT_NAME}.timer\n"
               f"{SYNC_TIMER_TEMPLATE}")
+        if backup_service is not None:
+            print(f"# {BACKUP_UNIT_NAME}.service\n{backup_service}\n"
+                  f"# {BACKUP_UNIT_NAME}.timer\n{BACKUP_TIMER_TEMPLATE}")
         print(f"# {BRIDGE_UNIT_NAME}.service\n{bridge}")
         if pages is not None:
             print(f"# {PAGES_UNIT_NAME}.service\n{pages}")
@@ -430,6 +468,9 @@ def install(*, print_only: bool) -> None:
     (UNIT_DIR / f"{UNIT_NAME}.timer").write_text(timer)
     (UNIT_DIR / f"{SYNC_UNIT_NAME}.service").write_text(sync_service)
     (UNIT_DIR / f"{SYNC_UNIT_NAME}.timer").write_text(SYNC_TIMER_TEMPLATE)
+    if backup_service is not None:
+        (UNIT_DIR / f"{BACKUP_UNIT_NAME}.service").write_text(backup_service)
+        (UNIT_DIR / f"{BACKUP_UNIT_NAME}.timer").write_text(BACKUP_TIMER_TEMPLATE)
     (UNIT_DIR / f"{BRIDGE_UNIT_NAME}.service").write_text(bridge)
     if pages is not None:
         (UNIT_DIR / f"{PAGES_UNIT_NAME}.service").write_text(pages)
@@ -459,6 +500,8 @@ def install(*, print_only: bool) -> None:
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
     subprocess.run(["systemctl", "--user", "enable", "--now", f"{UNIT_NAME}.timer"], check=True)
     subprocess.run(["systemctl", "--user", "enable", "--now", f"{SYNC_UNIT_NAME}.timer"], check=True)
+    if backup_service is not None:
+        subprocess.run(["systemctl", "--user", "enable", "--now", f"{BACKUP_UNIT_NAME}.timer"], check=True)
     subprocess.run(["systemctl", "--user", "enable", f"{BRIDGE_UNIT_NAME}.service"], check=True)
     subprocess.run(["systemctl", "--user", "restart", f"{BRIDGE_UNIT_NAME}.service"], check=True)
     if pages is not None:
@@ -546,6 +589,10 @@ def test_file() -> None:
     syncing = SYNC_SERVICE_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py")
     assert "ExecStart=py -m simplesoftwarefactory.commands.dispatch sync" in syncing and "SELF_UPDATE" not in syncing
     assert "OnCalendar=*:0/2" in SYNC_TIMER_TEMPLATE and SYNC_UNIT_NAME == "simplesf-sync"
+
+    # The backup unit runs one copy a day, and is installed only with a backup folder
+    assert "commands.backup" in BACKUP_SERVICE_TEMPLATE and "Persistent=true" in BACKUP_TIMER_TEMPLATE
+    assert BACKUP_UNIT_NAME == "simplesf-backup"
 
     # The pages unit serves the platform's own pages with the same config
     serving = PAGES_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py")
