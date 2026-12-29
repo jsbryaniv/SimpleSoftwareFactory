@@ -257,6 +257,8 @@ ExecStartPre=-/usr/bin/docker rm -f {container}
 ExecStartPre=/bin/sh -c '/usr/bin/docker network inspect {network} >/dev/null 2>&1 \\
     || /usr/bin/docker network create {network}'
 ExecStart=/usr/bin/docker run --rm --name {container} --gpus all -p 127.0.0.1:{port}:{port} \\
+    --health-cmd "curl -fsS http://localhost:{port}/health || exit 1" --health-interval 30s \\
+    --health-timeout 10s --health-start-period 300s --health-retries 3 \\
     -v {model_dir}:/models:ro {image} {arguments}
 ExecStartPost=/bin/sh -c 'sleep 5; /usr/bin/docker network connect {network} {container}'
 ExecStop=/usr/bin/docker stop {container}
@@ -572,6 +574,12 @@ def test_file() -> None:
     unit = render_model_unit(server=server)
     assert "-v /models/m:/models:ro llama:server " in unit and "-p 127.0.0.1:8123:8123" in unit
     assert server.get_server_arguments() in unit and "(test model)" in unit
+
+    # The container's health check asks the server on its own port (the image's default is 8080, which the server
+    # does not listen on, so the container showed unhealthy while the server was fine)
+    health = '--health-cmd "curl -fsS http://localhost:8123/health || exit 1"'
+    assert health in unit and "localhost:8080" not in unit
+    assert "--health-start-period 300s" in unit
 
     # The platform's services get the config folder
     rendered = SERVICE_TEMPLATE.format(repo_root="/r", path="/bin", config_dir="/c", python="py", self_update="")
