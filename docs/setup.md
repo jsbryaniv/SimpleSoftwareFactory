@@ -361,8 +361,10 @@ if it changes, the live session stays as it was and nothing else breaks.
 You can do the same from the project page: on its Team tab, each Claude Code or Qwen Code worker has
 **Open in VS Code**, which takes the hold and opens the checkout in VS Code on this machine, and, while the
 owner has it, **Hand back**. The resume line is shown under the buttons to copy into a terminal. The buttons
-work only from this machine: on a phone the page still shows the worker's session and the resume line, and the
-buttons say to open the page on the machine itself. A hold past a day is marked on the page and in the digest.
+work only from a browser on the machine itself, at `http://127.0.0.1:<port>`. Not from the Tailscale (`ts.net`)
+address: a request that a proxy or tunnel passes on carries forwarding headers (`X-Forwarded-*`, `Forwarded`, or
+`Tailscale-*`), and the platform refuses the buttons for it with a 403, changing nothing. On a phone the page still
+shows the worker's session and the resume line to copy, and the buttons say to open the page on the machine itself. A hold past a day is marked on the page and in the digest.
 
 A Qwen Code worker's session lives in its container, not on the host, so its resume line is a `docker run -it`
 command: the same container its runs use (the checkout at `/work`, the same home, network and model key), with
