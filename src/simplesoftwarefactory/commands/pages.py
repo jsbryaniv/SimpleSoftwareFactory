@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import sqlite3
     from pathlib import Path
-    from typing import Callable, Dict, List, Sequence
+    from typing import Callable, Dict, List, Sequence, Tuple
     from simplesoftwarefactory.projects import Member, Project
     from simplesoftwarefactory.registry import Registry
     from simplesoftwarefactory.datatypes.cards import Card
@@ -39,6 +39,7 @@ from functools import partial
 
 # Local imports
 from simplesoftwarefactory.registry import ONLY_VARIABLE, load_registry
+from simplesoftwarefactory.projects import AGENT_CLAUDE_CODE, AGENT_QWEN_CODE
 from simplesoftwarefactory.projects import CHARTER_RELATIVE, get_charter_path, get_project_repo
 from simplesoftwarefactory.utils.web_pages import DEFAULT_HOST, DEFAULT_PORT, OPTION_HOST, OPTION_PORT
 from simplesoftwarefactory.utils.web_pages import get_pages_url, start_pages
@@ -47,6 +48,13 @@ from simplesoftwarefactory.settings import OPTION_TOKEN, get_board_source, get_f
 from simplesoftwarefactory.state.store import open_state
 from simplesoftwarefactory.state.alerts import list_alerts
 from simplesoftwarefactory.state.holds import PAUSE_ALL, get_usage_limit, list_pauses
+from simplesoftwarefactory.state.owner_sessions import get_owner_hold, is_hold_stale
+from simplesoftwarefactory.state.sessions import get_live_session
+from simplesoftwarefactory.dispatch.owner_session import find_worker, get_resume_line, get_vscode_link
+from simplesoftwarefactory.dispatch.owner_session import hand_back_owner_session, open_owner_session
+from simplesoftwarefactory.owner_pages import ACTION_OPEN, build_owner_route
+from simplesoftwarefactory.dispatch.slots import get_worker_folder, try_lock_worker
+from simplesoftwarefactory.roles.worker import get_session_key
 from simplesoftwarefactory.state.runs import list_card_runs, list_runs_since
 from simplesoftwarefactory.review_decks import REVIEWS_DIR, list_card_reviews, list_latest_reviews
 from simplesoftwarefactory.home_pages import build_home_route
@@ -171,6 +179,22 @@ def build_member_view(connection: sqlite3.Connection, member: Member, role: str,
     """
     account = member.get_account()
     limit = get_usage_limit(connection=connection, agent=account.name)
+
+    # A worker of a project: its checkout, its live session and how to resume it, and whether the owner has it
+    folder, session_ref, resume_line, hold_since, hold_is_long = "", "", "", "", False
+    can_hand_over = False
+    if role == ROLE_WORKER and project != "":
+        folder_path = get_worker_folder(project, member.name)
+        agent = get_session_key(member=member)
+        live = get_live_session(connection=connection, project=project, agent=agent)
+        folder = str(folder_path)
+        session_ref = live.session_ref if live is not None else ""
+        resume_line = get_resume_line(agent, folder_path, session_ref) if session_ref != "" else ""
+        can_hand_over = member.agent in (AGENT_CLAUDE_CODE, AGENT_QWEN_CODE)
+        hold = get_owner_hold(connection=connection, project=project, worker=member.name)
+        if hold is not None:
+            hold_since = hold.since
+            hold_is_long = is_hold_stale(hold, now=datetime.now(timezone.utc))
     view = MemberView(
         name=member.name,
         role=role,
@@ -180,6 +204,12 @@ def build_member_view(connection: sqlite3.Connection, member: Member, role: str,
         account=account.name,
         scope=member.scope,
         limited_until=limit.until if limit is not None else None,
+        folder=folder,
+        session_ref=session_ref,
+        resume_line=resume_line,
+        hold_since=hold_since,
+        hold_is_long=hold_is_long,
+        can_hand_over=can_hand_over,
     )
     return view
 
@@ -351,6 +381,61 @@ def keep_boards_fresh(
 
 
 # Build the pages the platform serves itself
+# Carry out the owner's action on a worker's session, for the project page's buttons
+def act_on_owner_session(
+        action: str,
+        project: str,
+        worker: str,
+        *,
+        load: Callable[[], Registry],
+        open_store: Callable[[], sqlite3.Connection],
+    ) -> Tuple[List[str], str | None]:
+    """
+    Take a worker's session for the owner ("open"), or give it back ("hand-back"), as the same commands do from a
+    terminal. "open" holds the worker's lock while the hold is taken, so no run starts between. Writes to the state
+    store and the worker's folder's state.
+
+    --- Arguments ---
+    action
+        ACTION_OPEN or ACTION_HAND_BACK.
+    project
+        The project's name.
+    worker
+        The worker's name.
+    load
+        Reads the platform's projects.
+    open_store
+        Opens the state database.
+    --- Returns ---
+        The lines to show, and the VS Code link for "open" (None for "hand-back"). Raises ValueError for an unknown
+        worker.
+    """
+
+    # Find the worker and its checkout
+    entry, member = find_worker(load().entries, worker, project)
+    project_name = entry.project.name
+    folder = get_worker_folder(project_name, member.name)
+    agent = get_session_key(member=member)
+    connection = open_store()
+    try:
+        if action == ACTION_OPEN:
+            lock_file = try_lock_worker(project_name, member.name)
+            if lock_file is None:
+                text = f"{member.name}: a run is in progress. Wait for it to finish, then try again. Nothing changed."
+                return [text], None
+            try:
+                lines = open_owner_session(connection, project=project_name, worker=member.name, agent=agent,
+                                           folder=folder, is_running=False, run_code=lambda _folder: True)
+            finally:
+                lock_file.close()
+            return lines, get_vscode_link(folder)
+        lines = hand_back_owner_session(connection, project=project_name, worker=member.name, agent=agent,
+                                        folder=folder)
+        return lines, None
+    finally:
+        connection.close()
+
+
 def build_routes(
         settings: Settings,
         *,
@@ -418,6 +503,7 @@ def build_routes(
         list_card_runs=list_runs_on_card,
         list_card_reviews=partial(list_card_reviews, reviews_dir=reviews_dir),
     ))
+    routes.append(build_owner_route(partial(act_on_owner_session, load=load, open_store=open_store)))
     routes.append(build_home_route(view))
 
     # Return output
@@ -548,9 +634,33 @@ def test_file() -> None:
             open_store=open_store,
             shelf=shelf,
         )
-        assert len(routes) == 3
+        assert len(routes) == 4
         reply = routes[0](PageRequest(method="GET", path=LIST_PATH, query={}))
         assert reply is not None and b"Nothing is waiting for you." in reply.body
+
+        # The owner's actions take a worker's session and give it back, as the terminal commands do; the page gets
+        # the VS Code link for an open, and an unknown worker is refused
+        from types import SimpleNamespace
+        from typing import Any
+        from simplesoftwarefactory.owner_pages import ACTION_HAND_BACK
+        from simplesoftwarefactory.state.owner_sessions import is_owner_held
+        crew: Any = SimpleNamespace(entries=[SimpleNamespace(project=SimpleNamespace(name="Garden"),
+                                                             workers=[SimpleNamespace(name="Rake",
+                                                                                      agent="claude_code")])])
+        lines, link = act_on_owner_session(ACTION_OPEN, "Garden", "Rake", load=lambda: crew, open_store=open_store)
+        assert any("the owner has the session" in line for line in lines) and link is not None
+        assert link.startswith("vscode://file/") and link.endswith("/garden/rake")
+        connection = open_store()
+        assert is_owner_held(connection, "Garden", "Rake")
+        connection.close()
+        lines, link = act_on_owner_session(ACTION_HAND_BACK, "Garden", "Rake", load=lambda: crew,
+                                           open_store=open_store)
+        assert link is None and any("handed back" in line for line in lines)
+        try:
+            act_on_owner_session(ACTION_OPEN, "Garden", "Nobody", load=lambda: crew, open_store=open_store)
+            raise AssertionError("Expected an unknown worker to be refused")
+        except ValueError:
+            pass
 
         # The app's pages show each project with its cards as last read, its team, and what is paused
         def get_page(path: str, **query: str) -> str:
@@ -598,7 +708,7 @@ def test_file() -> None:
         assert "<td><b>Gardener</b></td>" in get_page("/team") and "Dig the pond: Backlog" in get_page("/activity")
         board = BoardSource(engine=ENGINE_WEB, options={OPTION_PATH: str(Path(folder) / "board.db")})
         routes = build_routes(make_settings(board), load=lambda: registry, reviews_dir=reviews_dir)
-        assert len(routes) == 4
+        assert len(routes) == 5
         reply = routes[1](PageRequest(method="GET", path="/api/board", query={}))
         assert reply is not None and json.loads(reply.body)["projects"] == {"ada/garden": "Garden"}
 

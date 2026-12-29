@@ -270,6 +270,11 @@ def get_folder_slug(folder: Path) -> str:
 
 
 # Prepare a member's Qwen Code home
+def get_home_path(folder: Path, root: Path = HOME_ROOT) -> Path:
+    """Return the Qwen Code home a worker folder uses. prepare_home makes it."""
+    return root / get_folder_slug(folder=folder)
+
+
 def prepare_home(
     folder: Path,
     compact_at: float | None = None,
@@ -280,7 +285,7 @@ def prepare_home(
     on_host: bool = False,
 ) -> Path:
     """Create the Qwen Code home for a member's folder, with current settings. Return its path."""
-    home = root / get_folder_slug(folder=folder)
+    home = get_home_path(folder=folder, root=root)
     (home / ".qwen").mkdir(parents=True, exist_ok=True)
     settings = build_settings(compact_at=compact_at, account=account, model=model,
                               on_host=on_host)
@@ -310,6 +315,50 @@ def sync_credentials(home: Path, *, back: bool, shared: Path = QWEN_PLUS_CREDENT
 def get_container_name(folder: Path) -> str:
     """Return the run's container name, one per worker folder."""
     return f"simplesf-worker-{get_folder_slug(folder=folder)}"
+
+
+# The container a worker's Qwen Code runs in, and the owner's session in it: the folder at /work, the home, the network
+def build_container_arguments(
+    folder: Path,
+    home: Path,
+    *,
+    environment: Dict[str, str],
+    key: str,
+    flags: List[str],
+    name_suffix: str = "",
+) -> List[str]:
+    """
+    Return the `docker run` arguments up to the image: the flags given (-i for a run, -it for an owner's terminal),
+    the container's name, the folder at /work, the home at /home/worker, the network, the model key, the search
+    address, the .env covered, and the platform's variables that are passed on from the environment.
+    """
+    command = [
+        "docker", "run", *flags, "--rm", "--name", get_container_name(folder=folder) + name_suffix,
+        "--network", NETWORK,
+        "-v", f"{folder}:/work", "-v", f"{home}:/home/worker",
+        "-e", f"{KEY_VARIABLE}={key}", "-e", f"SIMPLESF_SEARCH_URL={SEARCH_URL}",
+    ]
+    if (folder / ".env").exists():
+        command += ["-v", "/dev/null:/work/.env:ro"]
+    for name in ENV_PASSED:
+        if name in environment:
+            command += ["-e", f"{name}={environment[name]}"]
+    return command
+
+
+# Build the docker command for an owner's interactive session in a worker's container
+def build_interactive_command(folder: Path, home: Path, session_ref: str | None, *, key: str = "local") -> List[str]:
+    """
+    Build the `docker run -it` command that opens a worker's Qwen Code session by hand, in the same container its runs
+    use (the folder at /work, the same home, network and model key), resuming the session when given one. It takes no
+    variables from the platform's environment, since its line is printed for the owner to run and must hold no token.
+    Qwen Code runs with its own approvals here, not --yolo: the owner is at the keyboard.
+    """
+    command = build_container_arguments(folder, home, environment={}, key=key, flags=["-it"], name_suffix="-owner")
+    command += [get_image_tag(), "qwen"]
+    if session_ref is not None:
+        command += ["--resume", session_ref]
+    return command
 
 
 # Build the docker command for one run
@@ -346,17 +395,7 @@ def build_command(
     """
 
     # Container: the folder, the home, the network, and the .env covered
-    command = [
-        "docker", "run", "-i", "--rm", "--name", get_container_name(folder=folder),
-        "--network", NETWORK,
-        "-v", f"{folder}:/work", "-v", f"{home}:/home/worker",
-        "-e", f"{KEY_VARIABLE}={key}", "-e", f"SIMPLESF_SEARCH_URL={SEARCH_URL}",
-    ]
-    if (folder / ".env").exists():
-        command += ["-v", "/dev/null:/work/.env:ro"]
-    for name in ENV_PASSED:
-        if name in environment:
-            command += ["-e", f"{name}={environment[name]}"]
+    command = build_container_arguments(folder, home, environment=environment, key=key, flags=["-i"])
 
     # Qwen Code, headless
     command += [
@@ -861,6 +900,17 @@ def test_file() -> None:
     command_new = build_command(folder=Path("/tmp/p"), home=Path("/tmp/h"), session_ref=None,
                                 timeout_seconds=60, environment={}, new_session_ref="s-new")
     assert command_new[-2:] == ["--session-id", "s-new"]
+
+    # The owner's terminal line uses the same container as the runs (folder, home, network, key) but is interactive,
+    # resumes the session by id, and carries no variables from the platform's environment
+    line = build_interactive_command(folder=Path("/tmp/p"), home=Path("/tmp/h"), session_ref="s-1")
+    assert line[:3] == ["docker", "run", "-it"] and "-i" not in line[:3]
+    assert "/tmp/p:/work" in line and "/tmp/h:/home/worker" in line and "--network" in line
+    assert line[-2:] == ["--resume", "s-1"] and "qwen" in line and "--yolo" not in line
+    assert not any(part.startswith("GITHUB_TOKEN") or part.startswith("GH_TOKEN") for part in line)
+    assert build_interactive_command(folder=Path("/tmp/p"), home=Path("/tmp/h"), session_ref=None)[-1] == "qwen"
+    homes = Path("/tmp/homes")
+    assert get_home_path(Path("/tmp/p"), root=homes) == homes / get_folder_slug(Path("/tmp/p"))
 
     # Done
     print(f"All tests passed for {__file__}")

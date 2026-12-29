@@ -15,7 +15,7 @@ sends it with every request (HTTP Basic), unencrypted unless something in front 
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from typing import Any, Callable, Dict, Mapping, Sequence
+    from typing import Any, Callable, Dict, Iterable, Mapping, Sequence
 
     # A page: takes a request, returns its reply or None when the request is not for it
     Route = Callable[["PageRequest"], "PageReply | None"]
@@ -82,12 +82,43 @@ class PageRequest:
         The address's query, each name with its first value.
     document
         The JSON object sent as the body, or None when there was none or it was not a JSON object.
+    is_local
+        True when the request comes from this machine itself (a loopback address). Actions that change things
+        on the machine are refused otherwise, so a phone reading the pages cannot start them.
     """
 
     method   : str
     path     : str
     query    : Dict[str, str]
     document : Dict[str, object] | None = None
+    is_local : bool = False
+
+
+# The addresses that mean this machine itself
+LOCAL_ADDRESSES = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+# Headers a reverse proxy or a tunnel adds to a request it passes on (Tailscale serve adds Tailscale-* ones). A request
+# carrying any of them came in through something else, so it is not treated as this machine's own
+PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded")
+PROXY_HEADER_PREFIXES = ("tailscale-",)
+
+
+# Tell whether a client address is this machine
+def is_local_address(address: str) -> bool:
+    """Return True for a loopback client address (IPv4 127.x, IPv6 ::1, or the IPv4-mapped form)."""
+    return address in LOCAL_ADDRESSES or address.startswith("127.")
+
+
+# Tell whether a request came straight from this machine
+def is_local_request(address: str, header_names: Iterable[str]) -> bool:
+    """
+    Return True only for a request that reached the pages directly from this machine: a loopback client address and
+    none of the proxy or forwarding headers (any Tailscale-* one included). Header names are compared in lower case.
+    """
+    names = [name.lower() for name in header_names]
+    if any(name in PROXY_HEADERS or name.startswith(PROXY_HEADER_PREFIXES) for name in names):
+        return False
+    return is_local_address(address)
 
 
 # One reply from a page
@@ -263,6 +294,7 @@ def start_pages(routes: Sequence[Route], *, host: str, port: int, password: str 
                 path=address.path,
                 query={name: values[0] for name, values in parse_qs(address.query).items()},
                 document=document if isinstance(document, dict) else None,
+                is_local=is_local_request(self.client_address[0], self.headers.keys()),
             )
             self.send(answer(request, routes))
 
@@ -304,11 +336,27 @@ def test_file() -> None:
         if request.document is None:
             return reply_error("Send a JSON object.")
         return reply_json({"got": request.document})
-    routes = [greet, echo]
+    def local(request: PageRequest) -> PageReply | None:
+        if request.path != "/api/local":
+            return None
+        return reply_json({"local": request.is_local})
+    routes = [greet, echo, local]
 
     # Routes are tried in order, and a request nobody takes is a 404
     assert answer(PageRequest(method=METHOD_GET, path="/", query={}), routes).body == b"Hello, you."
     assert answer(PageRequest(method=METHOD_GET, path="/nothing", query={}), routes).status == 404
+
+    # A client on this machine is local; a phone on the network is not
+    assert is_local_address("127.0.0.1") and is_local_address("::1") and is_local_address("::ffff:127.0.0.1")
+    assert not is_local_address("192.168.1.20") and not is_local_address("10.0.0.5")
+
+    # A request is local only when it comes straight from loopback with no proxy or forwarding header: each one, any
+    # Tailscale-* header, and a request from another address are all refused
+    assert is_local_request("127.0.0.1", ["Host", "Content-Length"])
+    for header in ["X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded", "Tailscale-User-Login",
+                   "tailscale-funnel", "TAILSCALE-USER-NAME"]:
+        assert not is_local_request("127.0.0.1", ["Host", header]), header
+    assert not is_local_request("192.168.1.20", ["Host"]) and not is_local_request("100.64.0.9", ["Host"])
 
     # Links start with the address the owner reaches the pages at, or else with where they listen
     assert get_pages_url({}) == "http://127.0.0.1:8765" and get_pages_url({OPTION_PORT: 9000}) == "http://127.0.0.1:9000"
@@ -322,10 +370,13 @@ def test_file() -> None:
     assert not is_password_right("Basic not-base64!", "tulips")
 
     # Over HTTP: the pages answer, with their query and their JSON
-    def call(port: int, address: str, data: bytes | None = None, *, password: str | None = None) -> Tuple[int, bytes]:
+    def call(port: int, address: str, data: bytes | None = None, *, password: str | None = None,
+             headers: Dict[str, str] | None = None) -> Tuple[int, bytes]:
         request = urllib.request.Request(f"http://127.0.0.1:{port}{address}", data=data)
         if password is not None:
             request.add_header("Authorization", make_header(password))
+        for name, value in (headers or {}).items():
+            request.add_header(name, value)
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 return response.status, response.read()
@@ -337,6 +388,11 @@ def test_file() -> None:
     assert call(port, "/api/echo", b'{"n": 1}') == (200, b'{"got": {"n": 1}}')
     assert call(port, "/api/echo", b"not json")[0] == 400 and call(port, "/api/echo", b"[1]")[0] == 400
     assert call(port, "/nothing")[0] == 404
+
+    # A request straight from this machine is local; one that a proxy passed on is not, whatever its address
+    assert call(port, "/api/local", b"{}") == (200, b'{"local": true}')
+    for proxied in [{"X-Forwarded-For": "100.64.0.9"}, {"Tailscale-User-Login": "owner"}, {"Forwarded": "for=1.2.3.4"}]:
+        assert call(port, "/api/local", b"{}", headers=proxied) == (200, b'{"local": false}'), proxied
     server.shutdown()
     server.server_close()
 

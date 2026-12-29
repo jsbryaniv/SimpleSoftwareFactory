@@ -211,6 +211,18 @@ class MemberView:
         What it is for, in a sentence, or empty.
     limited_until
         Until when its account cannot run, or None when it can.
+    folder
+        Its checkout, for a worker of a project; empty for the others.
+    session_ref
+        Its live session's ID, or empty when there is none.
+    resume_line
+        The command that resumes the live session by hand, for copying; empty when there is none.
+    hold_since
+        When the owner took its session, as UTC ISO text; empty when the owner does not have it.
+    hold_is_long
+        True when the owner has had its session for more than a day.
+    can_hand_over
+        True for a worker whose session the owner can take (Claude Code or Qwen Code, of a project).
     """
 
     name          : str
@@ -221,6 +233,12 @@ class MemberView:
     account       : str = ""
     scope         : str = ""
     limited_until : datetime | None = None
+    folder        : str = ""
+    session_ref   : str = ""
+    resume_line   : str = ""
+    hold_since    : str = ""
+    hold_is_long  : bool = False
+    can_hand_over : bool = False
 
 
 # One thing that happened

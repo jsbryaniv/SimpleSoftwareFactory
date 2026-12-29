@@ -36,7 +36,7 @@ from simplesoftwarefactory.page_shell import ACTIVITY_PATH, PROJECT_PATH, PROJEC
 from simplesoftwarefactory.page_shell import TONE_WARN, get_card_path, get_slug, render_ago, render_chip, render_cost
 from simplesoftwarefactory.page_shell import render_inline, render_markdown, render_page, render_time
 from simplesoftwarefactory.review_decks import DECISION_APPROVE, DECISION_REVISE
-from simplesoftwarefactory.site_views import COLUMNS, EVENTS_LONG
+from simplesoftwarefactory.site_views import COLUMNS, EVENTS_LONG, MemberView
 from simplesoftwarefactory.site_views import get_card_key, get_card_name, get_figures, get_project_state, get_run_cost
 from simplesoftwarefactory.site_views import list_attention, list_column, render_attention, render_event
 from simplesoftwarefactory.site_views import render_panel, render_runs, render_status
@@ -223,6 +223,74 @@ def render_project_head(site: SiteView, view: ProjectView, tab: str) -> List[str
     return parts
 
 
+# One worker's session on the team tab: the owner's hold, or the button to take it, and the line to resume it by hand
+def render_session(view: ProjectView, member: MemberView) -> str:
+    """
+    Return the session cell of a worker whose session the owner can take: the button to open it in VS Code, or, while
+    the owner has it, since when and the button to hand it back. The resume line is always there to copy, so a phone
+    can use it too. Other agents get nothing.
+    """
+
+    # Only a worker whose session can be taken has a cell
+    if not member.can_hand_over:
+        return ""
+    project = html.escape(view.name, quote=True)
+    worker = html.escape(member.name, quote=True)
+
+    # Held: since when, and whether it has been out for more than a day; or open to take
+    parts: List[str] = []
+    if member.hold_since != "":
+        since = html.escape(member.hold_since[:16].replace("T", " "))
+        text = f"With the owner since {since} UTC"
+        if member.hold_is_long:
+            text += " " + render_chip("Over a day", TONE_WARN)
+        parts.append(text)
+        parts.append(f'<button type="button" class="owner" data-action="hand-back" '
+                     f'data-project="{project}" data-worker="{worker}">Hand back</button>')
+    else:
+        parts.append(f'<button type="button" class="owner" data-action="open" '
+                     f'data-project="{project}" data-worker="{worker}">Open in VS Code</button>')
+
+    # The line to resume the live session by hand, and where the page reports what the button did
+    if member.resume_line != "":
+        parts.append(f'<code class="resume">{html.escape(member.resume_line)}</code>')
+    parts.append('<span class="owner-note"></span>')
+
+    # Return output
+    return "<br>".join(parts)
+
+
+# The script behind the session buttons: it asks this machine to take or give back the session, and follows the VS Code
+# link it gets back. From another machine the reply says to open the page on the machine itself.
+OWNER_SCRIPT = """<script>
+  for (const button of document.querySelectorAll("button.owner")) {
+    button.addEventListener("click", async () => {
+      const note = button.closest("td").querySelector(".owner-note");
+      note.textContent = "Working…";
+      let reply;
+      try {
+        const response = await fetch("/api/owner/" + button.dataset.action, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({project: button.dataset.project, worker: button.dataset.worker}),
+        });
+        reply = await response.json();
+      } catch (error) {
+        note.textContent = "The platform did not answer.";
+        return;
+      }
+      note.textContent = reply.lines.join(" ");
+      if (reply.ok && reply.link) {
+        window.location.href = reply.link;
+      }
+      if (reply.ok) {
+        setTimeout(() => window.location.reload(), 2000);
+      }
+    });
+  }
+</script>"""
+
+
 # Write one project's page
 def render_project(site: SiteView, view: ProjectView, tab: str = TAB_OVERVIEW, charter: str = "") -> str:
     """
@@ -311,11 +379,12 @@ def render_project(site: SiteView, view: ProjectView, tab: str = TAB_OVERVIEW, c
                 f'<td class="tight">{render_ago(own[0].started_at if len(own) > 0 else None, site.now)}</td>',
                 f'<td class="num">{len(own)}</td>',
                 f'<td class="num">{render_cost(sum(get_run_cost(run) for run in own))}</td>',
+                f"<td>{render_session(view, member)}</td>",
             ]
             rows.append(f"<tr>{''.join(cells)}</tr>")
         heads = (
             "<th>Agent</th><th>Role</th><th>Tool</th><th>Model</th><th>Account</th><th>What it is for</th>"
-            '<th>Last run</th><th class="num">Runs, 7 d</th><th class="num">Cost, 7 d</th>'
+            '<th>Last run</th><th class="num">Runs, 7 d</th><th class="num">Cost, 7 d</th><th>Session</th>'
         )
         table = f'<div class="scroll"><table class="rows"><tr>{heads}</tr>{"".join(rows)}</table></div>'
         cap = f"Each worker may start {view.daily_cap} card(s) a day." if view.daily_cap > 0 else ""
@@ -323,6 +392,8 @@ def render_project(site: SiteView, view: ProjectView, tab: str = TAB_OVERVIEW, c
             f'<section class="panel">{table if len(rows) > 0 else """<p class="empty">No agents.</p>"""}</section>',
             f'<p class="sub">{cap}</p>',
         ]
+        if any(member.can_hand_over for member in view.members):
+            parts.append(OWNER_SCRIPT)
 
     # The charter
     elif tab == TAB_CHARTER:
@@ -660,6 +731,22 @@ def test_file() -> None:
     team = get(f"{PROJECT_PATH}garden/", tab=TAB_TEAM)
     assert team is not None and "<td>Digs.</td>" in team and "Each worker may start 3 card(s) a day." in team
     assert '<td class="tight">3 h ago</td><td class="num">1</td><td class="num">$1.25</td>' in team
+
+    # A worker the owner can take: the button to take it and the line to resume by hand; held: since when, the button
+    # to hand it back, and a day's warning once it has been out that long; a manager has no cell
+    owned = ProjectView(name="Garden")
+    free = MemberView(name="Rake", role="Worker", project="Garden", tool="Claude Code", can_hand_over=True,
+                      resume_line="cd /w && claude --resume s-1")
+    free_cell = render_session(owned, free)
+    assert 'data-action="open"' in free_cell and "Open in VS Code" in free_cell and "claude --resume s-1" in free_cell
+    long_held = MemberView(name="Rake", role="Worker", project="Garden", tool="Claude Code", can_hand_over=True,
+                           hold_since="2026-12-29T10:00:00+00:00", hold_is_long=True)
+    held_cell = render_session(owned, long_held)
+    assert "With the owner since 2026-12-29 10:00 UTC" in held_cell and 'data-action="hand-back"' in held_cell
+    assert "Over a day" in held_cell and 'data-action="open"' not in held_cell
+    manager = MemberView(name="Gardener", role="Manager", project="Garden", tool="Claude Code")
+    assert render_session(owned, manager) == ""
+    assert OWNER_SCRIPT.startswith("<script>") and "/api/owner/" in OWNER_SCRIPT
     charter = get(f"{PROJECT_PATH}garden", tab=TAB_CHARTER)
     assert charter is not None and "<h2>Charter: Garden</h2><p>Grow things.</p>" in charter and asked == ["Garden"]
     activity = get(f"{PROJECT_PATH}garden", tab=TAB_ACTIVITY)
