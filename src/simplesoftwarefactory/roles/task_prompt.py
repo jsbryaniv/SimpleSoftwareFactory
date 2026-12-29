@@ -76,7 +76,7 @@ answer questions until the run ends.
      now. Anything {owner} must do goes in "summary" or "question", not here. Each follow-up is
      an object with "title" and "why", never a plain string.{known_follow_ups}
 
-{branch_section}{public_section}# Boundaries
+{branch_section}{owner_section}{public_section}# Boundaries
 
 - Stay inside this project folder. Settings files that appear in it during a run (such as
   `.bashrc`, `.gitconfig`, `.mcp.json`, `.idea`, `.vscode` or your own tool's folder) belong to
@@ -140,6 +140,16 @@ You are on the git branch `{branch}`, made for this card from `{base}`. When you
 the platform pushes the branch and opens a pull request into `{base}`. {review_text} You may
 commit as you go; anything left uncommitted is committed for you. Do not push or switch
 branches.{conflict}
+
+"""
+
+# Extra section for a run that follows the owner's hand-off of the session: what the owner did in it
+OWNER_TEMPLATE = """# The owner's work
+
+Since your last run, the owner worked in this session by hand. Read what they did before you continue, and keep your
+work consistent with it: do not revert their commits.
+
+{notes}
 
 """
 
@@ -243,6 +253,7 @@ def build_task_prompt(
         folder: Path | None = None,
         is_context_full: bool = False,
         is_public: bool = False,
+        owner_notes: List[str] | None = None,
     ) -> str:
     """
     Build the message that starts an agent's run on a card.
@@ -283,6 +294,8 @@ def build_task_prompt(
     is_public
         True if the card's repo or one of its other repos is public, so the agent is told not to
         name the install's people, machines or projects in what it writes there.
+    owner_notes
+        What the owner did in the worker's session by hand since its last run, one note each (owner_session.py).
     --- Returns ---
         The task message.
     """
@@ -335,6 +348,9 @@ def build_task_prompt(
     if len(known_follow_ups) > 0:
         known = KNOWN_FOLLOW_UPS_TEMPLATE.format(titles=known_lines)
     public_section = PUBLIC_TEMPLATE if is_public else ""
+    owner_section = ""
+    if owner_notes:
+        owner_section = OWNER_TEMPLATE.format(notes="\n\n".join(owner_notes))
 
     # Fill template
     prompt = TASK_TEMPLATE.format(
@@ -355,6 +371,7 @@ def build_task_prompt(
         message=message_section,
         branch_section=branch_section,
         public_section=public_section,
+        owner_section=owner_section,
     )
 
     # Return output
@@ -470,6 +487,13 @@ def test_file() -> None:
     assert "machines," in prompt_public and "made-up examples" in prompt_public
     assert prompt_public.index("# Public repo") < prompt_public.index("# Boundaries")
     assert "Ada" not in prompt_public.split("# Public repo")[1].split("# Boundaries")[0]
+
+    # A run after the owner's hand-off is shown what the owner did, once; a run with no note is not
+    owner_note = "The owner worked in this session by hand, and made these commits on your branch:\n- Tighten the plan"
+    prompt_owner = build_task_prompt(project=project, card=card, branch="card/1-x", base="main",
+                                     owner_notes=[owner_note])
+    assert "# The owner's work" in prompt_owner and "- Tighten the plan" in prompt_owner
+    assert "# The owner's work" not in prompt_private and "# The owner's work" not in prompt_public
 
     # Runs are never told to stop early
     assert "minutes" not in prompt and "checkpoint" not in prompt

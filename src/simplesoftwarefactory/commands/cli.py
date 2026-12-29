@@ -49,6 +49,8 @@ COMMANDS = {
     "new-project"      : "Start a new project: its repo, its first files and its place here.",
     "config"           : "Show every setting in effect and the file it came from.",
     "backup"           : "Copy the state and reviews to the [backup] folder now, if config.toml names one.",
+    "open"             : "Take a worker's Claude Code session for hands-on work in VS Code.",
+    "hand-back"        : "Give a worker its session back after `simplesf open`, with the owner's commits noted.",
     "serve"            : "Keep the platform running from this terminal.",
     "install-services" : "Keep the platform running as Linux services instead.",
     "dispatch"         : "Run the dispatcher by hand, or ask its status.",
@@ -208,6 +210,14 @@ def test_file() -> None:
         raise AssertionError("Expected backup --help to exit")
     except SystemExit as exit_:
         assert exit_.code == 0
+
+    # The owner's hand-off commands take their arguments the same way
+    for command in ["open", "hand-back"]:
+        try:
+            main([command, "--help"])
+            raise AssertionError(f"Expected {command} --help to exit")
+        except SystemExit as exit_:
+            assert exit_.code == 0
 
     # The usage lists every command
     usage = format_usage()

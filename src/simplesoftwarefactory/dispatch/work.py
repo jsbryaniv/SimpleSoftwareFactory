@@ -46,6 +46,8 @@ from simplesoftwarefactory.state.alerts import add_alert, has_alert_since
 from simplesoftwarefactory.state.cards import add_card_pull
 from simplesoftwarefactory.state.follow_ups import list_follow_up_titles_for_run
 from simplesoftwarefactory.state.holds import is_paused
+from simplesoftwarefactory.state.owner_sessions import list_pending_owner_notes, mark_owner_notes_shown
+from simplesoftwarefactory.dispatch.owner_session import is_held
 from simplesoftwarefactory.state.messages import add_message, list_pending_messages, mark_messages_consumed
 from simplesoftwarefactory.state.runs import OUTCOME_CONTEXT_FULL, OUTCOME_FAILED, OUTCOME_LIMITED, OUTCOME_TIMED_OUT
 from simplesoftwarefactory.state.runs import count_runs_since, count_trailing_outcomes, get_last_run_for_card
@@ -588,6 +590,9 @@ def run_job(work: WorkPass, job: CardJob) -> RunReport:
     is_public = any(is_repo_public(source=work.settings.forge, repo=repo)
                     for repo in [job.repo, *(other.repo for other in job.others)])
 
+    # The owner's notes from a hand-off are shown to this run once, and marked shown after it
+    owner_notes = list_pending_owner_notes(work.connection, work.project_name, work.member.name)
+
     # Run it
     report = work.run_card(
         work.connection,
@@ -603,6 +608,7 @@ def run_job(work: WorkPass, job: CardJob) -> RunReport:
         has_conflict=job.prepared.conflict,
         is_auto_merge=is_auto_merge(card=card),
         is_public=is_public,
+        owner_notes=[text for _, text in owner_notes],
         max_checks=dispatcher.max_concurrent_checks,
         other_repos=job.others,
         is_context_full=outcome_last == OUTCOME_CONTEXT_FULL,
@@ -610,6 +616,9 @@ def run_job(work: WorkPass, job: CardJob) -> RunReport:
         checks_engine=work.settings.checks,
         timezone=dispatcher.timezone,
     )
+
+    # The run has been given the notes, so they are not shown again
+    mark_owner_notes_shown(work.connection, [note_id for note_id, _ in owner_notes])
 
     # Return output
     return report
@@ -1484,10 +1493,19 @@ def work_project(work: WorkPass) -> str:
     if is_paused(connection=work.connection, project=work.project_name):
         return f"{work.label}: skipped, card work is paused"
 
+    # A worker the owner has taken to work in by hand starts nothing until it is handed back
+    if is_held(connection=work.connection, project=work.project_name, worker=work.member.name):
+        return f"{work.label}: skipped, the owner has its session"
+
     # Take the worker's lock
     lock_file = try_lock_worker(work.project_name, work.member.name, lock_dir=work.lock_dir)
     if lock_file is None:
         return f"{work.label}: skipped, a run is already going"
+
+    # The owner may have taken the session between the check above and the lock: check again under the lock
+    if is_held(connection=work.connection, project=work.project_name, worker=work.member.name):
+        lock_file.close()
+        return f"{work.label}: skipped, the owner has its session"
 
     # Work, then let go of the lock and the run slot
     slot_files: List[IO[str]] = []
@@ -1524,6 +1542,7 @@ def test_file() -> None:
     from simplesoftwarefactory.state.alerts import list_unsent_alerts
     from simplesoftwarefactory.state.follow_ups import add_follow_ups
     from simplesoftwarefactory.state.holds import set_pause
+    from simplesoftwarefactory.state.owner_sessions import add_owner_note, set_owner_hold
     from simplesoftwarefactory.state.runs import RunFinish, finish_run, start_run
     from simplesoftwarefactory.board.engines.memory import OPTION_STORE, MemoryBoard
     from simplesoftwarefactory.forge.engines.memory import MemoryForge
@@ -1552,6 +1571,8 @@ def test_file() -> None:
         n_runs_before : int = 0
         is_paused     : bool = False
         is_public_repo: bool = False
+        is_owner_held: bool = False
+        owner_notes  : Tuple[str, ...] = ()
 
     @dataclass(kw_only=True)
     class Record:
@@ -1565,6 +1586,7 @@ def test_file() -> None:
         n_starts      : int = 0
         is_agent_run  : bool = False
         is_public_prompt: bool = False
+        owner_notes  : List[str] = field(default_factory=list)
         is_pushed     : bool = False
         is_card_open  : bool = True
         pull_body     : str = ""
@@ -1648,6 +1670,11 @@ def test_file() -> None:
                 )
             if scenario.is_paused:
                 set_pause(connection=connection, scope="Chess")
+            if scenario.is_owner_held:
+                set_owner_hold(connection=connection, project="Chess", worker=entry.workers[0].name, head="",
+                               session_ref=None)
+            for note in scenario.owner_notes:
+                add_owner_note(connection=connection, project="Chess", worker=entry.workers[0].name, text=note)
 
             # Earlier runs on the card that ended the way this one will
             outcome_name = OUTCOME_FAILED
@@ -1690,6 +1717,8 @@ def test_file() -> None:
                 ) -> RunReport:
                 record.is_agent_run = True
                 record.is_public_prompt = bool(options.get("is_public"))
+                given = options.get("owner_notes")
+                record.owner_notes = list(given) if isinstance(given, list) else []
                 assert author.name == "bot" and branch == get_card_branch(card=card_run)
                 assert message == scenario.message
                 if scenario.is_changed:
@@ -1928,6 +1957,16 @@ def test_file() -> None:
             "ran out of context twice, Blocked",
         )
         assert record.is_pushed and record.n_starts == 1
+
+        # A worker the owner holds starts no run; the card waits where it is
+        record = check(Scenario(outcome=done, is_owner_held=True), Status.TODO, [],
+                       "skipped, the owner has its session")
+        assert not record.is_agent_run
+
+        # A run after a hand-back is given the owner's note, and the card runs as usual
+        note = "The owner worked in this session by hand, and made no commits."
+        record = check(Scenario(outcome=done, owner_notes=(note,)), Status.MERGE, [moved, moved], "-> done, card Merge")
+        assert record.is_agent_run and record.owner_notes == [note]
 
         # Paused work and an empty queue start no agent
         record = check(Scenario(outcome=done, is_paused=True), Status.TODO, [], "skipped, card work is paused")

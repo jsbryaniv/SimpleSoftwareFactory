@@ -620,6 +620,27 @@ def _checkout_in_use(folder: Path) -> bool:
     return False
 
 
+# Read the commit a checkout is on
+def get_head(folder: Path) -> str:
+    """Return the full hash of the checkout's HEAD, or "" if the folder is not a repo with a commit."""
+    found = _git(folder=folder, arguments=["rev-parse", "HEAD"])
+    return found.stdout.strip() if found.returncode == 0 else ""
+
+
+# List the commits made since a commit
+def list_commits_since(folder: Path, ref: str) -> List[str]:
+    """
+    Return the subject line of each commit on HEAD that is not on ref, oldest first. Empty if ref is "" or unknown, so
+    nothing is claimed for a checkout that cannot say.
+    """
+    if ref == "":
+        return []
+    found = _git(folder=folder, arguments=["log", "--reverse", "--format=%s", f"{ref}..HEAD"])
+    if found.returncode != 0:
+        return []
+    return [line for line in found.stdout.splitlines() if line.strip() != ""]
+
+
 # List the files a checkout changed relative to a remote branch
 def list_changed_files(folder: Path, base: str) -> List[str]:
     """Return paths changed since origin/base, committed or not, without duplicates."""
@@ -1050,6 +1071,18 @@ def test_file() -> None:
                 sleeper.kill()
                 sleeper.wait()
             assert (busy / ".git" / "config.lock").exists()
+
+            # The commits made since a checkout's HEAD are listed by subject, oldest first; an unknown ref lists none
+            owned = root / "owned"
+            _git(folder=root, arguments=["clone", "-q", str(root / "remote.git"), "owned"])
+            before = get_head(owned)
+            for name, subject in [("a.txt", "First owner commit"), ("b.txt", "Second owner commit")]:
+                (owned / name).write_text(name + "\n")
+                _git(folder=owned, arguments=["add", "-A"])
+                _git(folder=owned, arguments=[*identity, "commit", "-q", "-m", subject])
+            assert list_commits_since(owned, before) == ["First owner commit", "Second owner commit"]
+            assert list_commits_since(owned, "") == [] and list_commits_since(owned, "0" * 40) == []
+            assert get_head(owned) != before and get_head(root) == ""
 
     finally:
         os.environ.update(environment_saved)
